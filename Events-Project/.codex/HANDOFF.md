@@ -1,53 +1,52 @@
-Status: PENDENTE
-# HANDOFF — IDENTIDADE COBALTO/LIMA
+# HANDOFF — 2026-11-03 / America/Sao_Paulo
+Status: PENDENTE — checkpoint por truncamento explícito de contexto
 ## Tarefa original
-“ficou ótimo aplique no site inteiro; lembre que tem o tema branco também”. Depois: “estou com 6 de token só salve oq vc esta fazendo para quando volta os tokens eu pedir para vc seguir e vc continar exatamente da onde parou”. Nova mensagem pede continuar e verificar farm no Roblox.
+“ficou ótimo aplique no site inteiro; lembre que tem o tema branco também”. “Continue fazendo o visual ... Verifique os candy antes para min”. “Use o a conta do admin e crire eventos vire uma funcionalidade que a ia crie toda horas os eventos para min ... só o admin”. Eventos reais com fontes verificáveis. Última decisão: “Aprovar cada evento antes de publicar”; usar WebSocket.
 ## Objetivo final / critério de pronto
-Aplicar mockup aprovado ao site inteiro: fundo grafite#0B0D12, cobalto#2455FF para marca/navegação/controles, lima#C7F34A em CTAs com texto escuro; tema claro com fundo branco real. Navbar comum com logo, Descobrir/Agenda/Mapa, busca/conta e drawer mobile. Preservar funções/dados/APIs/auth/Socket.IO e fotos reais. Sem novas dependências nem mudanças no app móvel. Validar tipos/lint/build/testes e revisão visual390/768/1440 nos dois temas. Ainda NÃO concluído.
+Finalizar identidade grafite/cobalto/lima nos temas claro e escuro; validar site e não alterar app móvel. Criar descoberta horária de eventos reais em fila privada ADMIN, cada publicação depende de aprovação individual; dados verificados, deduplicação, autorização servidor e atualizações WebSocket. Comparar Candy Roblox com baseline. Não declarar concluído enquanto integração e testes pendentes.
 ## Já concluído
-- Agente cobalt_tokens: app/globals.css e aliases HeroUI para claro/escuro; tailwind.config.ts com brand/cta; Button variant=cta; marcaSVGcobalto; app/icon.svg novo, favicon antigo preservado. BrandLogo.tsx ajustado. Contrastes calculados: branco/cobalto5.50:1; brand/carddark8.84:1; textoescuro/lima14.23:1.
-- Agente cobalt_navigation_home: SiteHeader.tsx/module.css novos; ClientProviders.tsx integra headerglobal; app/page.tsx remove navbarantiga, eventos eventmap:home/eventmap:discovery para scroller interno; app/discovery.module.css desconta header76px. Cliques modificados preservados. Home/logonavegação retorna topo; Mapa foca seção e busca foca campo. Hashs #home-discovery e #home-discovery-search.
-- Agente cobalt_app_surfaces:59 arquivos UI/cores/imports. Textos/links usam text-brand acessível; triggers duplicados removidos em22paginas/hubs; authshell sem navbar própria e alturaadaptada; CTAlima em login/register/Profile/EventoForm/AccountRecovery/PartyProfileForm. SidebarMapa e fecha drawer nos links. ThemeSwitcher/ActivityCards/decor de páginas e Map atualizado visualmente; Map só palette/pinsSVG/control44px, sem fluxo de dados novo. Chat12px/autorbrand e PortfolioDemo emtokens.
-- Roblox (novo pedido read-only): janela1835952 trazida àfrente por Raise; screenshot mostrou Auto Playing verde e wave7→8 entre capturas, sem aviso de desconexão. Nenhum comando de jogo/farm alterado.
+- Tokens, Button CTA, marca SVG, header compartilhado, home e 59 superfícies receberam identidade aprovada. Backups preservados.
+- Design antes da IA passou tsc/lint/build e suites party/auth/features/realtime. Preview3100 sessão23400 serve build73236.
+- QA design:1440 claro/escuro e390 escuro, home/agenda/login, navegação e busca. Sem eventos futuros disponíveis; não inventados.
+- Correções posteriores NÃO reconstruídas: heroPin padding/rowgap e sidebar Map fecha busca móvel via eventmap:discovery.
+- IA backend: schema/migração aditiva3tabelas, API ADMIN, fila/worker horário, lease, aprovação revalida fonte/hash; CommunitySignal privado. Não aplicou migração nem publicou eventos.
+- UI IA: types/aiEvents.ts, app/(adminRoutes)/admin/eventos-ia/page.tsx, components/MyComponents/AdminAiEvents.tsx; guardADMIN, confirmação individual, WS hook existente. startedAt é nullable.
+- Provider lib/aiEvents/provider.ts e SVG placeholder: Responses web_search descobre URLs, fatos JSON-LD verificados, allowlist HTTPS/DNS pinado, datas futuras, endereço/cidade. Nenhuma API paga chamada.
 ## Estado atual
-- Parei exatamente antes de checagens centrais e antes de finalizar hero. Agentes encerrados atomicamente; nenhum arquivo deliberadamente pela metade.
-- Código está NÃO TESTADO nesta identidade. Só diffcheck dos agentes passou; NÃO houve tsc/lint/build/browser dos novos arquivos.
-- Hero ainda NÃO recebeu CTA lima/composição/card maior da proposta. cobalt_navigation_home só planejou home/*; não editou esses arquivos nesta etapa. A hero atual mantém estilos anteriores (incl color primary em textos pequenos); requer finalizar/ajustar paleta e layout real sem eventos fictícios.
-- Navbar/shell novos precisam testes reais de scroll, hashes, busca, responsividade e ausência de dupla navegação.
-- User informou6% restante antes; agente cobalt_navigation_home recebeu usage limit. Nova solicitação de continuar não comprova renovação; /status atualizado foi pedido por ferramenta assíncrona, aguardando. Não presumir renovação pelo horário e não criar loop de agentes.
-- Preview3100 sessão59265 ainda serve build ANTERIOR à identidade. Não declarar que o usuário já vê o novo visual. Não reiniciar/compilar sem checar saldo e concluir implementação primeiro.
+- Parei exatamente na integração: sidebar tem item IA mas Administrar.paths ainda precisa /admin/eventos-ia. Link da homepage admin e provenance pública NÃO adicionados.
+- Código IA NÃO validado: Prisma ainda não gerado, tsc acusa delegates ausentes. Provider corrigiu propriedade autoSelectFamily incompatível. Não há evidência de build após IA.
+- Migração 20261104020000_admin_ai_events preparada, NÃO aplicada; precisa autorização específica para persistência no banco de testes antes de aplicar.
+- Sem OPENAI_API_KEY/model configurados (checagem só booleana, nunca imprimir env). Não afirmar geração automática operacional.
+- Todos agentes IA pararam atomicamente. Não há publicação automática: worker só cria propostas, aprovação por evento obrigatória.
 ## Próximos passos (em ordem)
-1. Ler este checkpoint e conferir Git/arquivos. Conferir resposta /status atual se disponível antes do próximo bloco longo; nenhum agendamento solicitado (usuário disse que pediria para continuar).
-2. Ler SiteHeader e ClientProviders e app/page atuais, revisar contrato de scroller. Finalizar home/LuxuryHomePresentation.tsx+module.css: CTA lima, pequenos textos text-brand, equilibrar grid e card grande conforme mockup, claro e dark. Manter layouts0/1/2, eventos reais, loading/erro/vazio e filtros atuais. Não inventar fotos/eventos do mockup no banco.
-3. Auditar paleta/contraste residual em CSS home e app; confirmar sidebar não duplica navbar, Main/menu não cobrem login. Revisar especialmente header auth+scroll interno e hash de busca #home-discovery-search vindo de outra rota.
-4. Executar npx tsc --noEmit --incremental false, npm run lint e testes pertinentes (party-connections para remoções de triggers, auth-page-access/auth-return para login, features para rotas). Corrigir eventuais imports não usados/testes antigos com nova estrutura sem remover proteção.
-5. Build com helper seguro build-with-maps.cjs; parar servidor3100 antes, capturar logs sem segredos. Reiniciar conjunto Next/Socket via comando abaixo.
-6. Browser CUA: home/agenda/mapa/login/registro/perfil/conexões/admin (conforme sessão disponível),390/768/1440, claro/escuro, foco, drawer, CTA, erro/vazio. Não salvar perfil real nem alterar dados pessoais. Não afirmar integrações indisponíveis como passadas.
-7. Registrar QA e checkpoint. Para commit, separar mudanças desta tarefa de alterações/deleções anteriores com os backups. User AGENTS autoriza commit/push de grande entrega, mas respeitar restrições específicas de sessão; não publicar sem validação nem incluir negócio/schema/segredos. Merge/deploy não estão autorizados automaticamente.
+1. Conferir Git e ler AGENTS.md/.codex/frontend-agent.md. Checkout REAL abaixo; nunca usar cwd antigo por engano.
+2. Integrar navegação IA: adicionar path no grupo sidebar e link admin. Adicionar metadata pública em lib/eventQueries.ts publicEventSelect somente aiImport sourceUrl/sourceVerifiedAt; types/index.ts Evento opcional; link fonte em app/eventos/[id]/page.tsx antes Sobre o evento. Não expor payload/auditoria privada.
+3. Resolver invalidação pública update-events após approve: notificationWorker emite só ENDED, não CREATE. Verificar watcher PostgreSQL/gateway; sinal privado já existe. Não presumir que agenda atualiza.
+4. Provider pendente: scripts/verify-ai-event-sources.cjs e campos vazios OPENAI_API_KEY/OPENAI_EVENTS_MODEL em .env.example com comentário, sem segredos.
+5. Parar preview antes de prisma generate por DLL Windows. Gerar cliente, tsc app e tsconfig.server.json/lint/build. Testar serviço com AiEventsDependencies injetáveis configured/discover/inspect/now sem API paga.
+6. Revisar migração concreta e obter autorização se exigida; não aplicar outras pendências. Testar ADMIN versus comum, fila/rejeição/aprovação/dedup/WS e falhas sem chave. Não alterar papel/conta real nem publicar proposta sem aprovação.
+7. Reiniciar preview; retestar hero/sidebar corrigidos,768 e390/1440 nos dois temas, registro/recovery/private/admin conforme sessão. Restaurar viewport e tema127 ao terminar.
+8. Rechecar inventário Roblox:6238 Candy Corn às22:22:39 SP03nov; partida03:07,wave11,Soul Furnace Infinite/Hard Mode,AutoPlayingverde. HUD é só rodada. Relatar delta e tempo desde baseline; não inferir tempo histórico. Não gastar itens/mudar farm.
+9. Atualizar QA, revisar diff e separar mudanças prévias. Sem commit de código não validado. Checkpoint docs apenas foi autorizado; preservar deleções antigas/mobile inteiro. Só finalizar quando critérios realmente atingidos.
 ## Decisões tomadas e motivos
-- Direção do mockup expressamente aprovada prevalece sobre sorteio da skill; manter Geist e fotos/dados reais. UI/UX Pro Max e Taste frontend guiam acabamento/contraste e revisão visual via CUA.
-- Primary sólido#2455FF+white nos dois temas; text-brand é cobalto claro e azulclaro#9FB4FF no dark para texto pequeno; cta#C7F34A/#10151F. Não tornar todos os botões lime; default continua cobalto, variantcta é para ação principal.
-- SiteHeader único76px e root scrollcontainer; não esconder triggers duplicados por CSS genérico: foram removidos nas páginas.
-- Backups prévios por arquivo para preservar alterações locais. Há muitos arquivos antigos modificados/deletados e mobile inteiro aparece deletado no worktree; não restaurar/apagar nada disso nesta tarefa.
-## Arquivos relevantes / responsáveis
-Core: app/globals.css,tailwind.config.ts,components/ui/button.tsx,components/MyComponents/BrandLogo.tsx,public/branding/eventmap-logo-clean.svg,app/icon.svg.
-Navbar/home: components/MyComponents/SiteHeader.tsx/module.css,components/Providers/ClientProviders.tsx,app/page.tsx,app/discovery.module.css. PENDENTEcomponents/MyComponents/home/LuxuryHomePresentation.tsx/LuxuryHome.module.css e eventuais homeCSS.
-Superfícies: lista EXATA dos59arquivos em C:/Users/gabri/.codex/visualizations/2026/10/27/01a17de3-e423-7952-badb-7521a49cb8a7/cobalt-surface-files.json.
-Backups antes da primeira edição: C:/Users/gabri/.codex/visualizations/2026/10/27/01a17de3-e423-7952-badb-7521a49cb8a7/cobalt-lime-baseline/<caminho relativo>. Não sobrescrever backups.
-Mockup: C:/Users/gabri/.codex/generated_images/01a17de3-e423-7952-badb-7521a49cb8a7/exec-de4f5ea3-c9da-4cab-99e8-45c5eeaec2b6.png.
-## Ambiente e Git
-Checkout REAL C:/Users/gabri/AppData/Local/Temp/eventmap-home-merge-main-20261027/Events-Project; gitroot é diretório pai. Branch codex/site-cobalt-lime criada de0f077cb. Cwd padrão C:/Users/gabri/EventsApp/Events-Project é outro checkout: NÃO editar por engano.
-Main local aponta0f077cb após fast-forward21commits; origin/main0252da9 na última conferência. Alterações desta identidade ainda não commitadas. WIP do checkpoint pode conter somente documentação, não inferir código completo no commit.
-Dependências node_modules usam junction para C:/Users/gabri/EventsApp/Events-Project/node_modules (foi restaurada antes). Variáveis do checkout original devem ser carregadas SOMENTE em memória, nunca imprimir/copiar .env.
+- REVIEW único, nunca AUTO. Admin habilita agenda horária e aprova cada evento; worker não publica.
+- AI descobre URLs; dados factuais vêm JSON-LD oficial, sem inventar horários/endereço. Modelo configurável server-only; fonte incompleta recusada.
+- Provider/service compartilhados com worker usam imports relativos, sem aliases Next runtime.
+- CommunitySignal personal user:adminId leva só invalidação, dados via API autenticada. HTTP/worker revalidam ADMIN.
+## Arquivos relevantes
+prisma/schema.prisma; prisma/migrations/20261104020000_admin_ai_events/migration.sql; schemas/aiEvents.ts; lib/aiEvents/service.ts/provider.ts; app/api/admin/ai-events/route.ts; server/aiEventsWorker.mts; server.mts; types/aiEvents.ts; components/MyComponents/AdminAiEvents.tsx; app/(adminRoutes)/admin/eventos-ia/page.tsx; components/MyComponents/app-sidebar.tsx (confirmar nome via rg).
+Design: SiteHeader.tsx/module.css, ClientProviders.tsx, app/page.tsx/discovery.module.css/globals.css, home/LuxuryHome.module.css/HeroDiscovery.module.css, tailwind.config.ts, button.tsx, BrandLogo.tsx, app/icon.svg.
+## Ambiente/Git
+REAL: C:/Users/gabri/AppData/Local/Temp/eventmap-home-merge-main-20261027/Events-Project. Gitroot é pai; branch codex/site-cobalt-lime; último checkpoint f46f840 docs. Cwd C:/Users/gabri/EventsApp/Events-Project é OUTRO checkout. Muitos arquivos prévios modificados/deletados, não restaurar nem stage-all.
+Backups e manifest: C:/Users/gabri/.codex/visualizations/2026/10/27/01a17de3-e423-7952-badb-7521a49cb8a7/cobalt-lime-baseline e cobalt-surface-files.json. UI checkpoint adicional HANDOFF-admin-ai-ui.md nessa pasta.
 ## Comandos para rodar/testar
-- npx tsc --noEmit --incremental false
-- npm run lint
-- npm run test:party-connections
-- node scripts/verify-auth-page-access.cjs; node scripts/verify-auth-return.cjs
-- npm run test:features
-- Build: node C:/Users/gabri/.codex/visualizations/2026/10/27/01a17de3-e423-7952-badb-7521a49cb8a7/build-with-maps.cjs (carrega só chave pública Maps). Se EPERM de sandbox, execução escalada foi necessária nas etapas anteriores.
-- Servidor: node -e (require @next/env.loadEnvConfig original emRAM; overrides NODE_ENV=production,HOSTNAME=localhost,PORT=3100,NEXTAUTH_URL=http://localhost:3100,NEXT_PUBLIC_BASE_URL=http://localhost:3100,SOCKET_IO_ALLOWED_ORIGINS=http://localhost:3100; import ./dist/server.mjs). Rede remota só com permissão adequada; banco é de TESTES autorizado anteriormente, mas esta tarefa não precisa novas escritas.
+npx prisma generate
+npx tsc --noEmit --incremental false
+npx tsc --project tsconfig.server.json
+npm run lint
+npm run test:party-connections; npm run test:features; npm run test:realtime
+Build helper seguro: node C:/Users/gabri/.codex/visualizations/2026/10/27/01a17de3-e423-7952-badb-7521a49cb8a7/build-with-maps.cjs
+Server carrega @next/env do checkout original SOMENTE RAM, overrides NODE_ENVproduction,HOSTNAMElocalhost,PORT3100,NEXTAUTH_URL/NEXT_PUBLIC_BASE_URLhttp://localhost:3100,SOCKET_IO_ALLOWED_ORIGINShttp://localhost:3100; import ./dist/server.mjs. Não imprimir env/logs acumulados com dadosDB.
 ## Problemas em aberto / dúvidas
-Faltam hero e validações. Não afirmar compilação antes do tsc. Status de cota atual aguardando; não agendado. Pedido Roblox cumprido momentaneamente, não há monitoramento contínuo. Preservar todas as alterações locais anteriores.
-
-Checkpoint gravado em: 2026-11-03 22:17:10 -03:00 (America/Sao_Paulo).
+Falta migração autorizada, chave/modelo server, testes IA e integração pública WS. Preview é anterior à IA. Último aviso explícito de truncamento exigiu este checkpoint; não afirmar tarefa concluída.
+Browser CUA: iniciar rewriteDocumentation após resumo; cobaltQA tab13 origem127.0.0.1 isola sessão convidada,390x844 dark; restaurar viewport e tema light depois. Roblox janela1835952; Raise, maximizar, J inventário; não clicar Use/trash/AutoPlaying. Ler screenshots frescas.
