@@ -139,7 +139,7 @@ export function summaryHash(event: Omit<SummaryEvent, "id" | "status" | "aiSumma
 }
 function storedSummary(value: unknown): EventSummary | null {
   const data = value && typeof value === "object" ? value as Record<string, unknown> : null;
-  return data && typeof data.what === "string" && typeof data.forWho === "string" && typeof data.bring === "string" ? { what: data.what, forWho: data.forWho, bring: data.bring } : null;
+  return data && typeof data.what === "string" && typeof data.forWho === "string" && typeof data.bring === "string" ? { what: features.restoreAccents(data.what), forWho: features.restoreAccents(data.forWho), bring: features.restoreAccents(data.bring) } : null;
 }
 
 /** Public, cached per content: Gemini runs at most once per version of the event text. */

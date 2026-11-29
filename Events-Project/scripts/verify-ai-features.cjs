@@ -95,6 +95,14 @@ section("summary.asks-for-accents-and-refreshes-old-cache", async () => {
   assert.notEqual(service.summaryHash(ev), legacy, "resumos antigos (sem acento) são refeitos");
 });
 
+section("summary.restores-missing-accents", async () => {
+  const input = { name: "N", description: "d", category: "c", place: "p", isFree: true, ageRating: "", accessibility: "", participation: "" };
+  const s = await features.eventSummary(input, { env: ENV, fetch: answer({ oQueE: "A Grande Estreia e um evento de comedia em Campinas, sem programacao fixa.", paraQuem: "Familias e criancas que gostam de musica e teatro.", oQueLevar: "Consulte a fonte oficial para verificar ingressos e Condicoes de participacao." }) });
+  assert.equal(s.what, "A Grande Estreia é um evento de comédia em Campinas, sem programação fixa.");
+  assert.equal(s.forWho, "Famílias e crianças que gostam de música e teatro.");
+  assert.equal(s.bring, "Consulte a fonte oficial para verificar ingressos e Condições de participação.");
+});
+
 section("client.fast-model-then-fallback", async () => {
   const client = load("lib/gemini/client.ts");
   const req = { system: "s", parts: [{ text: "x" }] };
@@ -235,6 +243,9 @@ section("service.summary-cache", async () => {
   assert.equal(await service.eventSummaryWithAi("e1", deps), null, "só eventos publicados");
   event.status = "PUBLISHED";
   const offline = await service.eventSummaryWithAi("e1", { ...deps, env: {} });
+  event.aiSummary = { what: "Roda de samba", forWho: "Familias", bring: "Veja as condicoes" };
+  const fixed = await service.eventSummaryWithAi("e1", { ...deps, env: {} });
+  assert.equal(fixed.bring, "Veja as condições", "resumos salvos sem acento são corrigidos na leitura");
   assert.equal(offline.what, "Roda de samba", "sem Gemini devolve o último resumo salvo");
 });
 

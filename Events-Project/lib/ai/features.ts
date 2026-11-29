@@ -206,6 +206,29 @@ const summarySchema = {
 
 export interface SummaryInput { name: string; description: string; category: string; place: string; isFree: boolean; ageRating: string; accessibility: string; participation: string }
 
+/** Common words the model sometimes writes without accents (often copied from old imported texts). Only unambiguous words. */
+const ACCENT_FIXES: Record<string, string> = {
+  condicao: "condição", condicoes: "condições", participacao: "participação", programacao: "programação", programacoes: "programações",
+  informacao: "informação", informacoes: "informações", inscricao: "inscrição", inscricoes: "inscrições", apresentacao: "apresentação",
+  apresentacoes: "apresentações", atracao: "atração", atracoes: "atrações", classificacao: "classificação", localizacao: "localização",
+  duracao: "duração", comedia: "comédia", musica: "música", musicas: "músicas", publico: "público", espetaculo: "espetáculo",
+  espetaculos: "espetáculos", familia: "família", familias: "famílias", crianca: "criança", criancas: "crianças", danca: "dança",
+  experiencia: "experiência", historia: "história", confortavel: "confortável",
+  confortaveis: "confortáveis", acessivel: "acessível", agua: "água", cafe: "café", voce: "você", voces: "vocês", nao: "não",
+  tambem: "também", ate: "até", gratis: "grátis",
+};
+const EVENT_NOUNS = "evento|encontro|espetáculo|espetaculo|show|festival|festa|feira|curso|workshop|passeio|programa|roda|apresentação|apresentacao|exposição|exposicao|peça|peca|concerto|culto|missa|corrida|jogo|torneio|aula|palestra";
+export function restoreAccents(text: string): string {
+  const words = text.replace(/[A-Za-z]+/g, word => {
+    const fixed = ACCENT_FIXES[word.toLowerCase()];
+    if (!fixed) return word;
+    if (word === word.toUpperCase() && word.length > 1) return fixed.toUpperCase();
+    return word[0] === word[0].toUpperCase() ? fixed[0].toUpperCase() + fixed.slice(1) : fixed;
+  });
+  // "X e um evento" → "X é um evento" (verb, not the conjunction "e").
+  return words.replace(new RegExp(`(?<!\\p{L})e (um|uma) (${EVENT_NOUNS})(?!\\p{L})`, "iu"), "é $1 $2");
+}
+
 /** Public page widget, loaded after the page: can wait longer when Google is slow or overloaded. */
 export const SUMMARY_TIMEOUT_MS = 25000;
 
@@ -221,6 +244,6 @@ export async function eventSummary(input: SummaryInput, deps: GeminiDeps = {}): 
   const text = `"""\nNome: ${input.name.slice(0, 160)}\nCategoria: ${input.category.slice(0, 80)}\nLocal: ${input.place.slice(0, 300)}\nGratuito: ${input.isFree ? "sim" : "não"}\nClassificação: ${input.ageRating.slice(0, 80) || "não informada"}\nAcessibilidade: ${input.accessibility.slice(0, 500) || "não informada"}\nComo participar: ${input.participation.slice(0, 500) || "não informado"}\nDescrição: ${input.description.slice(0, 3000)}\n"""`;
   const data = parseJson(await geminiText({ system, parts: [{ text }], schema: summarySchema }, { timeoutMs: SUMMARY_TIMEOUT_MS, ...deps }, "ai-summary"));
   if (!data) return null;
-  const summary = { what: noContacts(str(data.oQueE, 140)), forWho: noContacts(str(data.paraQuem, 140)), bring: noContacts(str(data.oQueLevar, 140)) };
+  const summary = { what: restoreAccents(noContacts(str(data.oQueE, 140))), forWho: restoreAccents(noContacts(str(data.paraQuem, 140))), bring: restoreAccents(noContacts(str(data.oQueLevar, 140))) };
   return summary.what.length >= 10 && summary.forWho.length >= 5 && summary.bring.length >= 5 ? summary : null;
 }
