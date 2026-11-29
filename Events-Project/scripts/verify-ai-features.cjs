@@ -90,6 +90,8 @@ section("summary.asks-for-accents-and-refreshes-old-cache", async () => {
   const { createHash } = require("crypto");
   const ev = { nome: "Samba", descricao: "d", category: "c", endereco: "e", isFree: true, ageRating: null, accessibilityInfo: null, participationInfo: null };
   const legacy = createHash("sha256").update(JSON.stringify([ev.nome, ev.descricao, ev.category, ev.endereco, ev.isFree, ev.ageRating, ev.accessibilityInfo, ev.participationInfo])).digest("hex");
+  assert.ok(features.SUMMARY_TIMEOUT_MS >= 25000, "resumo espera o Google por mais tempo");
+  assert.match(require("fs").readFileSync("app/api/events/[id]/ai-summary/route.ts", "utf8"), /maxDuration = 30/);
   assert.notEqual(service.summaryHash(ev), legacy, "resumos antigos (sem acento) são refeitos");
 });
 

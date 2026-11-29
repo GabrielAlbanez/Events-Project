@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { eventSummaryWithAi } from "@/lib/ai/service";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 /** 5. Three-line summary of a published event. Cached in the database per version of the text. */
 export async function GET(_request: Request, { params }: { params: { id: string } }) {

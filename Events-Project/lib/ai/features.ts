@@ -206,6 +206,9 @@ const summarySchema = {
 
 export interface SummaryInput { name: string; description: string; category: string; place: string; isFree: boolean; ageRating: string; accessibility: string; participation: string }
 
+/** Public page widget, loaded after the page: can wait longer when Google is slow or overloaded. */
+export const SUMMARY_TIMEOUT_MS = 25000;
+
 export async function eventSummary(input: SummaryInput, deps: GeminiDeps = {}): Promise<EventSummary | null> {
   const system = [
     "Você resume um evento em 3 linhas para quem está decidindo se vai.",
@@ -216,7 +219,7 @@ export async function eventSummary(input: SummaryInput, deps: GeminiDeps = {}): 
     "Português do Brasil, frases diretas, sem emojis, sem links.",
   ].join("\n");
   const text = `"""\nNome: ${input.name.slice(0, 160)}\nCategoria: ${input.category.slice(0, 80)}\nLocal: ${input.place.slice(0, 300)}\nGratuito: ${input.isFree ? "sim" : "não"}\nClassificação: ${input.ageRating.slice(0, 80) || "não informada"}\nAcessibilidade: ${input.accessibility.slice(0, 500) || "não informada"}\nComo participar: ${input.participation.slice(0, 500) || "não informado"}\nDescrição: ${input.description.slice(0, 3000)}\n"""`;
-  const data = parseJson(await geminiText({ system, parts: [{ text }], schema: summarySchema }, { timeoutMs: 12000, ...deps }, "ai-summary"));
+  const data = parseJson(await geminiText({ system, parts: [{ text }], schema: summarySchema }, { timeoutMs: SUMMARY_TIMEOUT_MS, ...deps }, "ai-summary"));
   if (!data) return null;
   const summary = { what: noContacts(str(data.oQueE, 140)), forWho: noContacts(str(data.paraQuem, 140)), bring: noContacts(str(data.oQueLevar, 140)) };
   return summary.what.length >= 10 && summary.forWho.length >= 5 && summary.bring.length >= 5 ? summary : null;
