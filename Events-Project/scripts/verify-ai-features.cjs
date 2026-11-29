@@ -103,6 +103,11 @@ section("summary.restores-missing-accents", async () => {
   assert.equal(s.bring, "Consulte a fonte oficial para verificar ingressos e Condições de participação.");
 });
 
+section("summary.accents-leave-correct-words-alone", async () => {
+  for (const ok of ["Música e teatro", "Já há programação até às 22h", "Samba e um convidado", "Ele pratica esporte", "constructor toString", "xáagua e éate"]) assert.equal(features.restoreAccents(ok), ok);
+  assert.equal(features.restoreAccents("COMEDIA para voce"), "COMÉDIA para você");
+});
+
 section("client.fast-model-then-fallback", async () => {
   const client = load("lib/gemini/client.ts");
   const req = { system: "s", parts: [{ text: "x" }] };

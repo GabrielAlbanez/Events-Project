@@ -206,7 +206,7 @@ const summarySchema = {
 
 export interface SummaryInput { name: string; description: string; category: string; place: string; isFree: boolean; ageRating: string; accessibility: string; participation: string }
 
-/** Common words the model sometimes writes without accents (often copied from old imported texts). Only unambiguous words. */
+/** Common words the model sometimes writes without accents, even when asked not to. Only unambiguous words. */
 const ACCENT_FIXES: Record<string, string> = {
   condicao: "condição", condicoes: "condições", participacao: "participação", programacao: "programação", programacoes: "programações",
   informacao: "informação", informacoes: "informações", inscricao: "inscrição", inscricoes: "inscrições", apresentacao: "apresentação",
@@ -219,9 +219,10 @@ const ACCENT_FIXES: Record<string, string> = {
 };
 const EVENT_NOUNS = "evento|encontro|espetáculo|espetaculo|show|festival|festa|feira|curso|workshop|passeio|programa|roda|apresentação|apresentacao|exposição|exposicao|peça|peca|concerto|culto|missa|corrida|jogo|torneio|aula|palestra";
 export function restoreAccents(text: string): string {
-  const words = text.replace(/[A-Za-z]+/g, word => {
-    const fixed = ACCENT_FIXES[word.toLowerCase()];
-    if (!fixed) return word;
+  const words = text.replace(new RegExp("\\p{L}+", "gu"), word => {
+    const key = word.toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(ACCENT_FIXES, key)) return word;
+    const fixed = ACCENT_FIXES[key];
     if (word === word.toUpperCase() && word.length > 1) return fixed.toUpperCase();
     return word[0] === word[0].toUpperCase() ? fixed[0].toUpperCase() + fixed.slice(1) : fixed;
   });
@@ -245,5 +246,8 @@ export async function eventSummary(input: SummaryInput, deps: GeminiDeps = {}): 
   const data = parseJson(await geminiText({ system, parts: [{ text }], schema: summarySchema }, { timeoutMs: SUMMARY_TIMEOUT_MS, ...deps }, "ai-summary"));
   if (!data) return null;
   const summary = { what: restoreAccents(noContacts(str(data.oQueE, 140))), forWho: restoreAccents(noContacts(str(data.paraQuem, 140))), bring: restoreAccents(noContacts(str(data.oQueLevar, 140))) };
-  return summary.what.length >= 10 && summary.forWho.length >= 5 && summary.bring.length >= 5 ? summary : null;
+  if (summary.what.length >= 10 && summary.forWho.length >= 5 && summary.bring.length >= 5) return summary;
+  // Sizes only, never the text.
+  console.warn("ai-summary", `status=discarded lengths=${summary.what.length},${summary.forWho.length},${summary.bring.length}`);
+  return null;
 }
