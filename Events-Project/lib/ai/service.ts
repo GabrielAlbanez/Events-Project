@@ -132,8 +132,10 @@ export async function searchWithAi(clientKey: string, query: unknown, categories
 
 // ---------- 5 ----------
 type SummaryEvent = { id: string; status: string; nome: string; descricao: string; category: string; endereco: string; isFree: boolean; ageRating: string | null; accessibilityInfo: string | null; participationInfo: string | null; aiSummary: unknown; aiSummaryHash: string | null };
+/** Bump to regenerate stored summaries after a prompt change (v2: correct accents). */
+const SUMMARY_VERSION = "v2";
 export function summaryHash(event: Omit<SummaryEvent, "id" | "status" | "aiSummary" | "aiSummaryHash">): string {
-  return createHash("sha256").update(JSON.stringify([event.nome, event.descricao, event.category, event.endereco, event.isFree, event.ageRating, event.accessibilityInfo, event.participationInfo])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([SUMMARY_VERSION, event.nome, event.descricao, event.category, event.endereco, event.isFree, event.ageRating, event.accessibilityInfo, event.participationInfo])).digest("hex");
 }
 function storedSummary(value: unknown): EventSummary | null {
   const data = value && typeof value === "object" ? value as Record<string, unknown> : null;

@@ -82,6 +82,17 @@ section("summary.requires-three-lines", async () => {
   assert.equal(await features.eventSummary(input, { env: ENV, fetch: answer({ oQueE: "", paraQuem: "x", oQueLevar: "y" }) }), null);
 });
 
+section("summary.asks-for-accents-and-refreshes-old-cache", async () => {
+  const calls = [];
+  const input = { name: "N", description: "d", category: "c", place: "p", isFree: true, ageRating: "", accessibility: "", participation: "" };
+  await features.eventSummary(input, { env: ENV, fetch: capture({ oQueE: "Show de samba com roda aberta", paraQuem: "Quem gosta de samba", oQueLevar: "Documento" }, calls) });
+  assert.match(calls[0].body.system_instruction.parts[0].text, /acentuação/);
+  const { createHash } = require("crypto");
+  const ev = { nome: "Samba", descricao: "d", category: "c", endereco: "e", isFree: true, ageRating: null, accessibilityInfo: null, participationInfo: null };
+  const legacy = createHash("sha256").update(JSON.stringify([ev.nome, ev.descricao, ev.category, ev.endereco, ev.isFree, ev.ageRating, ev.accessibilityInfo, ev.participationInfo])).digest("hex");
+  assert.notEqual(service.summaryHash(ev), legacy, "resumos antigos (sem acento) são refeitos");
+});
+
 section("client.fast-model-then-fallback", async () => {
   const client = load("lib/gemini/client.ts");
   const req = { system: "s", parts: [{ text: "x" }] };
