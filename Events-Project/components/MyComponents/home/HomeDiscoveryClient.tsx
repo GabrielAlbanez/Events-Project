@@ -266,7 +266,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const applyAiSearch = (intent: SearchIntent) => {
     const price = intent.preco.replace(",", ".").trim();
     const keyword = intent.q.trim().slice(0, 100);
-    setSearch(keyword);
+    setSearch(intent.q.trim().slice(0, 100));
     setMeaning(keyword ? { q: keyword, terms: intent.termos } : null);
     setPeriod(filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
     setDiscovery((current) => ({ ...current, category: categories.includes(intent.categoria) ? intent.categoria : "", free: intent.gratis,
