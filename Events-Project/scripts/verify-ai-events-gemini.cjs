@@ -74,6 +74,21 @@ section("client.failures-are-null", async () => {
   assert.equal(await reason(" "), "empty");
 });
 
+section("client.search-off-by-default", async () => {
+  assert.equal(client.geminiSearchEnabled({ GEMINI_API_KEY: KEY }), false);
+  assert.equal(client.geminiSearchEnabled({ GEMINI_SEARCH_ENABLED: "true" }), false, "sem chave");
+  assert.equal(client.geminiSearchEnabled({ GEMINI_API_KEY: KEY, GEMINI_SEARCH_ENABLED: "true" }), true);
+  const saved = { key: process.env.GEMINI_API_KEY, on: process.env.GEMINI_SEARCH_ENABLED };
+  process.env.GEMINI_API_KEY = KEY; delete process.env.GEMINI_SEARCH_ENABLED;
+  try {
+    const r = await provider.createAiEventProvider({ readSource: async () => { throw new Error("offline"); }, now: () => NOW }).discoverAllSources("Campinas", 5, { deadline: Date.now() + 5_000 });
+    assert.deepEqual(r.sourceErrors.map(e => e.platform).sort(), ["Sympla", "Ticket360"], "só com a chave, a pesquisa fica fora e sem aviso");
+  } finally {
+    if (saved.key === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = saved.key;
+    if (saved.on !== undefined) process.env.GEMINI_SEARCH_ENABLED = saved.on;
+  }
+});
+
 section("client.search-model", async () => {
   const env = { GEMINI_API_KEY: KEY };
   const used = async (extra, status) => {
@@ -81,10 +96,10 @@ section("client.search-model", async () => {
     await gemini.geminiEventLinks("Campinas", { env: { ...env, ...extra }, fetch: fakeFetch(status, calls) }).catch(() => {});
     return calls.map(call => /models\/([^:]+):/.exec(call.url)[1]);
   };
-  assert.deepEqual(await used({}, "https://x.com.br/e/1"), ["gemini-2.5-flash-lite"], "modelo com pesquisa no plano gratuito");
-  assert.deepEqual(await used({}, 404), ["gemini-2.5-flash-lite", "gemini-flash-lite-latest"], "modelo fechado para a chave: tenta o outro");
-  assert.deepEqual(await used({}, 429), ["gemini-2.5-flash-lite", "gemini-flash-lite-latest"]);
-  assert.deepEqual(await used({}, 400), ["gemini-2.5-flash-lite"], "pedido recusado não é repetido");
+  assert.deepEqual(await used({}, "https://x.com.br/e/1"), ["gemini-flash-lite-latest"], "sem variável, modelo padrão");
+  assert.deepEqual(await used({ GEMINI_SEARCH_MODEL: "outro" }, 404), ["outro", "gemini-flash-lite-latest"], "modelo fechado para a chave: tenta o outro");
+  assert.deepEqual(await used({}, 429), ["gemini-flash-lite-latest", "gemini-flash-latest"]);
+  assert.deepEqual(await used({}, 400), ["gemini-flash-lite-latest"], "pedido recusado não é repetido");
   assert.deepEqual(await used({ GEMINI_SEARCH_MODEL: "outro" }, "https://x.com.br/e/1"), ["outro"]);
   const calls = [];
   await client.geminiText({ system: "s", parts: [{ text: "x" }] }, { env, fetch: fakeFetch("ok", calls) });

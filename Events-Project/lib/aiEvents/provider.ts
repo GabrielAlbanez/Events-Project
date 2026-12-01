@@ -2,7 +2,7 @@ import { publicCatalogUrl } from "./catalog";
 import { platformOf, ticket360EventLinks } from "./sources";
 import { GeminiSearchError, geminiEventLinks, pageTextOf, type SearchFailure } from "./gemini";
 import { ticketPrice } from "./price";
-import { geminiEnabled } from "../gemini/client";
+import { geminiSearchEnabled } from "../gemini/client";
 export { publicCatalogUrl } from "./catalog";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -298,7 +298,7 @@ export function createAiEventProvider(dependencies: ProviderDependencies = {}) {
   const now = dependencies.now ?? (() => new Date());
   const readSource = dependencies.readSource ?? readOfficialSource;
   const findLinks = dependencies.findLinks === undefined
-    ? (geminiEnabled() ? (city: string, timeoutMs: number) => geminiEventLinks(city, { timeoutMs }) : null)
+    ? (geminiSearchEnabled() ? (city: string, timeoutMs: number) => geminiEventLinks(city, { timeoutMs }) : null)
     : dependencies.findLinks;
   /** anyHost only for links Gemini suggested or already stored candidates; pasted links stay on the curated list. */
   async function inspect(url: string, city?: string, timeoutMs?: number, anyHost = false): Promise<VerifiedEventImport> {

@@ -39,8 +39,6 @@ export function setAiUsageSink(sink: AiUsageSink | null): void { usageSink = sin
 /** Fast, no "thinking" by default: answers in a few seconds on the free tier. */
 export const DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest";
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-flash-latest";
-/** Google's free tier only includes Google Search in the 2.5 models; newer ones need billing. */
-export const DEFAULT_GEMINI_SEARCH_MODEL = "gemini-2.5-flash-lite";
 /** Share of the budget the first model gets, so a hung call still leaves time for the fallback. */
 const FIRST_SHARE = 0.55;
 /** With the Groq backup the budget is split in three. */
@@ -51,6 +49,10 @@ const SINK_TIMEOUT_MS = 800;
 type Env = Record<string, string | undefined>;
 export function geminiEnabled(env: Env = process.env): boolean {
   return Boolean(env.GEMINI_API_KEY?.trim());
+}
+/** Off by default: without billing Google answers 429 to searches (and 404 to the 2.5 models on new keys). */
+export function geminiSearchEnabled(env: Env = process.env): boolean {
+  return geminiEnabled(env) && env.GEMINI_SEARCH_ENABLED?.trim() === "true";
 }
 export function groqEnabled(env: Env = process.env): boolean {
   return Boolean(env.GROQ_API_KEY?.trim());
@@ -86,8 +88,8 @@ async function run(request: GeminiRequest, deps: GeminiDeps, logTag: string, att
   const groqKey = request.publicText && textOnly && !request.googleSearch ? env.GROQ_API_KEY?.trim() : undefined;
   if (!key && !groqKey) return null;
   const fast = modelName(env.GEMINI_MODEL, DEFAULT_GEMINI_MODEL);
-  const models = !key ? [] : Array.from(new Set(request.googleSearch
-    ? [modelName(env.GEMINI_SEARCH_MODEL, DEFAULT_GEMINI_SEARCH_MODEL), fast]
+  const models = !key ? [] : Array.from(new Set(request.googleSearch && env.GEMINI_SEARCH_MODEL?.trim()
+    ? [modelName(env.GEMINI_SEARCH_MODEL, fast), fast]
     : [fast, modelName(env.GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL)]));
   const doFetch = deps.fetch ?? (fetch as unknown as GeminiFetch);
   const budget = Math.max(1, deps.timeoutMs ?? 12000);
