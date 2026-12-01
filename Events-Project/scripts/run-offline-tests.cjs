@@ -31,7 +31,7 @@ const OFFLINE_EXTRA = [
   "verify-mercadopago-connect-ui.cjs",
   "verify-profile-photo-viewer.cjs",
   "verify-install-app.cjs",
-  "verify-event-triage.cjs", "verify-triage-timeline.cjs", "verify-triage-timeline-ui.cjs",
+  "verify-event-triage.cjs", "verify-bcrypt-deploy.cjs", "verify-triage-timeline.cjs", "verify-triage-timeline-ui.cjs",
   "verify-ai-events-gemini.cjs",
   "verify-ai-features.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
   "verify-ai-ui.cjs", "verify-ai-review.cjs",
