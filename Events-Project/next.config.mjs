@@ -83,6 +83,9 @@ const nextConfig = {
     optimizePackageImports: ["@heroui/react"],
     outputFileTracingIncludes: {
       "/api/media/**": ["./public/uploads/*"],
+      // bcrypt 6 finds its binary with path.resolve(__dirname), which Next 14's file tracing cannot follow.
+      // Without this, the functions ship without the binary and login fails only in production.
+      "/**": ["./node_modules/bcrypt/prebuilds/linux-{x64,arm64}/*.glibc.node"],
     },
   },
   async rewrites() {
