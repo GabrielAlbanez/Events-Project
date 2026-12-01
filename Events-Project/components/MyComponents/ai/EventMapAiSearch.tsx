@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Info, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowRight, Search, X } from "lucide-react";
 import type { SearchIntent } from "@/types/ai";
 import { isAiResult } from "./AiSearchBox";
 import styles from "./EventMapAiSearch.module.css";
@@ -28,7 +28,11 @@ const messages: Record<Exclude<Phase, "idle">, string> = {
   finding: "Encontrando eventos disponíveis…",
   organizing: "Organizando recomendações…",
 };
-const suggestions = ["Festas universitárias neste fim de semana", "Eventos gratuitos em Campinas", "Eventos de tecnologia"];
+const suggestions = [
+  { label: "Festas universitárias", query: "Festas universitárias neste fim de semana" },
+  { label: "Grátis em Campinas", query: "Eventos gratuitos em Campinas" },
+  { label: "Tecnologia", query: "Eventos de tecnologia" },
+];
 const MAX_CHARS = 500;
 const CLIENT_TIMEOUT_MS = 20000;
 const failure = "Não foi possível usar a busca com IA agora. Use a busca comum logo abaixo.";
@@ -40,7 +44,8 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   const [error, setError] = useState("");
   const [understood, setUnderstood] = useState("");
   const [found, setFound] = useState<{ understood: string; count: number } | null>(null);
-  const [showSafety, setShowSafety] = useState(false);
+  /** Whether the home filters came from this search: only then clearing the text clears them too. */
+  const applied = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const revealRef = useRef(onReveal);
   useEffect(() => { revealRef.current = onReveal; }, [onReveal]);
@@ -70,6 +75,7 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
       if (current.signal.aborted || !isAiResult(data)) { setError(failure); setPhase("idle"); return; }
       if (!data.ok) { setError(data.error); setPhase("idle"); return; }
       setUnderstood(data.data.understood);
+      applied.current = true;
       onApply(data.data);
       setPhase("finding");
     } catch {
@@ -95,34 +101,28 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   }, [phase]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void search(text); };
-  const clear = () => { setFound(null); setText(""); setError(""); onClear(); };
+  const clear = () => { setFound(null); setText(""); setError(""); if (applied.current) { applied.current = false; onClear(); } };
 
-  return <form onSubmit={submit} aria-label="EventMap AI" aria-busy={busy} data-busy={busy} className={styles.panel}>
-    <span aria-hidden="true" className={styles.sparkles}><Sparkle /><Sparkle /></span>
-    <span className={styles.badge}><Sparkles size={18} aria-hidden="true" />EventMap AI</span>
-    <button type="button" className={styles.safety} aria-expanded={showSafety} aria-controls={`${ids}-safety`} onClick={() => setShowSafety(value => !value)}>
-      <ShieldCheck size={18} aria-hidden="true" className={styles.lime} />Busca segura<Info size={16} aria-hidden="true" className={styles.muted} />
-    </button>
-    <label htmlFor={`${ids}-q`} className={styles.title}>O que você está procurando?</label>
-    <p id={`${ids}-hint`} className={styles.hint}>Ex.: festas universitárias em Campinas neste fim de semana</p>
-    <p id={`${ids}-safety`} hidden={!showSafety} className={styles.safetyText}>A IA só busca eventos cadastrados no EventMap. Não escreva dados pessoais: telefones, e-mails e links são removidos antes do envio.</p>
+  return <form onSubmit={submit} aria-label="EventMap AI" aria-busy={busy} data-busy={busy} className={styles.root}>
+    <label htmlFor={`${ids}-q`} className="sr-only">O que você está procurando?</label>
     <div className={styles.field}>
-      <span aria-hidden="true" className={styles.fieldIcon}><Sparkles size={20} /></span>
-      <input id={`${ids}-q`} value={text} onChange={event => setText(event.target.value)} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" placeholder="Descreva o tipo de evento…" aria-describedby={`${ids}-hint ${ids}-status`} />
-      <button type="submit" disabled={busy} className={styles.submit}><Search size={18} aria-hidden="true" />{busy ? "Buscando…" : "Buscar com IA"}</button>
+      <Search size={21} aria-hidden="true" className={styles.icon} />
+      <input id={`${ids}-q`} value={text} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" placeholder="O que você quer fazer?" aria-describedby={`${ids}-note ${ids}-status`} />
+      {(text || found) && !busy && <button type="button" onClick={clear} aria-label="Limpar busca" className={styles.clear}><X size={17} aria-hidden="true" /></button>}
+      <button type="submit" disabled={busy} className={styles.submit}><span className={styles.submitText}>Buscar</span><ArrowRight size={18} aria-hidden="true" /></button>
+      <span aria-hidden="true" className={styles.line} />
     </div>
-    <div id={`${ids}-status`} aria-live="polite" className={styles.status}>
-      {phase !== "idle" ? <p key={phase} className={styles.phase}><span aria-hidden="true" className={styles.orb}><Sparkles size={16} /></span>{messages[phase]}</p>
-        : error ? <p key="error" className={styles.error}>{error}</p>
-        : found ? <p key="found" className={styles.found}><span className={styles.foundText}><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado" : `${found.count} eventos encontrados`}</strong> {found.understood}</span><button type="button" onClick={clear} aria-label="Limpar busca do EventMap AI" className={styles.clear}><X size={17} aria-hidden="true" /></button></p>
-        : null}
+    <div className={styles.below}>
+      <div id={`${ids}-status`} aria-live="polite" className={styles.status}>
+        {phase !== "idle" ? <p key={phase}>{messages[phase]}</p>
+          : error ? <p key="error" className={styles.error}>{error}</p>
+          : found ? <p key="found"><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado:" : `${found.count} eventos encontrados:`}</strong> {found.understood}</p>
+          : null}
+      </div>
+      {!busy && !error && !found && <ul aria-label="Sugestões de pesquisa" className={styles.suggestions}>
+        {suggestions.map(item => <li key={item.query}><button type="button" onClick={() => { setText(item.query); void search(item.query); }}>{item.label}</button></li>)}
+      </ul>}
     </div>
-    <ul aria-label="Sugestões de pesquisa" className={styles.suggestions}>
-      {suggestions.map(item => <li key={item}><button type="button" disabled={busy} onClick={() => { setText(item); void search(item); }}>{item}</button></li>)}
-    </ul>
+    <p id={`${ids}-note`} className={styles.note}>Escreva do seu jeito. Busca assistida por IA: não inclua dados pessoais.</p>
   </form>;
-}
-
-function Sparkle() {
-  return <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c1.2 7.2 4.8 10.8 12 12-7.2 1.2-10.8 4.8-12 12-1.2-7.2-4.8-10.8-12-12 7.2-1.2 10.8-4.8 12-12Z" /></svg>;
 }
