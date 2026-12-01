@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Search, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { ArrowRight, Check, Laptop, PartyPopper, Search, Ticket, X, type LucideIcon } from "lucide-react";
 import type { SearchIntent } from "@/types/ai";
 import { isAiResult } from "./AiSearchBox";
 import styles from "./EventMapAiSearch.module.css";
@@ -28,11 +28,18 @@ const messages: Record<Exclude<Phase, "idle">, string> = {
   finding: "Encontrando eventos disponíveis…",
   organizing: "Organizando recomendações…",
 };
-const suggestions = [
-  { label: "Festas universitárias", query: "Festas universitárias neste fim de semana" },
-  { label: "Grátis em Campinas", query: "Eventos gratuitos em Campinas" },
-  { label: "Tecnologia", query: "Eventos de tecnologia" },
+const phases = ["interpreting", "finding", "organizing"] as const;
+const suggestions: ReadonlyArray<{ label: string; query: string; icon: LucideIcon }> = [
+  { label: "Festas universitárias", query: "Festas universitárias neste fim de semana", icon: PartyPopper },
+  { label: "Grátis em Campinas", query: "Eventos gratuitos em Campinas", icon: Ticket },
+  { label: "Tecnologia", query: "Eventos de tecnologia", icon: Laptop },
 ];
+/** Shown one after the other in the empty field; the pass ends on the last one. */
+const examples = ["O que você quer fazer?", "Samba no sábado, até 50 reais", "Algo grátis perto de mim", "O que você quer fazer hoje?"];
+const EXAMPLE_MS = 3200;
+/** Time to read what was understood before the page moves to the results. */
+const UNDERSTOOD_MS = 1100;
+const at = (index: number) => ({ "--i": index }) as CSSProperties;
 const MAX_CHARS = 500;
 const CLIENT_TIMEOUT_MS = 20000;
 const failure = "Não foi possível usar a busca com IA agora. Use a busca comum logo abaixo.";
@@ -46,6 +53,13 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   const [found, setFound] = useState<{ understood: string; count: number } | null>(null);
   /** Whether the home filters came from this search: only then clearing the text clears them too. */
   const applied = useRef(false);
+  const [example, setExample] = useState(0);
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    if (touched || example >= examples.length - 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setTimeout(() => setExample(value => value + 1), EXAMPLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [example, touched]);
   const controller = useRef<AbortController | null>(null);
   const revealRef = useRef(onReveal);
   useEffect(() => { revealRef.current = onReveal; }, [onReveal]);
@@ -96,33 +110,51 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   useEffect(() => {
     if (phase !== "organizing") return;
     let active = true;
-    void revealRef.current().finally(() => { if (active) setPhase("idle"); });
-    return () => { active = false; };
+    const pause = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : UNDERSTOOD_MS;
+    const timer = window.setTimeout(() => void revealRef.current().finally(() => { if (active) setPhase("idle"); }), pause);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [phase]);
+
+  const words = text.trim().split(/\s+/).slice(0, 14);
+  const filters = (value: string) => <ul className={styles.filters}>{value.split(" · ").map((item, index) => <li key={item} style={at(index)}><Check size={14} strokeWidth={3} aria-hidden="true" />{item}</li>)}</ul>;
 
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void search(text); };
   const clear = () => { setFound(null); setText(""); setError(""); if (applied.current) { applied.current = false; onClear(); } };
 
   return <form onSubmit={submit} aria-label="EventMap AI" aria-busy={busy} data-busy={busy} className={styles.root}>
     <label htmlFor={`${ids}-q`} className="sr-only">O que você está procurando?</label>
-    <div className={styles.field}>
-      <Search size={21} aria-hidden="true" className={styles.icon} />
-      <input id={`${ids}-q`} value={text} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" placeholder="O que você quer fazer?" aria-describedby={`${ids}-note ${ids}-status`} />
-      {(text || found) && !busy && <button type="button" onClick={clear} aria-label="Limpar busca" className={styles.clear}><X size={17} aria-hidden="true" /></button>}
-      <button type="submit" disabled={busy} className={styles.submit}><span className={styles.submitText}>Buscar</span><ArrowRight size={18} aria-hidden="true" /></button>
-      <span aria-hidden="true" className={styles.line} />
+    <div className={styles.bar}>
+      <div className={styles.field}>
+        <Search size={22} aria-hidden="true" className={styles.icon} />
+        <div className={styles.inputBox}>
+          {!text && <span aria-hidden="true" className={styles.example}><span key={example}>{examples[example]}</span></span>}
+          <input id={`${ids}-q`} value={text} onFocus={() => setTouched(true)} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" aria-describedby={`${ids}-note ${ids}-status`} />
+        </div>
+        {(text || found) && !busy && <button type="button" onClick={clear} aria-label="Limpar busca" className={styles.clear}><X size={18} aria-hidden="true" /></button>}
+        <button type="submit" disabled={busy} className={styles.submit}><span className={styles.submitText}>{busy ? "Buscando" : "Buscar"}</span><span aria-hidden="true" className={styles.arrow}>{busy ? <span className={styles.bars}><i /><i /><i /></span> : <ArrowRight size={20} />}</span></button>
+      </div>
     </div>
-    <div className={styles.below}>
-      <div id={`${ids}-status`} aria-live="polite" className={styles.status}>
-        {phase !== "idle" ? <p key={phase}>{messages[phase]}</p>
-          : error ? <p key="error" className={styles.error}>{error}</p>
-          : found ? <p key="found"><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado:" : `${found.count} eventos encontrados:`}</strong> {found.understood}</p>
+    <div className={styles.stage}><div className={styles.stageInner}>
+      {phase !== "idle" && <div aria-hidden="true" className={styles.working}>
+        <div className={styles.orb}><span className={styles.halo} /><span className={styles.halo} /><span className={styles.blob} /><span className={styles.orbit} /></div>
+        <div className={styles.workingText}>
+          <p key={phase} className={styles.message}>{messages[phase]}</p>
+          {phase === "interpreting" ? <p className={styles.words} style={{ "--count": words.length } as CSSProperties}>{words.map((word, index) => <span key={index} style={at(index)}>{word}</span>)}</p> : filters(understood)}
+          <div className={styles.steps}>{phases.map((item, index) => <i key={item} data-state={index < phases.indexOf(phase) ? "done" : item === phase ? "now" : "next"} />)}</div>
+        </div>
+      </div>}
+    </div></div>
+    <div className={styles.below} hidden={busy}>
+      {!error && !found && <ul aria-label="Sugestões de pesquisa" className={styles.suggestions}>
+        {suggestions.map(({ label, query, icon: Icon }) => <li key={query}><button type="button" onClick={() => { setText(query); void search(query); }}><Icon size={17} aria-hidden="true" />{label}</button></li>)}
+      </ul>}
+      <div id={`${ids}-status`} className={styles.status}>
+        {error ? <p className={styles.error}>{error}</p>
+          : found && !busy ? <><p><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado" : `${found.count} eventos encontrados`}</strong></p>{filters(found.understood)}</>
           : null}
       </div>
-      {!busy && !error && !found && <ul aria-label="Sugestões de pesquisa" className={styles.suggestions}>
-        {suggestions.map(item => <li key={item.query}><button type="button" onClick={() => { setText(item.query); void search(item.query); }}>{item.label}</button></li>)}
-      </ul>}
     </div>
+    <p aria-live="polite" className="sr-only">{phase !== "idle" ? messages[phase] : error || (found ? `${found.count === 0 ? "Nenhum evento cadastrado combina com" : found.count === 1 ? "1 evento encontrado para" : `${found.count} eventos encontrados para`} ${found.understood}` : "")}</p>
     <p id={`${ids}-note`} className={styles.note}>Escreva do seu jeito. Busca assistida por IA: não inclua dados pessoais.</p>
   </form>;
 }
