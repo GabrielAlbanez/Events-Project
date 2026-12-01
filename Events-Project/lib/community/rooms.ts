@@ -6,7 +6,7 @@ import { z } from "zod";
 import { CommunityError, signal, transact, type Actor } from "@/lib/community/common";
 import type { CommunityRoomSnapshot, CommunityRoomSummary } from "@/types/community";
 
-const id = z.string().uuid();
+const id = z.string().guid();
 const roomName = z.string().trim().min(2).max(80);
 const roomAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("member.add"), email: z.string().trim().toLowerCase().email().max(254) }),

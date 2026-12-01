@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ event
   try {
     const actor = await getAuthenticatedUser(request);
     if (!actor) throw new CommunityError(401, "Entre na sua conta.");
-    const after = z.string().uuid().optional().parse(request.nextUrl.searchParams.get("after") ?? undefined);
+    const after = z.string().guid().optional().parse(request.nextUrl.searchParams.get("after") ?? undefined);
     return NextResponse.json(await connectionsSnapshot(params.eventId, actor, after), { headers });
   } catch (error) { return communityError(error); }
 }

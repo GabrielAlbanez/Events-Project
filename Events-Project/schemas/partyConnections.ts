@@ -1,5 +1,5 @@
 import { z } from "zod";
-const id = z.string().uuid();
+const id = z.string().guid();
 const reason = z.enum(["HARASSMENT", "SPAM", "SAFETY", "OTHER"]);
 function safePhoto(value: string): boolean {
   if (!value) return true;
