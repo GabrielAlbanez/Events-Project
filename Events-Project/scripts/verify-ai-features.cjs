@@ -67,7 +67,7 @@ section("promo.appends-link-and-strips-contacts", async () => {
 
 section("search.only-known-categories", async () => {
   const intent = await features.searchIntent("samba de graça sábado perto de mim", ["Música", "Esportes"], NOW, { env: ENV, fetch: answer({ q: "samba", periodo: "fim-de-semana", categoria: "Música", gratis: true, precoMax: 50, pertoDeMim: true, cidade: "", escopo: "eventos" }) });
-  assert.deepEqual({ ...intent }, { q: "samba", periodo: "fim-de-semana", categoria: "Música", cidade: "", gratis: true, preco: "", nearMe: true, understood: "samba · Música · fim de semana · grátis · perto de você" });
+  assert.deepEqual({ ...intent }, { q: "samba", termos: [], periodo: "fim-de-semana", categoria: "Música", cidade: "", gratis: true, preco: "", nearMe: true, understood: "samba · Música · fim de semana · grátis · perto de você" });
   const odd = await features.searchIntent("algo", ["Música"], NOW, { env: ENV, fetch: answer({ q: "<b>x</b>", periodo: "amanhã", categoria: "Teatro", gratis: false, precoMax: -3, pertoDeMim: false, cidade: "Atlântida", escopo: "eventos" }) }, ["Campinas"]);
   assert.equal(odd.cidade, "");
   assert.equal(odd.periodo, "todos");
@@ -270,6 +270,32 @@ section("service.search-guard-before-quota", async () => {
   for (let i = 0; i < 25; i++) await service.searchWithAi("abuso", "samba", [], deps);
   assert.match((await service.searchWithAi("abuso", "samba", [], deps)).error, /muitas vezes/);
   assert.ok(asked <= 21);
+});
+
+section("search.terms-are-clean", async () => {
+  const intent = await features.searchIntent("balada", [], NOW, { env: ENV, fetch: answer({ escopo: "eventos", q: "balada", termos: ["DJ", "dj", "Balada", "<b>pista", 3, "x", "a", "b1", "c1", "d1", "e1"], periodo: "todos", categoria: "", cidade: "", gratis: false, precoMax: 0, pertoDeMim: false }) });
+  assert.deepEqual([...intent.termos], ["DJ", "dj", "bpista", "b1", "c1", "d1"]);
+  const none = await features.searchIntent("algo", [], NOW, { env: ENV, fetch: answer({ escopo: "eventos", q: "", termos: ["dj"], periodo: "todos", categoria: "", cidade: "", gratis: false, precoMax: 0, pertoDeMim: false }) });
+  assert.deepEqual([...none.termos], []);
+});
+
+section("search.meaning-and-near", async () => {
+  const { matchesMeaning, nearMatches, differenceLabel } = load("lib/ai/searchMatch.ts");
+  assert.equal(matchesMeaning("Encontro Universitário de Verão", "universitárias", []), true);
+  assert.equal(matchesMeaning("Noite com DJ Ana", "balada", ["dj"]), true);  assert.equal(matchesMeaning("Djavan ao vivo", "balada", ["dj"]), false, "palavra curta só inteira");
+  assert.equal(matchesMeaning("Pista de dança até tarde", "balada", ["pista de danca"]), true);
+  assert.equal(matchesMeaning("Sarau na praça", "rau", []), false, "só no começo da palavra");
+  assert.equal(matchesMeaning("Feira", "", []), false);
+  const event = (id, over) => ({ id, nome: "Samba", descricao: "roda", endereco: "Campinas", dataInicio: "2027-01-09", dataFim: "2027-01-09", startTime: "18:00", endTime: "22:00", timezone: "America/Sao_Paulo", status: "PUBLISHED", category: "Música", isFree: true, priceCents: 0, ...over });
+  const now = new Date("2027-01-06T15:00:00Z"); // quarta-feira; sábado é dia 9
+  const intent = { q: "samba", termos: [], periodo: "fim-de-semana", categoria: "", cidade: "Campinas", gratis: true, preco: "", nearMe: false, understood: "" };
+  const list = [event("paid", { isFree: false, priceCents: 2000 }), event("later", { dataInicio: "2027-01-20", dataFim: "2027-01-20" }), event("city", { endereco: "Valinhos" }), event("other", { nome: "Rock", descricao: "show" }), event("far", { endereco: "Valinhos", isFree: false, priceCents: 1, nome: "Rock", descricao: "x" }), event("past", { dataInicio: "2027-01-01", dataFim: "2027-01-01" }), event("draft", { status: "DRAFT", isFree: false }), event("bad", { dataInicio: "", dataFim: "" })];
+  const near = nearMatches(list, intent, address => address, now, 9);
+  assert.deepEqual(near.map(item => item.event.id), ["later", "paid", "city", "other"]);
+  assert.deepEqual(near.map(item => item.differences.join()), ["data", "preco", "cidade", "tema"]);
+  assert.equal(nearMatches(list, intent, address => address, now).length, 3);
+  assert.equal(differenceLabel("preco", { isFree: false, priceCents: 2000 }), "R$ 20,00");
+  assert.equal(nearMatches(list, { ...intent, q: "xadrez", cidade: "", gratis: false, periodo: "todos" }, address => address, now).length, 0, "nada em comum: lista vazia");
 });
 
 section("service.search-input", async () => {

@@ -164,10 +164,10 @@ const searchSchema = {
   type: "OBJECT",
   properties: {
     escopo: { type: "STRING", enum: ["eventos", "fora"] },
-    q: { type: "STRING" }, periodo: { type: "STRING", enum: [...PERIODS] }, categoria: { type: "STRING" }, cidade: { type: "STRING" },
+    q: { type: "STRING" }, termos: { type: "ARRAY", items: { type: "STRING" } }, periodo: { type: "STRING", enum: [...PERIODS] }, categoria: { type: "STRING" }, cidade: { type: "STRING" },
     gratis: { type: "BOOLEAN" }, precoMax: { type: "NUMBER" }, pertoDeMim: { type: "BOOLEAN" },
   },
-  required: ["escopo", "q", "periodo", "categoria", "cidade", "gratis", "precoMax", "pertoDeMim"],
+  required: ["escopo", "q", "termos", "periodo", "categoria", "cidade", "gratis", "precoMax", "pertoDeMim"],
 };
 const PERIOD_LABELS: Record<SearchIntent["periodo"], string> = { todos: "", hoje: "hoje", "fim-de-semana": "fim de semana", mes: "este mês" };
 
@@ -199,6 +199,7 @@ export async function searchIntent(query: string, categories: string[], now: Dat
     "categoria: copie exatamente uma das categorias disponíveis, ou \"\" se nenhuma servir bem.",
     "cidade: copie exatamente uma das cidades disponíveis se a pessoa pedir essa cidade, senão \"\".",
     "q: no máximo uma palavra-chave (ou um nome próprio) que apareceria no nome, na descrição ou no local do evento, no singular (ex.: \"samba\", \"Pinheiros\"), ou \"\". Cidade ou bairro que não esteja nas cidades disponíveis vai em q. Use \"\" se categoria e cidade já bastam. Não ponha em q período, preço, palavras genéricas (evento, festa, show) nem a categoria escolhida.",
+    "termos: até 6 palavras ou expressões curtas com o mesmo sentido de q que um anúncio poderia usar (ex.: q \"balada\" → \"dj\", \"pista de dança\", \"festa noturna\"). Só sinônimos bem próximos, nada genérico (evento, show, encontro). Lista vazia se q for vazio ou nome próprio.",
     "gratis: true se pedir grátis/de graça, mesmo como preferência. precoMax: preço máximo em reais se pedir (\"até 50 reais\"), senão 0.",
     "pertoDeMim: true se pedir perto de mim/por aqui/na minha região.",
   ].join("\n");
@@ -210,8 +211,11 @@ export async function searchIntent(query: string, categories: string[], now: Dat
   const periodo = (PERIODS as readonly string[]).includes(String(data.periodo)) ? data.periodo as SearchIntent["periodo"] : "todos";
   const gratis = data.gratis === true;
   const max = typeof data.precoMax === "number" && Number.isFinite(data.precoMax) && data.precoMax > 0 && data.precoMax <= 100000 ? String(Math.round(data.precoMax)) : "";
+  const keyword = (value: unknown, size: number) => noContacts(str(value, size)).replace(/[^\p{L}\p{N} .'’&-]/gu, "").trim();
+  const q = keyword(data.q, 60);
   const intent = {
-    q: noContacts(str(data.q, 60)).replace(/[^\p{L}\p{N} .'’&-]/gu, "").trim(),
+    q,
+    termos: q && Array.isArray(data.termos) ? Array.from(new Set(data.termos.slice(0, 12).map(item => keyword(item, 30)).filter(item => item.length >= 2 && item.toLowerCase() !== q.toLowerCase()))).slice(0, 6) : [],
     periodo,
     categoria: allowed.find(item => item === data.categoria) ?? "",
     cidade: matchCity(places, str(data.cidade, 60)),

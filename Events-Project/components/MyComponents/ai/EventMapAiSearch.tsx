@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowRight, Check, Laptop, PartyPopper, Search, Ticket, X, type LucideIcon } from "lucide-react";
+import { DayMonthBlock } from "@/components/MyComponents/home/discoveryVisuals";
+import { differenceLabel, type NearMatch } from "@/lib/ai/searchMatch";
 import type { SearchIntent } from "@/types/ai";
 import { isAiResult } from "./AiSearchBox";
 import styles from "./EventMapAiSearch.module.css";
@@ -18,6 +21,8 @@ type EventMapAiSearchProps = {
   onApply: (intent: SearchIntent) => void;
   /** Takes the visitor to the results; resolves when they are on screen. */
   onReveal: () => Promise<void>;
+  /** Real events closest to a search that found nothing. */
+  findNear: (intent: SearchIntent) => NearMatch[];
   onClear: () => void;
 };
 
@@ -44,13 +49,14 @@ const MAX_CHARS = 500;
 const CLIENT_TIMEOUT_MS = 20000;
 const failure = "Não foi possível usar a busca com IA agora. Use a busca comum logo abaixo.";
 
-export function EventMapAiSearch({ categories, cities, pending, resultCount, onApply, onReveal, onClear }: EventMapAiSearchProps) {
+export function EventMapAiSearch({ categories, cities, pending, resultCount, onApply, onReveal, findNear, onClear }: EventMapAiSearchProps) {
   const ids = useId();
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
-  const [understood, setUnderstood] = useState("");
-  const [found, setFound] = useState<{ understood: string; count: number } | null>(null);
+  const [intent, setIntent] = useState<SearchIntent | null>(null);
+  const understood = intent?.understood ?? "";
+  const [found, setFound] = useState<{ understood: string; count: number; near: NearMatch[] } | null>(null);
   /** Whether the home filters came from this search: only then clearing the text clears them too. */
   const applied = useRef(false);
   const [example, setExample] = useState(0);
@@ -63,6 +69,8 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   const controller = useRef<AbortController | null>(null);
   const revealRef = useRef(onReveal);
   useEffect(() => { revealRef.current = onReveal; }, [onReveal]);
+  const nearRef = useRef(findNear);
+  useEffect(() => { nearRef.current = findNear; }, [findNear]);
   useEffect(() => () => controller.current?.abort(), []);
 
   const busy = phase !== "idle";
@@ -88,7 +96,7 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
       if (controller.current !== current) return;
       if (current.signal.aborted || !isAiResult(data)) { setError(failure); setPhase("idle"); return; }
       if (!data.ok) { setError(data.error); setPhase("idle"); return; }
-      setUnderstood(data.data.understood);
+      setIntent(data.data);
       applied.current = true;
       onApply(data.data);
       setPhase("finding");
@@ -103,10 +111,10 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
 
   // The filters are on the agenda: wait for it (and for the location, when asked) before showing results.
   useEffect(() => {
-    if (phase !== "finding" || pending) return;
-    setFound({ understood, count: resultCount });
+    if (phase !== "finding" || pending || !intent) return;
+    setFound({ understood: intent.understood, count: resultCount, near: resultCount === 0 ? nearRef.current(intent) : [] });
     setPhase(resultCount > 0 ? "organizing" : "idle");
-  }, [phase, pending, resultCount, understood]);
+  }, [phase, pending, resultCount, intent]);
   useEffect(() => {
     if (phase !== "organizing") return;
     let active = true;
@@ -116,7 +124,7 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   }, [phase]);
 
   const words = text.trim().split(/\s+/).slice(0, 14);
-  const filters = (value: string) => <ul className={styles.filters}>{value.split(" · ").map((item, index) => <li key={item} style={at(index)}><Check size={14} strokeWidth={3} aria-hidden="true" />{item}</li>)}</ul>;
+  const filters = (value: string, met = true) => <ul className={styles.filters} data-met={met}>{value.split(" · ").map((item, index) => <li key={item} style={at(index)}>{met && <Check size={14} strokeWidth={3} aria-hidden="true" />}{item}</li>)}</ul>;
 
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void search(text); };
   const clear = () => { setFound(null); setText(""); setError(""); if (applied.current) { applied.current = false; onClear(); } };
@@ -150,11 +158,19 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
       </ul>}
       <div id={`${ids}-status`} className={styles.status}>
         {error ? <p className={styles.error}>{error}</p>
-          : found && !busy ? <><p><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado" : `${found.count} eventos encontrados`}</strong></p>{filters(found.understood)}</>
+          : found && !busy ? <><p><strong>{found.count === 0 ? "Nenhum evento cadastrado combina com:" : found.count === 1 ? "1 evento encontrado" : `${found.count} eventos encontrados`}</strong></p>{filters(found.understood, found.count > 0)}
+            {found.near.length > 0 && <div className={styles.near}>
+              <p>Mas olha o que chegou perto:</p>
+              <ul>{found.near.map(({ event, differences }, index) => <li key={event.id} style={at(index)}><Link href={`/eventos/${encodeURIComponent(event.id)}`}>
+                <DayMonthBlock date={event.dataInicio} />
+                <span className={styles.nearText}><strong>{event.nome}</strong><span>{event.endereco || "Local a confirmar"}</span></span>
+                <span className={styles.nearTag}>{differences.map(item => differenceLabel(item, event)).join(" · ") || "parecido"}</span>
+              </Link></li>)}</ul>
+            </div>}</>
           : null}
       </div>
     </div>
-    <p aria-live="polite" className="sr-only">{phase !== "idle" ? messages[phase] : error || (found ? `${found.count === 0 ? "Nenhum evento cadastrado combina com" : found.count === 1 ? "1 evento encontrado para" : `${found.count} eventos encontrados para`} ${found.understood}` : "")}</p>
+    <p aria-live="polite" className="sr-only">{phase !== "idle" ? messages[phase] : error || (found ? `${found.count === 0 ? "Nenhum evento cadastrado combina com" : found.count === 1 ? "1 evento encontrado para" : `${found.count} eventos encontrados para`} ${found.understood}${found.near.length > 0 ? `. ${found.near.length === 1 ? "1 evento parecido" : `${found.near.length} eventos parecidos`} na lista.` : ""}` : "")}</p>
     <p id={`${ids}-note`} className={styles.note}>Escreva do seu jeito. Busca assistida por IA: não inclua dados pessoais.</p>
   </form>;
 }

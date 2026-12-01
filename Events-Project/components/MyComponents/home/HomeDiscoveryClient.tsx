@@ -19,6 +19,7 @@ import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } fr
 import { prioritizeFeatured } from "@/lib/promotions";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
 import { EventMapAiSearch } from "@/components/MyComponents/ai/EventMapAiSearch";
+import { eventText, matchesMeaning, nearMatches } from "@/lib/ai/searchMatch";
 import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
 import type { SearchIntent } from "@/types/ai";
 
@@ -54,6 +55,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<Period>("todos");
+  /** Related words of the last AI search. They count only while its keyword is still in the search field. */
+  const [meaning, setMeaning] = useState<{ q: string; terms: string[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
@@ -171,8 +174,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
     return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!city || cityOf(event.endereco) === city) &&
-      (!query || `${event.nome} ${event.descricao} ${event.endereco}`.toLocaleLowerCase("pt-BR").includes(query)));
-  }, [events, period, search, discovery, city, cityOf]);
+      (!query || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
+  }, [events, period, search, discovery, city, cityOf, meaning]);
   // With an origin, nearest first (events without coordinates last); paid highlights still lead.
   const listedEvents = useMemo(() => {
     const origin = discovery.origin;
@@ -262,7 +265,9 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const aiCity = useRef("");
   const applyAiSearch = (intent: SearchIntent) => {
     const price = intent.preco.replace(",", ".").trim();
-    setSearch(intent.q.trim().slice(0, 100));
+    const keyword = intent.q.trim().slice(0, 100);
+    setSearch(keyword);
+    setMeaning(keyword ? { q: keyword, terms: intent.termos } : null);
     setPeriod(filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
     setDiscovery((current) => ({ ...current, category: categories.includes(intent.categoria) ? intent.categoria : "", free: intent.gratis,
       maxPrice: /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? price : "", travelMinutes: null, travelDurations: {} }));
@@ -273,6 +278,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   };
   const clearAiSearch = () => {
     setSearch("");
+    setMeaning(null);
     setPeriod("todos");
     setDiscovery((current) => ({ ...current, category: "", free: false, maxPrice: "", travelMinutes: null, travelDurations: {} }));
     if (aiNearMe.current) { aiNearMe.current = false; clearMyLocation(); }
@@ -369,7 +375,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} onClear={clearAiSearch} />} />
+      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} findNear={(intent) => nearMatches(events, intent, cityOf)} onClear={clearAiSearch} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>

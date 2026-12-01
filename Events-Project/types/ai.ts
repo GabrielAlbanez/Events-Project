@@ -31,6 +31,8 @@ export interface EventTips { tips: string[]; imageMatches: boolean | null; aiUse
 /** 4. Natural-language search turned into the home filters (URL params q, periodo, categoria, gratis, preco). */
 export interface SearchIntent {
   q: string;
+  /** Words with the same meaning as q ("balada" → "festa", "dj"), used only to find real events. */
+  termos: string[];
   periodo: "todos" | "hoje" | "fim-de-semana" | "mes";
   categoria: string;
   /** One of the cities of the loaded agenda, "" when not asked. */

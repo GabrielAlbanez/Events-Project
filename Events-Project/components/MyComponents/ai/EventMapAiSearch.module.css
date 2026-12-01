@@ -61,6 +61,8 @@
 .filters { display:flex; flex-wrap:wrap; gap:7px; margin:8px 0 0; padding:0; list-style:none; }
 .filters li { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:0 11px 0 9px; border-radius:999px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:13.5px; font-weight:600; overflow-wrap:anywhere; animation:pop .5s cubic-bezier(.2,1.5,.4,1) calc(var(--i)*.09s) both; }
 
+.filters[data-met="false"] li { padding:0 12px; background:hsl(var(--foreground)/.07); color:hsl(var(--foreground)); }
+
 .below { display:flex; align-items:center; min-height:50px; margin-top:4px; }
 .below[hidden] { display:none; }
 .status { min-width:0; padding-inline:6px; }
@@ -69,6 +71,19 @@
 .status strong { color:hsl(var(--foreground)); font-weight:650; }
 .status .error { color:hsl(var(--destructive)); }
 :global(.dark) .status .error { color:rgb(255 180 170); }
+.status:has(.near) { flex:1; }
+.near { margin-top:14px; }
+.status:has(.near) { padding-top:8px; }
+.near ul { display:grid; gap:8px; margin:8px 0 10px; padding:0; list-style:none; }
+.near li { min-width:0; animation:rise .45s cubic-bezier(.2,.8,.2,1) calc(var(--i)*.09s) both; }
+.near a { display:flex; align-items:center; gap:13px; min-height:64px; padding:8px 14px 8px 8px; border:1px solid hsl(var(--border)); border-radius:18px; background:hsl(var(--card)); color:hsl(var(--foreground)); text-decoration:none; transition:border-color .2s,transform .2s; }
+.near a:hover { border-color:hsl(var(--primary)/.5); transform:translateY(-1px); }
+.near a:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+.nearText { display:flex; flex:1; flex-direction:column; min-width:0; }
+.nearText strong,.nearText span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nearText strong { font-size:14.5px; }
+.nearText span { color:hsl(var(--muted-foreground)); font-size:13px; }
+.nearTag { flex:none; max-width:44%; padding:4px 10px; border-radius:999px; background:hsl(var(--foreground)/.07); font-size:12.5px; font-weight:600; }
 .suggestions { display:flex; gap:8px; min-width:0; margin:0 -4px; padding:4px; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; animation:rise .4s ease-out both; }
 .suggestions::-webkit-scrollbar { display:none; }
 .suggestions li { flex:none; }
@@ -96,6 +111,9 @@
   .inputBox input,.example { font-size:16px; }
   .submit { min-height:50px; padding:0 7px; border-radius:16px; }
   .submitText { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .near a { flex-wrap:wrap; row-gap:8px; }
+  .nearText { flex-basis:calc(100% - 70px); }
+  .nearTag { max-width:100%; margin-left:57px; }
   .working { gap:16px; padding:22px 6px 12px 14px; }
   .orb { width:54px; height:54px; }
 }
@@ -105,5 +123,7 @@
   .root[data-busy="true"] .inputBox input { animation:none; background:none; color:inherit; -webkit-text-fill-color:currentColor; }
   .steps i[data-state="now"]::after { width:100%; transform:none; opacity:.55; animation:none; }
   .halo,.orbit { display:none; }
-  .submit:hover:not(:disabled) .arrow,.suggestions button:hover { transform:none; }
+  .submit:hover:not(:disabled) .arrow,.suggestions button:hover,.near a:hover { transform:none; }
+  .near a { transition:none; }
+  .near li { animation:none; }
 }
