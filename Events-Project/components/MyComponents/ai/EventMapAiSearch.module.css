@@ -84,6 +84,11 @@
 .nearText strong { font-size:14.5px; }
 .nearText span { color:hsl(var(--muted-foreground)); font-size:13px; }
 .nearTag { flex:none; max-width:44%; padding:4px 10px; border-radius:999px; background:hsl(var(--foreground)/.07); font-size:12.5px; font-weight:600; }
+.alertButton { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin-top:10px; padding:0 16px 0 13px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:14px; font-weight:600; }
+.alertButton:hover:not(:disabled) { border-color:hsl(var(--primary)/.5); }
+.alertButton:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+.status .alertNote { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:12px; }
+.alertNote a { color:hsl(var(--brand)); font-weight:600; text-decoration:underline; text-underline-offset:4px; }
 .suggestions { display:flex; gap:8px; min-width:0; margin:0 -4px; padding:4px; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; animation:rise .4s ease-out both; }
 .suggestions::-webkit-scrollbar { display:none; }
 .suggestions li { flex:none; }

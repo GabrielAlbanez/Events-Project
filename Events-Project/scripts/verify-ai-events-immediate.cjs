@@ -285,6 +285,7 @@ function actionDb(calls, events) {
 }
 const actionDeps = db => ({
   "@/lib/prisma": { __esModule: true, default: db },
+  "@/lib/ai/searchAlerts": { runSearchAlerts: async () => {} },
   "@/lib/adminAuth": { getAuthenticatedAdminId: async () => ADMIN },
   "@/lib/eventNotifications": { notifyEventAudience: async () => {} },
   "@/lib/services/attendance": { reconcileEventWaitlist: async () => {} },

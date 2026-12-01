@@ -55,6 +55,13 @@ export interface EventAnswer { answer: string; answered: boolean }
 export interface OutingStop { id: string; name: string; category: string; dateLabel: string; timeLabel: string; place: string; priceLabel: string; reason: string }
 export interface OutingPlan { understood: string; stops: OutingStop[] }
 
+/** Automatic translation of a published event. */
+export type TranslationLang = "en" | "es";
+export interface EventTranslationText { title: string; description: string }
+
+/** Results page: what to try next for one of the organizer's events. */
+export interface OrganizerTip { eventId: string; eventName: string; problem: string; action: string }
+
 /** Admin usage panel. Counts only. */
 export interface AiUsageCount { requests: number; ok: number; failed: number; backup: number }
 export interface AiUsageReport {

@@ -65,6 +65,8 @@ model User {
   mercadoPagoAccount  MercadoPagoAccount?
   ticketsBought       TicketOrder[] @relation("TicketBuyer")
   ticketsSold         TicketOrder[] @relation("TicketSeller")
+  searchAlerts        SearchAlert[]
+  contentFlags        ContentFlag[] @relation("FlaggedUser")
 }
 
 model ImpersonationSession {
@@ -154,6 +156,8 @@ model Events {
   recurrenceIndex    Int?
   reports            EventReport[]
   communityEntries   CommunityEntry[]
+  translations       EventTranslation[]
+  contentFlags       ContentFlag[]
   communityTeam      CommunityTeamMember[]
   communityFeedback  CommunityFeedback[]
   friendsSuggestions FriendsSuggestion[]
@@ -842,4 +846,58 @@ model AiAnswer {
   event        Events   @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([eventId, questionHash])
+}
+
+/// "Avise-me quando aparecer": a standing search, checked when events are published.
+model SearchAlert {
+  id        String   @id @default(uuid())
+  userId    String
+  label     String
+  /// Checked filters: q, termos, categoria, cidade, gratis, preco. Never the text typed by the person.
+  filters   Json
+  checkedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([checkedAt])
+  @@map("search_alerts")
+}
+
+/// Automatic translation of a published event, one per language and version of the text.
+model EventTranslation {
+  eventId     String
+  lang        String
+  contentHash String
+  title       String
+  description String
+  createdAt   DateTime @default(now())
+  event       Events   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, lang])
+  @@map("event_translations")
+}
+
+/// Messages of event chats and public connection profiles flagged by server rules for an admin to look at.
+model ContentFlag {
+  id           String    @id @default(uuid())
+  /// CHAT or PROFILE
+  kind         String
+  sourceId     String
+  userId       String
+  eventId      String?
+  excerpt      String
+  reasons      String[]
+  status       String    @default("OPEN")
+  createdAt    DateTime  @default(now())
+  reviewedById String?
+  reviewedAt   DateTime?
+  user         User      @relation("FlaggedUser", fields: [userId], references: [id], onDelete: Cascade)
+  event        Events?   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, sourceId])
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([eventId])
+  @@map("content_flags")
 }

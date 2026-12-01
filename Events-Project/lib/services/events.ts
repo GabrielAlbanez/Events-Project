@@ -5,6 +5,10 @@ import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import { eventUpdateNotice, sensitiveEventChanges, sensitiveFieldLabels } from "@/lib/eventScheduleChanges";
 import { reconcileEventWaitlist } from "@/lib/services/attendance";
 import { notifyEventAudience } from "@/lib/eventNotifications";
+import { runSearchAlerts } from "@/lib/ai/searchAlerts";
+import { suspiciousChanges } from "@/lib/moderation/changeAlerts";
+import { createNotificationOnce } from "@/lib/notifications/create";
+import { notificationCopy } from "@/lib/notifications/catalog";
 import { publicEventSelect } from "@/lib/eventQueries";
 import { parseEventInput, parseTicketSettings } from "@/schemas/eventInput";
 import { ticketSettingsProblem } from "@/lib/services/tickets";
@@ -29,6 +33,21 @@ async function record(transaction: Prisma.TransactionClient, event: {
     name: string | null;
 }, action: EventHistoryAction, note?: string) {
     await transaction.eventHistory.create({ data: { eventId: event.id, eventName: event.nome, promoterId: event.userId, actorId: user.id, actorName: user.name, action, note } });
+}
+/** Admins hear about risky edits of a public event, including the ones that stay online. Best effort: never undoes the edit. */
+async function alertSuspiciousChanges(previous: Parameters<typeof suspiciousChanges>[0], event: Parameters<typeof suspiciousChanges>[1] & { id: string; nome: string; updatedAt: Date }) {
+    try {
+        const interested = await prisma.eventRegistration.count({ where: { eventId: event.id, status: { in: ["CONFIRMED", "WAITLISTED", "PENDING", "APPROVED"] } } });
+        const reasons = suspiciousChanges(previous, event, { now: new Date(), interested });
+        if (!reasons.length)
+            return;
+        const admins = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true }, take: 50 });
+        for (const admin of admins)
+            await createNotificationOnce(prisma, { ...notificationCopy({ userId: admin.id, type: "ADMIN" as const, title: "Mudança para conferir", message: `${event.nome.slice(0, 60)}: ${reasons.join("; ")}.`, href: `/eventos/${encodeURIComponent(event.id)}` }), priority: "high", groupKey: `suspicious:${event.id}:${event.updatedAt.getTime()}` });
+    }
+    catch {
+        console.warn("event-change-alert", "status=error");
+    }
 }
 async function save(formData: FormData, userId: string | null, eventId: string | null, submit: boolean, resolveCurrentUser: ResolveCurrentUser) {
     const savedFiles: string[] = [];
@@ -133,6 +152,10 @@ async function save(formData: FormData, userId: string | null, eventId: string |
                 console.error("Waitlist reconciliation failed after an event update.");
             }
         }
+        if (triage?.applied === "published")
+            await runSearchAlerts(prisma, true);
+        if (wasPublished && existing)
+            await alertSuspiciousChanges(existing, evento);
         const triageMessage = triage?.applied === "published" ? "Evento publicado! Ele passou na triagem automática e já está no mapa."
             : triage?.applied === "changes" ? "O evento precisa de ajustes antes de publicar: " + triage.reasons.join(" ")
             : "Evento enviado para revisão.";

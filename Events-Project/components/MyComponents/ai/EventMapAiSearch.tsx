@@ -7,6 +7,7 @@ import { DayMonthBlock } from "@/components/MyComponents/home/discoveryVisuals";
 import { differenceLabel, type NearMatch } from "@/lib/ai/searchMatch";
 import type { SearchIntent } from "@/types/ai";
 import { isAiResult } from "./AiSearchBox";
+import { SearchAlertButton } from "./SearchAlertButton";
 import styles from "./EventMapAiSearch.module.css";
 
 type EventMapAiSearchProps = {
@@ -166,7 +167,8 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
                 <span className={styles.nearText}><strong>{event.nome}</strong><span>{event.endereco || "Local a confirmar"}</span></span>
                 <span className={styles.nearTag}>{differences.map(item => differenceLabel(item, event)).join(" · ") || "parecido"}</span>
               </Link></li>)}</ul>
-            </div>}</>
+            </div>}
+            {intent && <SearchAlertButton key={found.understood} intent={intent} />}</>
           : null}
       </div>
     </div>

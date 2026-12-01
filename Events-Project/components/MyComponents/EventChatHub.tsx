@@ -13,6 +13,7 @@ import { ChatHeader } from "./chat/ChatHeader";
 import { ChatList, type ChatListItem } from "./chat/ChatList";
 import { MessageList } from "./chat/MessageList";
 import { MessageInput } from "./chat/MessageInput";
+import { ReplySuggestion } from "./chat/ReplySuggestion";
 import styles from "./chat/Chat.module.css";
 
 const action = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
@@ -25,10 +26,12 @@ export default function EventChatHub({ eventId }: { eventId: string }) {
 function EventChatContent({ eventId }: { eventId: string }) {
   const chat = useEventChat(eventId);
   const realtime = useEventChatRealtime(eventId, chat.refresh, chat.revoke);
-  return <EventChatView eventId={eventId} chat={chat} realtime={realtime} />;
+  const { data: session } = useSession();
+  const organizer = session?.user?.role === "PROMOTER" || session?.user?.role === "ADMIN";
+  return <EventChatView eventId={eventId} chat={chat} realtime={realtime} suggestReplies={organizer} />;
 }
 
-export function EventChatView({ eventId, chat, realtime, privateMode = false, conversations, selectedConversation, conversationsLoading, partnerOnline, headerAction, listSlot, backLink, headerBadge }: { eventId: string; chat: ReturnType<typeof useEventChat>; realtime: string; privateMode?: boolean; conversations?: ChatListItem[]; selectedConversation?: string; conversationsLoading?: boolean; partnerOnline?: boolean | null; headerAction?: ReactNode; listSlot?: ReactNode; backLink?: { href: string; label: string; mobileOnly?: boolean }; headerBadge?: ReactNode }) {
+export function EventChatView({ eventId, chat, realtime, suggestReplies = false, privateMode = false, conversations, selectedConversation, conversationsLoading, partnerOnline, headerAction, listSlot, backLink, headerBadge }: { eventId: string; chat: ReturnType<typeof useEventChat>; realtime: string; suggestReplies?: boolean; privateMode?: boolean; conversations?: ChatListItem[]; selectedConversation?: string; conversationsLoading?: boolean; partnerOnline?: boolean | null; headerAction?: ReactNode; listSlot?: ReactNode; backLink?: { href: string; label: string; mobileOnly?: boolean }; headerBadge?: ReactNode }) {
   const [conversationOpen, setConversationOpen] = useState(true);
   const reduced = useReducedMotion();
   const { typing, acknowledge } = chat;
@@ -217,6 +220,7 @@ export function EventChatView({ eventId, chat, realtime, privateMode = false, co
 
         {unread > 0 && !chat.denied && <button type="button" onClick={bottom} className={styles.jump}><ArrowDown size={18} aria-hidden="true" />{unread} {unread === 1 ? "nova mensagem" : "novas mensagens"}</button>}
 
+        {suggestReplies && !privateMode && !chat.denied && <div className="px-3"><ReplySuggestion eventId={eventId} onUse={text => changeDraft(draft.trim() ? `${draft.trimEnd()} ${text}` : text)} /></div>}
         {!chat.denied && <MessageInput value={draft} onChange={changeDraft} onBlur={stopTyping} onSubmit={submit} disabled={!chat.online || chat.sending || chat.imageUploading || chat.loading || !!chat.pending} hasAttachment={!!attachment} uploading={chat.imageUploading} attach={privateMode ? () => { setAttachmentError(""); attachmentInput.current?.click(); } : undefined}>
 
           {privateMode && <><input ref={attachmentInput} type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="sr-only" tabIndex={-1} aria-label="Selecionar foto para enviar" onChange={event => { chooseImage(event.target.files?.[0]); event.currentTarget.value = ""; }} />{attachment && <div className="mb-2 flex items-start gap-3 rounded-xl border p-3"><img src={attachment.preview} alt="Prévia da foto anexada" className="h-24 w-24 rounded-lg object-contain" /><div className="min-w-0 flex-1"><p className="break-words text-xs font-medium">{attachment.file.name}</p><p className="mt-1 text-xs">Pronta para enviar · até 4 MB</p></div><button type="button" aria-label="Remover foto anexada" disabled={chat.sending || chat.imageUploading || !!chat.pending} onClick={() => setAttachment(null)} className={styles.iconButton}><X size={16} aria-hidden="true" /></button></div>}{attachmentError && <p role="alert" className="mb-2 text-sm text-destructive">{attachmentError}</p>}</>}
