@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
  * identifiers hold only hashes. A small overshoot under concurrency is acceptable here.
  */
 type QuotaDb = Pick<Prisma.TransactionClient, "verificationToken">;
-export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan";
+export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan" | "review";
 export interface AiLimit { perKey: number; perKeyWindowMs: number; global: number; globalWindowMs: number }
 
 const HOUR = 60 * 60 * 1000;
@@ -20,6 +20,7 @@ export const AI_LIMITS: Record<AiFeature, AiLimit> = {
   summary: { perKey: 1_000_000, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
   ask: { perKey: 20, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
   plan: { perKey: 10, perKeyWindowMs: HOUR, global: 150, globalWindowMs: DAY },
+  review: { perKey: 200, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
 };
 export const AI_QUOTA_PREFIX = "ai-rate:";
 

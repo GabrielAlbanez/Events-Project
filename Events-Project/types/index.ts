@@ -74,4 +74,6 @@ export interface EventTriageSummary {
   reasons: string[];
   aiUsed: boolean;
   createdAt: string;
+  /** Set when the latest run was "Validar com IA". stale: the event changed afterwards. */
+  aiReview?: { result: "approved" | "check" | "risk" | "expired"; stale: boolean } | null;
 }

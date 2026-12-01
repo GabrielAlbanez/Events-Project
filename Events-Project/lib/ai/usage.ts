@@ -27,6 +27,7 @@ const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeatur
   { id: "promo", tag: "ai-promo", label: "Divulgação pronta", quota: "promo" },
   { id: "tips", tag: "ai-tips", label: "Dicas antes de enviar", quota: "tips" },
   { id: "triage", tag: "event-triage-ai", label: "Triagem de eventos" },
+  { id: "review", tag: "event-review-ai", label: "Validar com IA (admin)", quota: "review" },
   { id: "import-search", tag: "ai-events-search", label: "Importar eventos: pesquisa" },
   { id: "import-text", tag: "ai-events-enrich", label: "Importar eventos: descrição" },
 ];

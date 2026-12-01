@@ -25,6 +25,7 @@ const TEAM_CHECK = "A equipe vai conferir este ponto antes de publicar.";
 
 const STEP_TEXT: Record<TriageStepId, { label: string; description: string }> = {
   data: { label: "Dados do evento", description: "Data, endereço no mapa e descrição." },
+  source: { label: "Fonte oficial", description: "Compara data, local e preço com a página de origem." },
   cover: { label: "Imagem de capa", description: "Leitura, tamanho e uso em outros eventos." },
   safety: { label: "Segurança", description: "Preço, forma de pagamento e conteúdo." },
   trust: { label: "Histórico do organizador", description: "Eventos aprovados anteriormente." },
@@ -33,6 +34,8 @@ const STEP_TEXT: Record<TriageStepId, { label: string; description: string }> = 
 const SKIPPED: Record<TriageSkipReason, string> = {
   off: "A avaliação por IA não estava ativa.",
   "not-needed": "Não foi preciso: outro ponto já levou o evento para a equipe.",
+  "not-imported": "Não se aplica: o evento foi cadastrado pelo organizador.",
+  expired: "Não foi preciso: a data do evento já passou.",
   "no-answer": "A IA não respondeu a tempo.",
 };
 const ACTIONS: Partial<Record<EventHistoryAction, string>> = {
@@ -45,6 +48,9 @@ const OUTCOMES: Record<TriageApplied, { title: string; summary: string }> = {
   admin: { title: "Triagem automática: enviado para a equipe", summary: "Uma pessoa da equipe decide se publica." },
 };
 
+const REVIEW_SUMMARY: Record<string, string> = {
+  approved: "Aprovado em todas as etapas.", check: "Há pontos a conferir.", risk: "Há sinais de risco.", expired: "A data do evento já passou.",
+};
 const STATUSES: TriageStepStatus[] = ["pass", "fix", "review", "skipped"];
 const has = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -72,6 +78,14 @@ function triageEntry(row: ModerationRow, admin: boolean, publishedByTriage: bool
   const items = storedItems(row.steps);
   const applied: TriageApplied = isRecord(row.steps) && isApplied(row.steps.applied) ? row.steps.applied
     : row.verdict === "YELLOW" ? "changes" : row.verdict === "GREEN" && publishedByTriage ? "published" : "admin";
+  const review = isRecord(row.steps) && isRecord(row.steps.review) ? row.steps.review : null;
+  if (review) {
+    const result = typeof review.result === "string" && has(REVIEW_SUMMARY, review.result) ? REVIEW_SUMMARY[review.result] + " " : "";
+    return {
+      kind: "triage", id: row.id, at: row.createdAt.toISOString(), title: "Validação por IA", by: admin && typeof review.by === "string" && review.by ? review.by : TEAM, outcome: "admin",
+      summary: (admin ? result : "") + OUTCOMES.admin.summary, detailed: items.length > 0, aiUsed: row.aiUsed, steps: items.map(item => stepView(item, admin)),
+    };
+  }
   // Runs recorded before the steps existed: show the stored reasons when the viewer may read them.
   const reasons = !items.length && (admin || applied === "changes") ? strings(row.reasons) : [];
   return {

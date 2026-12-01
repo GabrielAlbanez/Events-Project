@@ -1,5 +1,6 @@
 import type { Evento } from "@/types";
 import type { EventStatus } from "@/types/features";
+import type { AiReviewResult } from "@/types/triage";
 import { parseEventDate } from "./discoveryPeriod";
 
 /** Pure queue rules for the admin review workspace. No React, no I/O. */
@@ -8,7 +9,7 @@ export type QueueTab = "pending" | "published" | "changes" | "cancelled" | "ende
  * GET /api/admin/events returns rows by `updatedAt` desc without exposing the timestamp,
  * so "oldest" is the reverse of the server order (longest without an update), not a measured wait.
  */
-export type QueueSort = "oldest" | "recent" | "eventDate" | "name";
+export type QueueSort = "oldest" | "recent" | "eventDate" | "name" | "risk";
 export type QueueFilter = { tab: QueueTab; importedOnly: boolean; query: string };
 export type ReviewProblem = { id: string; label: string };
 
@@ -26,6 +27,7 @@ export const queueSortLabels: Record<QueueSort, string> = {
   recent: "Atualizados recentemente",
   eventDate: "Data do evento",
   name: "Nome (A-Z)",
+  risk: "Risco da IA primeiro",
 };
 
 export function effectiveStatus(event: Pick<Evento, "status" | "validate">): EventStatus {
@@ -73,6 +75,31 @@ export function filterQueue(events: Evento[], { tab, importedOnly, query }: Queu
   return events.filter(event => matchesTab(event, tab) && (!importedOnly || Boolean(event.aiImport)) && matchesQuery(event, query));
 }
 
+/** Result of "Validar com IA" while it still describes a pending event; null when missing or outdated. */
+export function currentAiReview(event: Evento): AiReviewResult | null {
+  const review = event.triage?.aiReview;
+  return review && !review.stale && isPending(event) ? review.result : null;
+}
+
+export function countAiReviews(events: Evento[]): Record<AiReviewResult, number> {
+  const counts: Record<AiReviewResult, number> = { approved: 0, check: 0, risk: 0, expired: 0 };
+  for (const event of events) { const result = currentAiReview(event); if (result) counts[result]++; }
+  return counts;
+}
+
+/** What the AI run covers: events still without a current result, or everything when all have one. */
+export function aiReviewTargets(events: Evento[]): Evento[] {
+  const pending = events.filter(isPending);
+  const missing = pending.filter(event => !currentAiReview(event));
+  return missing.length ? missing : pending;
+}
+
+const riskOrder: AiReviewResult[] = ["risk", "check", "approved", "expired"];
+function riskRank(event: Evento) {
+  const result = currentAiReview(event);
+  return result ? riskOrder.indexOf(result) : riskOrder.length;
+}
+
 /** Expects `events` in server order; never mutates it. */
 export function sortQueue(events: Evento[], sort: QueueSort) {
   const rows = events.map((event, index) => ({ event, index }));
@@ -82,6 +109,11 @@ export function sortQueue(events: Evento[], sort: QueueSort) {
     if (sort === "eventDate") {
       const difference = time(a.event) - time(b.event);
       if (difference) return difference;
+    }
+    if (sort === "risk") {
+      const difference = riskRank(a.event) - riskRank(b.event);
+      if (difference) return difference;
+      return b.index - a.index;
     }
     if (sort === "name") {
       const difference = (a.event.nome ?? "").localeCompare(b.event.nome ?? "", "pt-BR", { sensitivity: "base" });

@@ -34,7 +34,7 @@ const OFFLINE_EXTRA = [
   "verify-event-triage.cjs", "verify-triage-timeline.cjs", "verify-triage-timeline-ui.cjs",
   "verify-ai-events-gemini.cjs",
   "verify-ai-features.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
-  "verify-ai-ui.cjs",
+  "verify-ai-ui.cjs", "verify-ai-review.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.

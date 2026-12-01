@@ -55,6 +55,24 @@ export function CorrectionDialog({ event, onClose, onSubmit, onCloseAutoFocus }:
   </Dialog>;
 }
 
+export type AiBulk = { kind: "publish" | "archive"; ids: string[] };
+type AiBulkProps = { bulk: AiBulk | null; onClose: () => void; onConfirm: (bulk: AiBulk) => Promise<string | null>; onCloseAutoFocus: (event: Event) => void };
+
+/** Second confirmation for the AI results: nothing goes live or leaves the queue without it. */
+export function AiBulkDialog({ bulk, onClose, onConfirm, onCloseAutoFocus }: AiBulkProps) {
+  const { pending, error, run } = useSubmit(Boolean(bulk), () => bulk ? onConfirm(bulk) : Promise.resolve(failure), onClose);
+  const count = bulk?.ids.length ?? 0;
+  const publish = bulk?.kind === "publish";
+  return <Dialog open={Boolean(bulk)} onOpenChange={open => { if (!open && !pending) onClose(); }}>
+    <DialogContent className={contentClass} onCloseAutoFocus={onCloseAutoFocus} onEscapeKeyDown={item => { if (pending) item.preventDefault(); }} onPointerDownOutside={item => { if (pending) item.preventDefault(); }}>
+      <DialogTitle className="pr-6">{publish ? `Publicar ${count} ${count === 1 ? "evento aprovado" : "eventos aprovados"}?` : `Retirar ${count} ${count === 1 ? "evento vencido" : "eventos vencidos"} da fila?`}</DialogTitle>
+      <DialogDescription>{publish ? "Eles ficam visíveis no EventMap e os seguidores são avisados. Eventos alterados depois da validação não são publicados." : "Os importados viram rascunho privado. Os de organizadores voltam para correção da data, com aviso. Nada é excluído."}</DialogDescription>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <DialogFooter className="gap-2"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>Voltar</Button><Button type="button" variant={publish ? "cta" : "default"} disabled={pending} onClick={() => void run()}>{pending ? (publish ? "Publicando..." : "Retirando...") : publish ? "Publicar" : "Retirar da fila"}</Button></DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
 type DeleteProps = { events: Evento[]; onClose: () => void; onConfirm: (events: Evento[]) => Promise<string | null>; onCloseAutoFocus: (event: Event) => void };
 
 export function DeleteDialog({ events, onClose, onConfirm, onCloseAutoFocus }: DeleteProps) {

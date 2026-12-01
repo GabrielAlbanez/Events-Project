@@ -12,10 +12,13 @@ import { loadLayoutFeatures } from "@/components/animations/config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { countByTab, defaultSort, defaultTab, filterQueue, isPending, nextPendingId, overviewStats, queueProgress, queueSortLabels, queueSummary, queueTabs, sortQueue, type QueueSort, type QueueTab } from "@/lib/adminReviewQueue";
+import { AI_REVIEW_URL, useAiReviewRun, type AiReviewDone } from "@/hooks/useAiReviewRun";
+import { aiReviewTargets, countAiReviews, countByTab, currentAiReview, defaultSort, defaultTab, filterQueue, isPending, nextPendingId, overviewStats, queueProgress, queueSortLabels, queueSummary, queueTabs, reviewProblems, sortQueue, type QueueSort, type QueueTab } from "@/lib/adminReviewQueue";
 import type { Evento } from "@/types";
+import type { AiReviewResult } from "@/types/triage";
+import { AiReviewBand, isRunning } from "./AdminAiReview";
 import { AdminReviewDetail } from "./AdminReviewDetail";
-import { CorrectionDialog, DeleteDialog } from "./AdminReviewDialogs";
+import { AiBulkDialog, CorrectionDialog, DeleteDialog, type AiBulk } from "./AdminReviewDialogs";
 import { CountUp, QueueClearedMark, QueueRow, QueueTabs, queuePanelId, queueTabLabelId } from "./AdminReviewQueue";
 import { flyArtwork, reviewEase, successHoldMs } from "./adminReviewTheme";
 
@@ -41,6 +44,15 @@ export type AdminReviewWorkspaceProps = {
 };
 
 type SuccessMoment = { ids: ReadonlySet<string>; order: Evento[]; tab: QueueTab; label: string; nextName: string | null };
+
+/** Small batches keep each request and its notifications inside the server limits. */
+const AI_BATCH = 5;
+async function postAiBulk({ kind, ids }: AiBulk): Promise<string[]> {
+  const response = await fetch(AI_REVIEW_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: kind, ids }) });
+  const data = await response.json().catch(() => null) as { ids?: unknown; message?: unknown } | null;
+  if (!response.ok || !Array.isArray(data?.ids)) throw new Error(typeof data?.message === "string" ? data.message : "Não foi possível concluir. Tente novamente.");
+  return data.ids.filter((id): id is string => typeof id === "string");
+}
 
 const desktopQuery = "(min-width: 1024px)";
 function subscribeDesktop(callback: () => void) {
@@ -90,6 +102,9 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const [confirmedExitIds, setConfirmedExitIds] = useState<ReadonlySet<string>>(noExitIds);
   const [layoutTick, setLayoutTick] = useState(0);
   const [settledTab, setSettledTab] = useState<QueueTab | null>(null);
+  const [aiFilter, setAiFilter] = useState<AiReviewResult | null>(null);
+  const [aiBulk, setAiBulk] = useState<AiBulk | null>(null);
+  const [following, setFollowing] = useState(false);
   const lock = useRef(false);
   const queueRef = useRef<HTMLDivElement>(null);
   const focusTimer = useRef<number | undefined>(undefined);
@@ -108,7 +123,17 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const sort = chosenSort ?? defaultSort(tab);
   const counts = useMemo(() => countByTab(events, importedOnly), [events, importedOnly]);
   const summary = useMemo(() => queueSummary(events, now), [events, now]);
-  const liveQueue = useMemo(() => sortQueue(filterQueue(events, { tab, importedOnly, query }), sort), [events, tab, importedOnly, query, sort]);
+  const aiCounts = useMemo(() => countAiReviews(events), [events]);
+  const activeAiFilter = tab === "pending" && aiFilter && aiCounts[aiFilter] > 0 ? aiFilter : null;
+  const expiredIds = useMemo(() => events.filter(event => isPending(event) && reviewProblems(event, now).some(problem => problem.id === "past")).map(event => event.id), [events, now]);
+  const liveQueue = useMemo(() => sortQueue(filterQueue(events, { tab, importedOnly, query }).filter(event => !activeAiFilter || currentAiReview(event) === activeAiFilter), sort), [events, tab, importedOnly, query, sort, activeAiFilter]);
+  const onReviewed = useCallback((id: string, done: AiReviewDone) => {
+    const triage = { verdict: done.result === "approved" ? "GREEN" as const : done.result === "risk" ? "RED" as const : "YELLOW" as const, trust: done.trust, reasons: done.reasons, aiUsed: done.aiUsed, createdAt: done.createdAt, aiReview: { result: done.result, stale: false } };
+    onEventsChange(list => list.map(item => item.id === id ? { ...item, triage } : item));
+  }, [onEventsChange]);
+  const { run: aiRun, start: startAiRun, stop: stopAiRun } = useAiReviewRun(onReviewed);
+  const aiRunning = isRunning(aiRun);
+  const aiActiveId = aiRun.active.keys().next().value as string | undefined;
   // During the success moment the list holds still; the decided row leaves only when it ends.
   const visible = success && success.tab === tab ? success.order : liveQueue;
   const explicit = selectedId ? visible.find(event => event.id === selectedId) ?? null : null;
@@ -118,7 +143,7 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const checkedVisible = useMemo(() => visible.filter(event => checkedIds.has(event.id)), [visible, checkedIds]);
   const checkedPending = checkedVisible.filter(isPending);
   const allChecked = visible.length > 0 && checkedVisible.length === visible.length;
-  const hasFilters = importedOnly || Boolean(query.trim());
+  const hasFilters = Boolean(activeAiFilter) || importedOnly || Boolean(query.trim());
   const entrance = !reducedMotion && !isLoading && visible.length > 0 && settledTab !== tab;
   const selectAllRef = useCallback((node: HTMLInputElement | null) => { if (node) node.indeterminate = checkedVisible.length > 0 && !allChecked; }, [checkedVisible.length, allChecked]);
 
@@ -134,6 +159,37 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
     return image && target ? flyArtwork(image, target) : undefined;
   }, [detailId, isDesktop, reducedMotion]);
 
+  // Follows the event being checked until the admin takes over by scrolling, typing or clicking.
+  useEffect(() => {
+    if (!aiRunning || !following) return;
+    const release = () => setFollowing(false);
+    const options = { passive: true } as const;
+    window.addEventListener("wheel", release, options);
+    window.addEventListener("touchmove", release, options);
+    window.addEventListener("pointerdown", release, options);
+    return () => { window.removeEventListener("wheel", release); window.removeEventListener("touchmove", release); window.removeEventListener("pointerdown", release); };
+  }, [aiRunning, following]);
+  useEffect(() => {
+    if (!aiRunning || !following || !isDesktop || !aiActiveId) return;
+    setSelectedId(aiActiveId);
+    document.querySelector(`[data-queue-row="${CSS.escape(aiActiveId)}"]`)?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+  }, [aiRunning, following, isDesktop, aiActiveId, reducedMotion]);
+  const aiStatus = aiRun.status;
+  const bandRef = useRef<HTMLElement>(null);
+  const followingRef = useRef(following);
+  useEffect(() => { followingRef.current = following; }, [following]);
+  useEffect(() => {
+    if (aiStatus !== "finished") return;
+    setAnnouncement("Validação com IA concluída. Veja o resumo no topo.");
+    setChosenSort("risk");
+    // Still watching: bring the summary at the top into view.
+    if (followingRef.current) {
+      setSelectedId(null);
+      bandRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    setFollowing(false);
+  }, [aiStatus, reducedMotion]);
+
   const moveFocus = useCallback((target: "detail" | "queue", id?: string | null) => {
     window.clearTimeout(focusTimer.current);
     focusTimer.current = window.setTimeout(() => {
@@ -145,9 +201,9 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   }, []);
   const onDialogCloseAutoFocus = useCallback((event: Event) => { if (skipFocusRestore.current) event.preventDefault(); }, []);
 
-  const changeTab = useCallback((next: QueueTab) => { releaseHold.current?.(false); setChosenTab(next); setChosenSort(null); setSelectedId(null); setActionError(""); }, []);
-  const openEvent = useCallback((id: string) => { setSelectedId(id); setActionError(""); }, []);
-  const openFromRow = useCallback((id: string) => { flyFrom.current = id; setSelectedId(id); setActionError(""); }, []);
+  const changeTab = useCallback((next: QueueTab) => { releaseHold.current?.(false); setChosenTab(next); setChosenSort(null); setSelectedId(null); setActionError(""); setFollowing(false); }, []);
+  const openEvent = useCallback((id: string) => { setFollowing(false); setSelectedId(id); setActionError(""); }, []);
+  const openFromRow = useCallback((id: string) => { flyFrom.current = id; setFollowing(false); setSelectedId(id); setActionError(""); }, []);
   const toggleChecked = useCallback((id: string) => setCheckedIds(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
   const openCorrection = useCallback((event: Evento) => setCorrectionEvent(event), []);
   const openDelete = useCallback((event: Evento) => setDeleteTargets([event]), []);
@@ -277,6 +333,52 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
     }
   }
 
+  function startAiReview(targets: Evento[]) {
+    if (aiRunning || !targets.length) return;
+    setChosenTab("pending");
+    setAiFilter(null);
+    setActionError("");
+    setCheckedIds(new Set());
+    // Deferred so this click's own pointer events do not end the follow mode.
+    window.setTimeout(() => setFollowing(true), 0);
+    setAnnouncement(`Validação com IA iniciada para ${targets.length} ${targets.length === 1 ? "evento" : "eventos"}.`);
+    void startAiRun(targets.map(event => event.id));
+  }
+
+  async function confirmAiBulk(bulk: AiBulk) {
+    if (lock.current || releaseHold.current) return "Aguarde a ação em andamento.";
+    lock.current = true;
+    setBulkBusy(true);
+    const order = visible;
+    const publish = bulk.kind === "publish";
+    const changed: string[] = [];
+    let failure: string | null = null;
+    try {
+      for (let start = 0; start < bulk.ids.length; start += AI_BATCH) changed.push(...await postAiBulk({ kind: bulk.kind, ids: bulk.ids.slice(start, start + AI_BATCH) }));
+    } catch (error) {
+      failure = error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
+    }
+    try {
+      if (changed.length) {
+        const ids = new Set(changed);
+        onEventsChange(list => publish ? list.map(item => ids.has(item.id) ? { ...item, validate: true, status: "PUBLISHED", reviewNote: null } : item) : list.filter(item => !ids.has(item.id)));
+        onChanged(publish ? { validatedEventIds: changed } : undefined);
+        const message = publish ? `${changed.length} evento(s) publicado(s).` : `${changed.length} evento(s) vencido(s) retirado(s) da fila.`;
+        if (changed.length === bulk.ids.length) toast.success(message);
+        else toast.warning(`${message} ${bulk.ids.length - changed.length} ficaram na fila.`);
+        setAiFilter(null);
+        advanceFrom(changed, order, message, publish ? "Publicado" : "Retirado");
+        return null;
+      }
+      if (failure) return failure;
+      await onRefresh();
+      return "Nenhum evento foi alterado: eles mudaram depois da validação. A lista foi atualizada.";
+    } finally {
+      lock.current = false;
+      setBulkBusy(false);
+    }
+  }
+
   async function refresh() {
     setRefreshing(true);
     try { await onRefresh(); } finally { setRefreshing(false); }
@@ -303,8 +405,11 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
 
   const holding = Boolean(success);
   const detailSuccess = success && detailEvent && success.ids.has(detailEvent.id) ? { label: success.label, nextName: success.nextName } : null;
-  const detail = detailEvent ? <AdminReviewDetail event={detailEvent} now={now} position={detailIndex + 1} total={visible.length} busy={busyId === detailEvent.id || bulkBusy || holding} error={actionError} success={detailSuccess} onStep={stepDetail} onPublish={item => void publish(item)} onRequestCorrection={openCorrection} onDelete={openDelete} /> : null;
+  const detail = detailEvent ? <AdminReviewDetail event={detailEvent} now={now} position={detailIndex + 1} total={visible.length} busy={busyId === detailEvent.id || bulkBusy || holding || aiRun.active.has(detailEvent.id)} aiReview={aiRun.active.has(detailEvent.id) ? { items: aiRun.active.get(detailEvent.id) ?? [], done: aiRun.done, total: aiRun.total } : null} error={actionError} success={detailSuccess} onStep={stepDetail} onPublish={item => void publish(item)} onRequestCorrection={openCorrection} onDelete={openDelete} /> : null;
   const firstPending = sortQueue(events.filter(event => isPending(event) && (!importedOnly || event.aiImport)), "oldest")[0];
+  const aiScope = sortQueue(events.filter(event => isPending(event) && (!importedOnly || event.aiImport)), sort);
+  const aiTargets = aiReviewTargets(aiScope);
+  const aiRedo = aiTargets.length > 0 && Boolean(currentAiReview(aiTargets[0]));
   const tabLabel = queueTabs.find(item => item.id === tab)?.label ?? "";
   const stats = overviewStats(summary, decidedCount);
   const progress = queueProgress(decidedCount, summary.pending);
@@ -315,7 +420,7 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
 
       {/* Actions sit at the bottom edge: the global realtime pill is fixed at the band's top-right corner. */}
-      <header className="relative mb-3 overflow-hidden rounded-[22px] bg-primary text-white shadow-[0_18px_40px_-24px_hsl(var(--primary))] dark:bg-[hsl(226_62%_21%)] dark:shadow-none dark:ring-1 dark:ring-white/10">
+      <header ref={bandRef} className="relative mb-3 scroll-mt-[calc(var(--site-header-height,76px)+1.5rem)] overflow-hidden rounded-[22px] bg-primary text-white shadow-[0_18px_40px_-24px_hsl(var(--primary))] dark:bg-[hsl(226_62%_21%)] dark:shadow-none dark:ring-1 dark:ring-white/10">
         <div className="flex flex-col gap-3 px-4 pb-5 pt-3.5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/85">Central de revisão</p>
@@ -328,11 +433,13 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
               </div>
             </div>}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button type="button" variant="ghost" size="icon" aria-label="Atualizar lista" title="Atualizar lista" disabled={refreshing || isLoading} onClick={() => void refresh()} className="border border-white/30 text-white hover:bg-white/15 hover:text-white focus-visible:ring-white"><RefreshCw className={`h-4 w-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /></Button>
+            {aiTargets.length > 0 && !aiRunning && <Button type="button" variant="ghost" disabled={holding || bulkBusy || isLoading} className="flex-1 border border-white/30 font-semibold text-white hover:bg-white/15 hover:text-white focus-visible:ring-white lg:flex-none" onClick={() => startAiReview(aiTargets)}><Sparkles className="h-4 w-4" aria-hidden="true" />{aiRedo ? "Validar de novo" : `Validar com IA (${aiTargets.length})`}</Button>}
             {firstPending && <Button type="button" variant="cta" disabled={holding} className="flex-1 font-semibold transition-transform hover:bg-cta active:scale-[0.97] focus-visible:ring-white motion-reduce:transform-none motion-reduce:transition-none lg:flex-none" onClick={() => { if (tab !== "pending") changeTab("pending"); setChosenSort(null); openEvent(firstPending.id); moveFocus("detail", firstPending.id); }}>Revisar próximo</Button>}
           </div>
         </div>
+        {!isLoading && <AiReviewBand run={aiRun} counts={aiCounts} expired={expiredIds.length} filter={activeAiFilter} busy={bulkBusy || holding} onFilter={result => { if (tab !== "pending") changeTab("pending"); setAiFilter(result); setSelectedId(null); }} onStop={stopAiRun} onPublish={() => setAiBulk({ kind: "publish", ids: events.filter(event => currentAiReview(event) === "approved").map(event => event.id) })} onArchive={() => setAiBulk({ kind: "archive", ids: expiredIds })} />}
         {showProgress && <div role="progressbar" aria-label="Decisões desta sessão" aria-valuemin={0} aria-valuemax={decidedCount + summary.pending} aria-valuenow={decidedCount} className="absolute inset-x-0 bottom-0 h-1 bg-white/20"><m.div initial={false} animate={{ scaleX: progress }} transition={{ duration: 0.5, ease: reviewEase }} style={{ transformOrigin: "left" }} className="h-full w-full bg-cta" /></div>}
       </header>
 
@@ -356,13 +463,14 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
           <div ref={queueRef} id={queuePanelId} role="tabpanel" tabIndex={-1} aria-labelledby={queueTabLabelId(tab)} className="min-w-0 overflow-hidden rounded-[22px] border border-border bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shadow-[var(--em-shadow-card)]">
             {visible.length > 0 && <div className="flex min-h-11 flex-wrap items-center gap-x-2 border-b border-border py-0.5 pl-1 pr-2 sm:pl-2">
               <label className="flex min-h-11 cursor-pointer items-center gap-1 pr-2 text-xs font-medium text-muted-foreground"><span className="flex size-11 items-center justify-center"><input ref={selectAllRef} type="checkbox" checked={allChecked} disabled={bulkBusy || holding} onChange={() => setCheckedIds(allChecked ? new Set() : new Set(visible.map(event => event.id)))} aria-label={`Selecionar todos os ${visible.length} eventos de ${tabLabel}`} className="size-4 rounded accent-[hsl(var(--primary))]" /></span>{checkedVisible.length ? `${checkedVisible.length} selecionado(s)` : `${visible.length} ${visible.length === 1 ? "evento" : "eventos"}`}</label>
-              {checkedVisible.length > 0 && <div className="ml-auto flex items-center gap-1">
+              {checkedVisible.length > 0 && <div className="ml-auto flex flex-wrap items-center gap-1">
+                {checkedPending.length > 0 && !aiRunning && <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} onClick={() => startAiReview(checkedPending)}><Sparkles className="h-4 w-4" aria-hidden="true" />Validar com IA ({checkedPending.length})</Button>}
                 {checkedPending.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} onClick={() => void publishChecked()}><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Publicar ({checkedPending.length})</Button>}
                 <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeleteTargets(checkedVisible)}><Trash2 className="h-4 w-4" aria-hidden="true" />Excluir ({checkedVisible.length})</Button>
               </div>}
             </div>}
-            {visible.length ? <ul key={tab} aria-label={`Eventos em ${tabLabel}`} onKeyDown={onQueueKeyDown} className="divide-y divide-border"><AnimatePresence custom={confirmedExitIds}>{visible.map((event, index) => <QueueRow key={event.id} event={event} index={index} now={now} selected={detailId === event.id} checked={checkedIds.has(event.id)} disabled={bulkBusy || holding} entrance={entrance} layoutTick={layoutTick} successLabel={success?.ids.has(event.id) ? success.label : undefined} onOpen={openFromRow} onToggle={toggleChecked} onRequestCorrection={openCorrection} onDelete={openDelete} />)}</AnimatePresence></ul>
-              : <div className="flex min-h-72 flex-col items-center justify-center gap-2 p-6 text-center">{tab === "pending" && !hasFilters ? <QueueClearedMark /> : <Inbox className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}<h2 className={tab === "pending" && !hasFilters ? "text-xl font-semibold tracking-tight" : "font-semibold"}>{hasFilters ? "Nada com estes filtros" : emptyCopy[tab].title}</h2><p className="max-w-sm text-sm text-muted-foreground">{hasFilters ? "Ajuste a busca ou remova o filtro de importados." : tab === "pending" && decidedCount > 0 ? `Você decidiu ${decidedCount} ${decidedCount === 1 ? "evento" : "eventos"} nesta sessão.` : emptyCopy[tab].text}</p>{hasFilters ? <Button type="button" variant="outline" onClick={() => { setQuery(""); clearImported(); }}>Limpar filtros</Button> : tab === "pending" ? <Button type="button" variant="outline" onClick={() => changeTab("published")}>Ver publicados</Button> : null}</div>}
+            {visible.length ? <ul key={tab} aria-label={`Eventos em ${tabLabel}`} onKeyDown={onQueueKeyDown} className="divide-y divide-border"><AnimatePresence custom={confirmedExitIds}>{visible.map((event, index) => <QueueRow key={event.id} event={event} index={index} now={now} selected={detailId === event.id} checked={checkedIds.has(event.id)} disabled={bulkBusy || holding} entrance={entrance} layoutTick={layoutTick} reviewing={aiRun.active.has(event.id)} successLabel={success?.ids.has(event.id) ? success.label : undefined} onOpen={openFromRow} onToggle={toggleChecked} onRequestCorrection={openCorrection} onDelete={openDelete} />)}</AnimatePresence></ul>
+              : <div className="flex min-h-72 flex-col items-center justify-center gap-2 p-6 text-center">{tab === "pending" && !hasFilters ? <QueueClearedMark /> : <Inbox className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}<h2 className={tab === "pending" && !hasFilters ? "text-xl font-semibold tracking-tight" : "font-semibold"}>{hasFilters ? "Nada com estes filtros" : emptyCopy[tab].title}</h2><p className="max-w-sm text-sm text-muted-foreground">{hasFilters ? "Ajuste a busca ou remova os filtros." : tab === "pending" && decidedCount > 0 ? `Você decidiu ${decidedCount} ${decidedCount === 1 ? "evento" : "eventos"} nesta sessão.` : emptyCopy[tab].text}</p>{hasFilters ? <Button type="button" variant="outline" onClick={() => { setQuery(""); setAiFilter(null); clearImported(); }}>Limpar filtros</Button> : tab === "pending" ? <Button type="button" variant="outline" onClick={() => changeTab("published")}>Ver publicados</Button> : null}</div>}
           </div>
 
           {isDesktop && detail && <aside aria-label="Revisão do evento" className="sticky top-[calc(var(--site-header-height,76px)+1rem)] h-[calc(100dvh-var(--site-header-height,76px)-2rem)] overflow-hidden rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{detail}</aside>}
@@ -378,6 +486,7 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
       </Sheet>}
 
       <CorrectionDialog event={correctionEvent} onClose={() => setCorrectionEvent(null)} onSubmit={submitCorrection} onCloseAutoFocus={onDialogCloseAutoFocus} />
+      <AiBulkDialog bulk={aiBulk} onClose={() => setAiBulk(null)} onConfirm={confirmAiBulk} onCloseAutoFocus={onDialogCloseAutoFocus} />
       <DeleteDialog events={deleteTargets} onClose={() => setDeleteTargets([])} onConfirm={confirmDelete} onCloseAutoFocus={onDialogCloseAutoFocus} />
     </div>
   </LayoutGroup></MotionConfig></LazyMotion>;

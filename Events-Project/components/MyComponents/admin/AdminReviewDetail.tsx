@@ -12,11 +12,15 @@ import { importedBadge } from "@/lib/aiEvents/sources";
 import { effectiveStatus, formatPrice, formatSchedule, organizerOf, reviewProblems, safeHref } from "@/lib/adminReviewQueue";
 import { cn } from "@/lib/utils";
 import type { Evento } from "@/types";
+import type { TriageRecordItem } from "@/types/triage";
 import { reviewEase, reviewSpring, statusAccent } from "./adminReviewTheme";
+import { AiReviewSteps, AiScan } from "./AdminAiReview";
 import { TriagePanel } from "./AdminTriageBadge";
 import { AdminTriageTimeline } from "./AdminTriageTimeline";
 
 const EventPublicActions = dynamic(() => import("@/components/MyComponents/EventPublicActions"), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Carregando...</p> });
+
+export type AiReviewProgress = { items: TriageRecordItem[]; done: number; total: number };
 
 export type AdminReviewDetailProps = {
   event: Evento;
@@ -24,6 +28,8 @@ export type AdminReviewDetailProps = {
   position: number;
   total: number;
   busy: boolean;
+  /** Set while the AI review of this event is in progress. */
+  aiReview: AiReviewProgress | null;
   error: string;
   /** Set only after the server confirmed the decision on this event. */
   success: { label: string; nextName: string | null } | null;
@@ -37,7 +43,7 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: string; child
   return <div className="flex gap-3 py-2.5"><span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">{icon}</span><div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words text-sm font-medium">{children}</dd></div></div>;
 }
 
-function ReviewBody({ event, now }: { event: Evento; now: Date }) {
+function ReviewBody({ event, now, aiReview }: { event: Evento; now: Date; aiReview: AiReviewProgress | null }) {
   const [showParticipantActions, setShowParticipantActions] = useState(false);
   const status = effectiveStatus(event);
   const problems = reviewProblems(event, now);
@@ -54,10 +60,13 @@ function ReviewBody({ event, now }: { event: Evento; now: Date }) {
       {ambient && <img src={ambient} alt="" decoding="async" className="h-full w-full scale-125 object-cover opacity-45 blur-3xl dark:opacity-40" />}
     </div>
     <div className="space-y-5 p-4">
-      <div data-review-hero={event.id} className="overflow-hidden rounded-2xl shadow-[0_18px_40px_-22px_hsl(var(--foreground)/0.55)] ring-1 ring-black/5 dark:shadow-[0_18px_40px_-20px_hsl(0_0%_0%/0.8)] dark:ring-white/10">
+      <div data-review-hero={event.id} className="relative overflow-hidden rounded-2xl shadow-[0_18px_40px_-22px_hsl(var(--foreground)/0.55)] ring-1 ring-black/5 dark:shadow-[0_18px_40px_-20px_hsl(0_0%_0%/0.8)] dark:ring-white/10">
         <EventArtwork src={event.banner} alt={`Capa de ${event.nome}`} className="aspect-video w-full bg-muted" fallback={<span className="flex h-full w-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground"><ImageOff className="h-5 w-5" aria-hidden="true" />Sem imagem de capa</span>} />
+        {aiReview && <AiScan />}
       </div>
       {gallery.length > 0 && <ul aria-label="Imagens do evento" className="flex gap-2 overflow-x-auto pb-1">{gallery.map((image, index) => <li key={image} className="shrink-0"><a href={image} target="_blank" rel="noopener noreferrer" aria-label={`Abrir imagem ${index + 1} em nova aba`} className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><img src={image} alt="" loading="lazy" className="h-14 w-20 rounded-lg bg-muted object-cover ring-1 ring-black/5 dark:ring-white/10" /></a></li>)}</ul>}
+
+      {aiReview && <AiReviewSteps items={aiReview.items} done={aiReview.done} total={aiReview.total} />}
 
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-1.5"><EventStatusBadge status={status} />{event.aiImport && <span className="inline-flex min-h-7 items-center rounded-full border border-border bg-card/70 px-2.5 text-xs font-medium text-muted-foreground">{importedBadge(event.aiImport.sourceUrl)}</span>}</div>
@@ -99,7 +108,7 @@ function ReviewBody({ event, now }: { event: Evento; now: Date }) {
   </div>;
 }
 
-export function AdminReviewDetail({ event, now, position, total, busy, error, success, onStep, onPublish, onRequestCorrection, onDelete }: AdminReviewDetailProps) {
+export function AdminReviewDetail({ event, now, position, total, busy, aiReview, error, success, onStep, onPublish, onRequestCorrection, onDelete }: AdminReviewDetailProps) {
   const reduced = useReducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
   const pending = effectiveStatus(event) === "PENDING";
@@ -117,7 +126,7 @@ export function AdminReviewDetail({ event, now, position, total, busy, error, su
     <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
       <AnimatePresence initial={false} mode="popLayout">
         <m.div key={event.id} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, transition: { duration: 0.14 } }} transition={{ duration: 0.26, ease: reviewEase }}>
-          <ReviewBody event={event} now={now} />
+          <ReviewBody event={event} now={now} aiReview={aiReview} />
         </m.div>
       </AnimatePresence>
     </div>
