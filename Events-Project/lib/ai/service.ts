@@ -76,7 +76,8 @@ function dateLabel(event: { dataInicio: string; dataFim: string; startTime: stri
   } catch { return event.dataInicio; }
 }
 function priceLabel(event: { isFree: boolean; priceCents: number }): string {
-  return event.isFree || event.priceCents <= 0 ? "Gratuito" : "A partir de R$ " + (event.priceCents / 100).toFixed(2).replace(".", ",");
+  if (event.isFree) return "Gratuito";
+  return event.priceCents <= 0 ? "Consulte os ingressos" : "A partir de R$ " + (event.priceCents / 100).toFixed(2).replace(".", ",");
 }
 
 export async function promoCopyWithAi(actor: AiActor, eventId: string, deps: AiServiceDeps): Promise<AiResult<PromoCopy>> {

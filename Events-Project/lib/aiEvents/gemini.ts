@@ -1,4 +1,4 @@
-import { geminiText, type GeminiDeps } from "../gemini/client";
+import { geminiText, type AiAttempt, type GeminiDeps } from "../gemini/client";
 import { eventCategories } from "../../types/features";
 
 /**
@@ -20,14 +20,26 @@ const searchInstructions = [
   "Responda somente com as URLs completas (https://...), uma por linha, sem texto extra.",
 ].join("\n");
 
+export type SearchFailure = "quota" | "timeout" | "empty" | "unavailable";
+export class GeminiSearchError extends Error {
+  constructor(public reason: SearchFailure) { super("Pesquisa do Gemini: " + reason); }
+}
+function failureOf(attempts: AiAttempt[]): SearchFailure {
+  const outcomes = attempts.map(attempt => attempt.outcome);
+  if (outcomes.includes("429")) return "quota";
+  const last = outcomes[outcomes.length - 1];
+  return last === "timeout" || last === "empty" ? last : "unavailable";
+}
+
 export async function geminiEventLinks(city: string, deps: GeminiDeps = {}): Promise<string[]> {
+  let attempts: AiAttempt[] = [];
   const text = await geminiText({
     system: searchInstructions,
     parts: [{ text: `Encontre até ${MAX_LINKS} páginas de eventos presenciais que acontecem em ${city.slice(0, 80)}, Brasil, nos próximos 60 dias.` }],
     googleSearch: true,
     temperature: 0.2,
-  }, deps, "ai-events-search");
-  if (text === null) throw new Error("Pesquisa do Gemini indisponível agora.");
+  }, { ...deps, onAttempts: list => { attempts = list; } }, "ai-events-search");
+  if (text === null) throw new GeminiSearchError(failureOf(attempts));
   return eventLinksFromText(text);
 }
 

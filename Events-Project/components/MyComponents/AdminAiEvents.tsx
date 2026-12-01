@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { useCommunityResource } from "@/components/MyComponents/CommunityResource";
 import { useActivityRealtime } from "@/hooks/useActivityRealtime";
 import { PUBLIC_EVENT_CITIES } from "@/lib/aiEvents/catalog";
+import { emptySearchSummary } from "@/lib/aiEvents/summary";
 import { importedBadge } from "@/lib/aiEvents/sources";
 import type { ImportOutcome, ImportReport } from "@/lib/aiEvents/service";
 import type { AiEventCandidate, AiEventsAction, AiEventsSnapshot } from "@/types/aiEvents";
@@ -108,6 +109,8 @@ function AiEventsContent() {
   const supportedCity = PUBLIC_EVENT_CITIES.some(option => option === city);
   const searchInProgress = importing !== null;
   const reportCount = (outcome: ImportOutcome) => report?.items.filter(item => item.outcome === outcome).length ?? 0;
+  const missingPrice = report?.items.filter(item => item.missingPrice).length ?? 0;
+  const emptySummary = report ? emptySearchSummary(report) : "";
   const createdByPlatform = report ? Object.entries(report.items.filter(item => item.outcome === "created").reduce<Record<string, number>>((total, item) => ({ ...total, [item.platform]: (total[item.platform] ?? 0) + 1 }), {})) : [];
   const failure = localError || resource.error || (resource.message && resource.message !== "Alteração salva." ? resource.message : "");
 
@@ -191,10 +194,12 @@ function AiEventsContent() {
         </section>
       </div>
       {report && <section role="status" aria-labelledby="ai-report-heading" className="rounded-2xl border border-primary/20 bg-primary/5 p-5 sm:p-6">
-        <h2 id="ai-report-heading" className="text-lg font-semibold">{report.created} evento(s) criado(s) e aguardando validação</h2>
+        <h2 id="ai-report-heading" className="text-lg font-semibold">{report.created ? `${report.created} evento(s) criado(s) e aguardando validação` : "Nenhum evento novo nesta busca"}</h2>
+        {emptySummary && <p className="mt-2 text-sm text-muted-foreground">{emptySummary}.</p>}
         {outcomeLabels.some(([outcome]) => reportCount(outcome)) && <p className="mt-2 text-sm text-muted-foreground">{outcomeLabels.filter(([outcome]) => reportCount(outcome)).map(([outcome, label]) => `${reportCount(outcome)} ${label}`).join(" · ")}</p>}
         {createdByPlatform.length > 0 && <p className="mt-2 text-sm">{createdByPlatform.map(([platform, total]) => `${platform}: ${total}`).join(" · ")}</p>}
-        {report.sourceErrors.map(error => <p key={error.platform} className="mt-2 text-sm text-destructive">{error.message}</p>)}
+        {missingPrice > 0 && <p className="mt-2 text-sm text-muted-foreground">{missingPrice} com preço a conferir: a página oficial não informa o valor. Preencha antes de publicar.</p>}
+        {report.sourceErrors.map(error => <p key={error.platform} className={"mt-2 text-sm " + (error.kind === "empty" ? "text-muted-foreground" : "text-destructive")}>{error.message}</p>)}
         {report.partial && <p className="mt-2 text-sm text-muted-foreground">A busca foi interrompida pelo tempo limite; rode de novo para continuar.</p>}
         {report.created > 0 && <Link href="/EventsCreated?importados=pendentes" className="mt-4 inline-flex min-h-11 items-center rounded-full bg-cta px-4 text-sm font-semibold text-cta-foreground hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Validar agora →</Link>}
       </section>}

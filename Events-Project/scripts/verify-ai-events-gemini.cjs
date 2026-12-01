@@ -68,7 +68,27 @@ section("client.failures-are-null", async () => {
   assert.equal(await client.geminiText({ system: "s", parts: [{ text: "x" }] }, { env: {} }), null, "sem chave");
   assert.equal(await client.geminiText({ system: "s", parts: [{ text: "x" }] }, { env, fetch: fakeFetch(429) }), null, "cota");
   assert.equal(await client.geminiText({ system: "s", parts: [{ text: "x" }] }, { env, fetch: fakeFetch(new Error("rede")) }), null, "rede");
-  await assert.rejects(gemini.geminiEventLinks("Campinas", { env, fetch: fakeFetch(429) }), /indisponível/);
+  const reason = async answer => { try { await gemini.geminiEventLinks("Campinas", { env, fetch: fakeFetch(answer) }); return null; } catch (error) { return error.reason; } };
+  assert.equal(await reason(429), "quota");
+  assert.equal(await reason(503), "unavailable");
+  assert.equal(await reason(" "), "empty");
+});
+
+section("client.search-model", async () => {
+  const env = { GEMINI_API_KEY: KEY };
+  const used = async (extra, status) => {
+    const calls = [];
+    await gemini.geminiEventLinks("Campinas", { env: { ...env, ...extra }, fetch: fakeFetch(status, calls) }).catch(() => {});
+    return calls.map(call => /models\/([^:]+):/.exec(call.url)[1]);
+  };
+  assert.deepEqual(await used({}, "https://x.com.br/e/1"), ["gemini-2.5-flash-lite"], "modelo com pesquisa no plano gratuito");
+  assert.deepEqual(await used({}, 404), ["gemini-2.5-flash-lite", "gemini-flash-lite-latest"], "modelo fechado para a chave: tenta o outro");
+  assert.deepEqual(await used({}, 429), ["gemini-2.5-flash-lite", "gemini-flash-lite-latest"]);
+  assert.deepEqual(await used({}, 400), ["gemini-2.5-flash-lite"], "pedido recusado não é repetido");
+  assert.deepEqual(await used({ GEMINI_SEARCH_MODEL: "outro" }, "https://x.com.br/e/1"), ["outro"]);
+  const calls = [];
+  await client.geminiText({ system: "s", parts: [{ text: "x" }] }, { env, fetch: fakeFetch("ok", calls) });
+  assert.match(calls[0].url, /gemini-flash-lite-latest/, "demais recursos não mudam de modelo");
 });
 
 section("discover.gemini-links-are-verified", async () => {
@@ -101,6 +121,15 @@ section("discover.gemini-down-keeps-others", async () => {
   const r = await p.discoverAllSources("Campinas", 5, { deadline: Date.now() + 5_000 });
   const err = r.sourceErrors.find(e => e.platform === provider.GEMINI_PLATFORM);
   assert.ok(err && /indisponível/.test(err.message));
+});
+
+section("discover.failure-reasons", async () => {
+  const run = async findLinks => (await provider.createAiEventProvider({ readSource: async () => { throw new Error("offline"); }, now: () => NOW, findLinks }).discoverAllSources("Campinas", 5, { deadline: Date.now() + 5_000 })).sourceErrors.find(e => e.platform === provider.GEMINI_PLATFORM);
+  const quota = await run(async () => { throw new gemini.GeminiSearchError("quota"); });
+  assert.equal(quota.kind, "quota");
+  assert.match(quota.message, /sem cota/);
+  assert.equal((await run(async () => [])).kind, "empty");
+  assert.equal((await run(async () => { throw new Error("x"); })).kind, "unavailable");
 });
 
 section("discover.no-key-no-gemini", async () => {

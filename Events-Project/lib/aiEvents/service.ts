@@ -4,8 +4,9 @@ import { isAccountSuspended } from "../auth/accountAccess";
 import { eventInstant } from "../eventTime";
 import { parseEventInput } from "../../schemas/eventInput";
 import type { AiEventAction } from "../../schemas/aiEvents";
-import { aiConfigured, canonicalSourceUrl, discoverAllSources, discoverEventSources, inspectEventSource, publicCatalogUrl, readBudget, type DiscoveredSource, type VerifiedEventImport } from "./provider";
+import { aiConfigured, canonicalSourceUrl, discoverAllSources, discoverEventSources, inspectEventSource, publicCatalogUrl, readBudget, type DiscoveredSource, type DiscoveryResult, type DiscoveryStats, type SourceError, type VerifiedEventImport } from "./provider";
 import { platformOf } from "./sources";
+import { emptySearchSummary } from "./summary";
 import { enrichEventWithGemini, type EnrichInput, type EnrichedEvent } from "./gemini";
 
 export interface AiEventsDependencies {
@@ -30,7 +31,8 @@ async function withEnrichment(verified: VerifiedEventImport, deps: AiEventsDepen
   if (remaining < 3000) return verified;
   const result = await deps.enrich({ name: verified.name, address: verified.address, startDate: verified.startDate, category: verified.event.category, pageText: verified.pageText }, Math.min(ENRICH_TIMEOUT_MS, remaining)).catch(() => null);
   if (!result) return verified;
-  return { ...verified, event: { ...verified.event, descricao: result.descricao || verified.event.descricao, category: result.category || verified.event.category } };
+  const descricao = result.descricao && verified.priceNote ? `${result.descricao}\n\n${verified.priceNote}` : result.descricao;
+  return { ...verified, event: { ...verified.event, descricao: descricao || verified.event.descricao, category: result.category || verified.event.category } };
 }
 const CONFIG_ID = "default";
 const HOUR = 60 * 60 * 1000;
@@ -76,8 +78,8 @@ function validatedEvent(value: VerifiedEventImport, now: Date) {
 }
 
 export type ImportOutcome = "created" | "already_imported" | "previously_rejected" | "possible_duplicate" | "invalid" | "failed";
-export interface ImportItem { url: string; platform: string; outcome: ImportOutcome; name?: string; eventId?: string }
-export interface ImportReport { created: number; items: ImportItem[]; sourceErrors: { platform: string; message: string }[]; partial: boolean }
+export interface ImportItem { url: string; platform: string; outcome: ImportOutcome; name?: string; eventId?: string; /** Paid event created without a price: the admin fills it in before publishing. */ missingPrice?: boolean }
+export interface ImportReport { created: number; items: ImportItem[]; sourceErrors: SourceError[]; partial: boolean; stats?: DiscoveryStats }
 
 const comparable = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
 const LIVE_STATUSES = ["DRAFT", "PENDING", "CHANGES_REQUESTED", "PUBLISHED", "ENDED"] as const;
@@ -86,7 +88,7 @@ const LIVE_STATUSES = ["DRAFT", "PENDING", "CHANGES_REQUESTED", "PUBLISHED", "EN
  * Importa fontes já descobertas: cada evento oficial vira um evento PENDING na fila normal de validação,
  * vinculado ao seu AiEventCandidate. Nunca publica nem notifica o público.
  */
-export async function importSources(db: PrismaClient, actorId: string, runId: string, sources: DiscoveredSource[], city: string | undefined, deps: AiEventsDependencies, deadline?: number): Promise<Omit<ImportReport, "sourceErrors">> {
+export async function importSources(db: PrismaClient, actorId: string, runId: string, sources: DiscoveredSource[], city: string | undefined, deps: AiEventsDependencies, deadline?: number): Promise<Omit<ImportReport, "sourceErrors" | "stats">> {
   const items: ImportItem[] = [];
   let partial = false;
   for (const source of sources) {
@@ -117,7 +119,7 @@ export async function importSources(db: PrismaClient, actorId: string, runId: st
         await signalAdmins(tx);
         return event.id;
       });
-      items.push(eventId ? { url: source.url, platform, outcome: "created", name: data.nome, eventId } : { url: source.url, platform, outcome: "already_imported", name: data.nome });
+      items.push(eventId ? { url: source.url, platform, outcome: "created", name: data.nome, eventId, ...(!data.isFree && data.priceCents <= 0 ? { missingPrice: true } : {}) } : { url: source.url, platform, outcome: "already_imported", name: data.nome });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { items.push({ url: source.url, platform, outcome: "already_imported", name: data.nome }); continue; }
       if (error instanceof AiEventsError && error.status === 403) throw error;
@@ -177,9 +179,19 @@ function runMessage(report: ImportReport): string {
   const parts = [`${report.created} evento(s) criado(s) e aguardando validação`];
   const extra: [ImportOutcome, string][] = [["already_imported", "já importado(s)"], ["previously_rejected", "rejeitado(s) antes"], ["possible_duplicate", "possível(is) duplicado(s)"], ["invalid", "sem dados suficientes"], ["failed", "com falha"]];
   for (const [outcome, label] of extra) if (count(outcome)) parts.push(`${count(outcome)} ${label}`);
+  const missingPrice = report.items.filter(item => item.missingPrice).length;
+  if (missingPrice) parts.push(`${missingPrice} com preço a conferir`);
+  const summary = emptySearchSummary(report);
+  if (summary) parts.push(summary);
   if (report.sourceErrors.length) parts.push(report.sourceErrors.map(error => error.message).join(" "));
   if (report.partial) parts.push("interrompida pelo tempo limite");
   return parts.join(" · ") + ".";
+}
+
+/** Só falha quando nenhuma fonte trouxe páginas; uma fonte fora do ar com as outras respondendo é conclusão parcial. */
+function runStatus(report: ImportReport): "SUCCEEDED" | "PARTIAL" | "FAILED" {
+  if (report.sourceErrors.length && !report.items.length) return report.stats?.found ? "PARTIAL" : "FAILED";
+  return report.partial ? "PARTIAL" : "SUCCEEDED";
 }
 
 /** Busca por cidade ou verificação de link executada na própria requisição do admin. */
@@ -206,17 +218,17 @@ async function importNow(db: PrismaClient, actorId: string, input: Extract<AiEve
   let report: ImportReport;
   try {
     const deadline = Date.now() + IMMEDIATE_BUDGET_MS;
-    const discovery = sourceUrl
+    const discovery: DiscoveryResult = sourceUrl
       ? { sources: [{ url: sourceUrl, platform: platformOf(sourceUrl).label }], sourceErrors: [], partial: false }
       : await deps.discoverAll(run.city, run.maxPerRun, { deadline, alreadyKnown: async url => Boolean(await db.aiEventCandidate.findUnique({ where: { sourceUrl: url }, select: { id: true } })) });
     const imported = await importSources(db, actorId, run.id, discovery.sources, sourceUrl ? undefined : run.city, deps, deadline);
-    report = { ...imported, sourceErrors: discovery.sourceErrors, partial: discovery.partial || imported.partial };
+    report = { ...imported, sourceErrors: discovery.sourceErrors, partial: discovery.partial || imported.partial, stats: discovery.stats };
   } catch (error) {
     await closeRun(db, run.id, "FAILED", 0, "Não foi possível consultar as fontes agora. Tente novamente em alguns minutos.", deps);
     if (error instanceof AiEventsError) throw error;
     throw new AiEventsError(502, "Não foi possível consultar as fontes agora. Tente novamente em alguns minutos.");
   }
-  const status = report.sourceErrors.length && !report.items.length ? "FAILED" : report.partial ? "PARTIAL" : "SUCCEEDED";
+  const status = runStatus(report);
   await closeRun(db, run.id, status, report.created, runMessage(report), deps);
   return report;
 }
@@ -283,13 +295,13 @@ export async function pollAiEvents(db: PrismaClient, deps: AiEventsDependencies 
     await admin(db, claimed.requestedBy);
     // Mesmo pipeline da busca imediata: os eventos nascem PENDING na fila normal de validação.
     const deadline = Date.now() + IMMEDIATE_BUDGET_MS;
-    const discovery = claimed.trigger === "SOURCE" && claimed.sourceUrl
+    const discovery: DiscoveryResult = claimed.trigger === "SOURCE" && claimed.sourceUrl
       ? { sources: [{ url: claimed.sourceUrl, platform: platformOf(claimed.sourceUrl).label }], sourceErrors: [], partial: false }
       : await deps.discoverAll(claimed.city, claimed.maxPerRun, { deadline, alreadyKnown: async sourceUrl => Boolean(await db.aiEventCandidate.findUnique({ where: { sourceUrl }, select: { id: true } })) });
     const imported = await importSources(db, claimed.requestedBy, claimed.id, discovery.sources, claimed.trigger === "SOURCE" ? undefined : claimed.city, deps, deadline);
-    const report: ImportReport = { ...imported, sourceErrors: discovery.sourceErrors, partial: discovery.partial || imported.partial };
+    const report: ImportReport = { ...imported, sourceErrors: discovery.sourceErrors, partial: discovery.partial || imported.partial, stats: discovery.stats };
     createdCount = report.created;
-    await finish(report.sourceErrors.length && !report.items.length ? "FAILED" : report.partial ? "PARTIAL" : "SUCCEEDED", runMessage(report));
+    await finish(runStatus(report), runMessage(report));
   } catch { await finish("FAILED", "Não foi possível consultar as fontes. Tente novamente mais tarde ou envie o link oficial de um evento."); }
   return true;
   async function finish(status: "SUCCEEDED" | "PARTIAL" | "FAILED", message: string) {

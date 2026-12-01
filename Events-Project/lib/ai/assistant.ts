@@ -170,7 +170,8 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
     if ((from && event.dataFim < from) || (to && event.dataInicio > to)) continue;
     if (data.soGratis === true && !event.isFree) continue;
     const cost = event.isFree ? 0 : event.priceCents;
-    if (budget && spent + cost > budget) continue;
+    // An unknown price cannot be promised to fit a budget.
+    if (budget && ((!event.isFree && cost <= 0) || spent + cost > budget)) continue;
     spent += cost;
     picked.push({ event, reason: restoreAccents(noContacts(str(item.motivo, 140))) });
   }

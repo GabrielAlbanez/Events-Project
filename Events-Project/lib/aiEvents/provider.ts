@@ -1,6 +1,7 @@
 import { publicCatalogUrl } from "./catalog";
 import { platformOf, ticket360EventLinks } from "./sources";
-import { geminiEventLinks, pageTextOf } from "./gemini";
+import { GeminiSearchError, geminiEventLinks, pageTextOf, type SearchFailure } from "./gemini";
+import { ticketPrice } from "./price";
 import { geminiEnabled } from "../gemini/client";
 export { publicCatalogUrl } from "./catalog";
 import { createHash } from "node:crypto";
@@ -22,6 +23,8 @@ export interface VerifiedEventImport {
   address: string;
   /** Visible page text for the description writer. Never hashed, never stored. */
   pageText?: string;
+  /** Public sentence kept in the description when the page has several ticket prices. */
+  priceNote?: string;
   event: {
     nome: string; descricao: string; banner: string; carrossel: string[];
     dataInicio: string; dataFim: string; linkParaCompra: string; endereco: string;
@@ -38,7 +41,10 @@ interface ProviderDependencies {
 }
 /** openHost: suggested by Gemini, so any public HTTPS site; it still must publish Event JSON-LD. */
 export interface DiscoveredSource { url: string; platform: string; verified?: VerifiedEventImport; openHost?: boolean }
-export interface DiscoveryResult { sources: DiscoveredSource[]; sourceErrors: { platform: string; message: string }[]; partial: boolean }
+export interface SourceError { platform: string; message: string; kind?: SearchFailure }
+/** What happened to the pages found: known (imported or discarded before), rejected (facts not confirmed) and unread. */
+export interface DiscoveryStats { found: number; known: number; rejected: number; unread: number }
+export interface DiscoveryResult { sources: DiscoveredSource[]; sourceErrors: SourceError[]; partial: boolean; stats?: DiscoveryStats }
 export interface DiscoveryOptions { alreadyKnown?: (url: string) => Promise<boolean>; deadline: number; concurrency?: number }
 /** Busca imediata: cada leitura tem 8 s, para caber no orçamento de 45 s da requisição. */
 const IMMEDIATE_TIMEOUT_MS = 8000;
@@ -48,6 +54,12 @@ const TICKET360_MAX_PAGES = 20;
 export const GEMINI_PLATFORM = "Pesquisa Google (Gemini)";
 /** The grounded search usually answers in 5-20 s; the page checks need the rest of the budget. */
 const GEMINI_SEARCH_TIMEOUT_MS = 25_000;
+const sourceErrorMessage = (platform: string, kind: SearchFailure): string => ({
+  quota: `${platform} sem cota: o limite do plano do Google foi atingido ou não inclui a pesquisa.`,
+  timeout: `${platform} demorou demais para responder.`,
+  empty: `${platform} não encontrou páginas de evento desta vez.`,
+  unavailable: `${platform} indisponível agora.`,
+})[kind];
 const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const text = (value: unknown): string => typeof value === "string" ? value.trim() : "";
 const normalized = (value: string): string => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/[^a-z0-9]+/g, "");
@@ -260,25 +272,26 @@ export function parsePublicEvent(body: string, sourceUrl: string, city: string |
   const address = record(event.eventsAddress);
   const free = event.paymentEventType === "free" || event.paymentEventType === "unpaid";
   const description = plain(event.detail || event.strippedDetail);
-  const matches = description.matchAll(/\b(?:ingressos?|entrada)\s*[:–-]\s*R\$\s*(\d+(?:\.\d{3})*(?:,\d{2})?)(?![\d,.])/gi);
-  const prices = new Set(Array.from(matches, match => Number(match[1].replace(/\./g, "").replace(",", "."))));
-  const price = prices.size === 1 ? prices.values().next().value ?? 0 : 0;
-  if (!free && (event.paymentEventType !== "paid" || price <= 0 || price > 1000000)) {
-    throw new Error("A fonte não informa um preço de ingresso verificável.");
-  }
+  if (!free && event.paymentEventType !== "paid") throw new Error("A fonte não informa se o evento é pago ou gratuito.");
+  // Paid without a clear ticket price: no offer, so the price stays 0 ("Consulte os ingressos") and the review queue flags it.
+  const price = free ? null : ticketPrice(description);
   const node = {
     "@type": "Event", name: event.name, url: canonical,
     startDate: record(event.startDateMultiFormat)?.ISO8601,
     endDate: record(event.endDateMultiFormat)?.ISO8601,
     image: event.logoUrl, isAccessibleForFree: free,
-    offers: free ? { price: "0", priceCurrency: "BRL" } : { price: String(price), priceCurrency: "BRL" },
+    ...(free ? { offers: { price: "0", priceCurrency: "BRL" } } : price ? { offers: { price: (price.cents / 100).toFixed(2), priceCurrency: "BRL" } } : {}),
     location: { name: address?.name, geo: address?.geolocation, address: {
       streetAddress: [text(address?.address), text(address?.addressNum)].filter(Boolean).join(", "),
       addressLocality: address?.city, addressRegion: address?.state, postalCode: address?.zipCode,
       addressCountry: address?.country,
     } },
   };
-  return { ...parseOfficialEvent(JSON.stringify(node), canonical, city, now), pageText: description };
+  const verified = { ...parseOfficialEvent(JSON.stringify(node), canonical, city, now), pageText: description };
+  if (!price?.lowest) return verified;
+  const amount = (price.cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\s/g, " ");
+  const priceNote = `Ingressos a partir de ${amount}, conforme a página oficial.`;
+  return { ...verified, priceNote, event: { ...verified.event, descricao: `${verified.event.descricao} ${priceNote}` } };
 }
 
 export function createAiEventProvider(dependencies: ProviderDependencies = {}) {
@@ -326,7 +339,7 @@ export function createAiEventProvider(dependencies: ProviderDependencies = {}) {
   const geminiReader = findLinks ? [{ platform: GEMINI_PLATFORM, openHost: true, links: async (city: string, deadline: number) => {
     const links = await findLinks(city, Math.max(1, Math.min(GEMINI_SEARCH_TIMEOUT_MS, deadline - Date.now() - 10_000)));
     const valid = links.flatMap(link => { try { return [canonicalSourceUrl(link, { anyHost: true })]; } catch { return []; } });
-    if (!valid.length) throw new Error(SOURCE_ERROR);
+    if (!valid.length) throw new GeminiSearchError("empty");
     return valid;
   } }] : [];
 
@@ -337,7 +350,11 @@ export function createAiEventProvider(dependencies: ProviderDependencies = {}) {
     const expired = () => { if (Date.now() >= options.deadline) partial = true; return partial; };
     const lists = await Promise.all([...catalogReaders, ...geminiReader].map(async reader => {
       try { return { platform: reader.platform, openHost: Boolean(reader.openHost), links: await reader.links(city, options.deadline) }; }
-      catch { sourceErrors.push({ platform: reader.platform, message: `${reader.platform} indisponível agora.` }); return { platform: reader.platform, openHost: Boolean(reader.openHost), links: [] as string[] }; }
+      catch (error) {
+        const kind = error instanceof GeminiSearchError ? error.reason : "unavailable";
+        sourceErrors.push({ platform: reader.platform, message: sourceErrorMessage(reader.platform, kind), kind });
+        return { platform: reader.platform, openHost: Boolean(reader.openHost), links: [] as string[] };
+      }
     }));
     // Intercala as plataformas para que uma não ocupe todas as vagas.
     const queue: DiscoveredSource[] = [];
@@ -346,22 +363,26 @@ export function createAiEventProvider(dependencies: ProviderDependencies = {}) {
     }
     const found: DiscoveredSource[] = [];
     const seen = new Set<string>();
+    const stats: DiscoveryStats = { found: new Set(queue.map(item => item.url)).size, known: 0, rejected: 0, unread: 0 };
     let next = 0;
     const worker = async () => {
       while (found.length < limit && next < queue.length && !expired()) {
         const item = queue[next++];
-        if (seen.has(item.url) || await options.alreadyKnown?.(item.url)) continue;
+        if (seen.has(item.url)) continue;
         seen.add(item.url);
+        if (await options.alreadyKnown?.(item.url)) { stats.known++; continue; }
         let event: VerifiedEventImport;
-        try { event = await inspect(item.url, city, readBudget(options.deadline), Boolean(item.openHost)); } catch { continue; }
+        try { event = await inspect(item.url, city, readBudget(options.deadline), Boolean(item.openHost)); }
+        catch (error) { if (error instanceof Error && error.message === SOURCE_ERROR) stats.unread++; else stats.rejected++; continue; }
         const known = await options.alreadyKnown?.(event.sourceUrl);
+        if (known) stats.known++;
         // Sem await entre a checagem e o push: leitores paralelos não ultrapassam o limite.
         if (known || expired() || found.length >= limit || found.some(source => source.url === event.sourceUrl)) continue;
         found.push({ url: event.sourceUrl, platform: item.openHost ? platformOf(event.sourceUrl).label : item.platform, verified: event, openHost: item.openHost });
       }
     };
     if (!expired()) await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 4) }, worker));
-    return { sources: found, sourceErrors, partial };
+    return { sources: found, sourceErrors, partial, stats };
   }
 
   return {
