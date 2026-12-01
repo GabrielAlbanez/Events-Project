@@ -3,6 +3,7 @@ import PromoteEventPanel from "@/components/MyComponents/promotions/PromoteEvent
 
 export const metadata: Metadata = { title: "Destacar evento" };
 
-export default function PromoteEventPage({ params }: { params: { id: string } }) {
+export default async function PromoteEventPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   return <PromoteEventPanel eventId={params.id} />;
 }

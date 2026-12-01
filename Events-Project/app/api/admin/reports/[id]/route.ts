@@ -6,7 +6,8 @@ import { EventReportError, reviewEventReport } from "@/lib/services/eventReports
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   const adminId = await getAuthenticatedAdminId(request);
   if (!adminId) return NextResponse.json({ message: "Acesso negado." }, { status: 403 });

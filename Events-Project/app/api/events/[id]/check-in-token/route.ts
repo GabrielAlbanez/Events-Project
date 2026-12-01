@@ -4,7 +4,8 @@ import { AttendanceError, issueCheckInToken, issueTicketPassToken } from "@/lib/
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ message: "Entre na sua conta para mostrar o QR Code." }, { status: 401 });

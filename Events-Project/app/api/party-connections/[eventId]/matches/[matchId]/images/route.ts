@@ -9,7 +9,8 @@ import { boundedMultipart, UploadError } from "@/lib/storage/profileImages";
 import { saveChatImage } from "@/lib/storage/chatImages";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export async function POST(request: NextRequest, { params }: { params: { eventId: string; matchId: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ eventId: string; matchId: string }> }) {
+  const params = await props.params;
   const headers = { "Cache-Control": "private, no-store" };
   try {
     if (!isAllowedRequestOrigin(request)) throw new CommunityError(403, "Origem inválida.");

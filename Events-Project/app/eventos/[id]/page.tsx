@@ -31,7 +31,7 @@ import { EventArtwork } from "@/components/MyComponents/EventArtwork";
 import { getSimilarEvents } from "@/lib/services/recommendations";
 import { isTicketSaleActive } from "@/lib/services/tickets";
 export const dynamic = "force-dynamic";
-type Props = { params: { id: string } };
+type Props = { params: Promise<{ id: string }> };
 function siteBase(): URL {
   return publicSiteUrl();
 }
@@ -46,7 +46,8 @@ function formatPrice(isFree: boolean | undefined, priceCents: number | undefined
   if (isFree) return "Gratuito";
   return priceCents != null && priceCents > 0 ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(priceCents / 100) : "Consulte os ingressos";
 }
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const event = await getPublicEvent(params.id);
   if (!event) return { title: "Evento indisponível" };
   const canonical = new URL("/eventos/" + encodeURIComponent(event.id), siteBase()).href;
@@ -78,7 +79,8 @@ async function previewEvent(id: string, viewerId: string | null | undefined) {
     return null;
   }
 }
-export default async function PublicEvent({ params }: Props) {
+export default async function PublicEvent(props: Props) {
+  const params = await props.params;
   const [publicEvent, session] = await Promise.all([getPublicEvent(params.id), getServerSession(authOptions).catch(() => null)]);
   const event = publicEvent ?? await previewEvent(params.id, session?.user?.id);
   if (!event) notFound();

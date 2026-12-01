@@ -30,6 +30,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
                 Tentar novamente
               </button>
               {/* A full navigation recovers even when the client router is unusable. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href="/" className="inline-flex min-h-11 items-center justify-center rounded-full border px-6 text-sm font-semibold hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 Voltar ao início
               </a>

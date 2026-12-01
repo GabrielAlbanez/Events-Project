@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 import { useMotionValueEvent, useScroll, useSpring, useTransform } from "framer-motion";
-type Plane = RefObject<HTMLDivElement>;
+type Plane = RefObject<HTMLDivElement | null>;
 export type LoggedHomeScrollSceneProps = {
- container: Plane; hero: RefObject<HTMLElement>; heroPosters: MutableRefObject<(HTMLElement | null)[]>;
+ container: Plane; hero: RefObject<HTMLElement | null>; heroPosters: MutableRefObject<(HTMLElement | null)[]>;
  flightPosters: MutableRefObject<(HTMLElement | null)[]>;
- ringSection: RefObject<HTMLElement>; ring: Plane; mapSection: RefObject<HTMLElement>; mapPlane: Plane;
- ticketStack: Plane; closing: RefObject<HTMLElement>; progressBar: Plane;
+ ringSection: RefObject<HTMLElement | null>; ring: Plane; mapSection: RefObject<HTMLElement | null>; mapPlane: Plane;
+ ticketStack: Plane; closing: RefObject<HTMLElement | null>; progressBar: Plane;
  eventKey: string; count: number; onActive: (index: number) => void;
 };
 const clamp = (value: number) => Math.min(1,Math.max(0,value));

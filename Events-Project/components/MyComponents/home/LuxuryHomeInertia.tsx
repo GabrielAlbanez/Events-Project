@@ -3,8 +3,8 @@
 import { useEffect, type RefObject } from "react";
 
 type Props = {
-  scrollContainer: RefObject<HTMLDivElement>;
-  sectionRef: RefObject<HTMLDivElement>;
+  scrollContainer: RefObject<HTMLDivElement | null>;
+  sectionRef: RefObject<HTMLDivElement | null>;
   paused?: boolean;
 };
 

@@ -6,11 +6,13 @@ import { checkOrigin, communityError, readCommunityBody } from "@/lib/community/
 import { communityActionSchema } from "@/schemas/community";
 
 export const dynamic = "force-dynamic";
-export async function GET(request: NextRequest, { params }: { params: { eventId: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ eventId: string }> }) {
+  const params = await props.params;
   try { return NextResponse.json(await eventSnapshot(params.eventId, await getAuthenticatedUser(request)), { headers: { "Cache-Control": "no-store" } }); }
   catch (error) { return communityError(error); }
 }
-export async function POST(request: NextRequest, { params }: { params: { eventId: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ eventId: string }> }) {
+  const params = await props.params;
   try {
     checkOrigin(request);
     const actor = await getAuthenticatedUser(request);

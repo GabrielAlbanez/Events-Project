@@ -14,7 +14,7 @@ import { publicSiteUrl } from "@/lib/publicUrl";
 import { normalizeEventImageUrl } from "@/lib/eventImageUrl";
 import { buildEmbedSnippet, promoterCalendarUrl } from "@/lib/organizerInsights";
 export const dynamic = "force-dynamic";
-type Props = { params: { id: string } };
+type Props = { params: Promise<{ id: string }> };
 const PAST_LIMIT = 12;
 function siteBase(): URL | null {
  try { return publicSiteUrl(); } catch { return null; }
@@ -24,7 +24,8 @@ function absoluteUrl(value: string | null | undefined, base: URL): string | unde
  if (!normalized) return undefined;
  try { const url = new URL(normalized, base); return ["http:", "https:"].includes(url.protocol) ? url.href : undefined; } catch { return undefined; }
 }
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+ const params = await props.params;
  const agenda = await getPromoterPublicAgenda(params.id, { limit: 6 }).catch(() => null);
  if (!agenda) return { title: "Organizador indisponível", robots: { index: false, follow: false } };
  const base = siteBase();
@@ -45,7 +46,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   twitter: { card: image ? "summary_large_image" : "summary", title, description, ...(image ? { images: [image] } : {}) },
  };
 }
-export default async function Promoter({ params }: Props) {
+export default async function Promoter(props: Props) {
+ const params = await props.params;
  const profile = await getPromoterProfile(params.id);
  if (!profile) notFound();
  const base = siteBase();

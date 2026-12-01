@@ -4,7 +4,7 @@ import { EventoForm } from "@/components/MyComponents/EventoForm";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { Highlight } from "@/components/ui/highlight";
 
-type CriarEventoProps = { searchParams?: { boasvindas?: string | string[] } };
+type CriarEventoProps = { searchParams?: Promise<{ boasvindas?: string | string[] }> };
 
 const linkClass = "rounded-sm font-medium text-brand underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -35,7 +35,8 @@ function OrganizerWelcomeCard() {
   );
 }
 
-export default function CriarEvento({ searchParams }: CriarEventoProps) {
+export default async function CriarEvento(props: CriarEventoProps) {
+  const searchParams = await props.searchParams;
   const welcome = searchParams?.boasvindas === "1";
   return (
     <div className="em-page min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10" data-decor="ring">

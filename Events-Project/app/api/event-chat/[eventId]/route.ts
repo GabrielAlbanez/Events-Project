@@ -7,13 +7,15 @@ import { eventChatHistorySchema, eventChatSendSchema } from "@/schemas/eventChat
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
-export async function GET(request: NextRequest, { params }: { params: { eventId: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ eventId: string }> }) {
+  const params = await props.params;
   try {
     const input = eventChatHistorySchema.parse({ before: request.nextUrl.searchParams.get("before") ?? undefined, after: request.nextUrl.searchParams.get("after") ?? undefined });
     return NextResponse.json(await chatHistory(params.eventId, await getAuthenticatedUser(request), input), { headers });
   } catch (error) { return communityError(error); }
 }
-export async function POST(request: NextRequest, { params }: { params: { eventId: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ eventId: string }> }) {
+  const params = await props.params;
   try {
     checkOrigin(request);
     const actor = await getAuthenticatedUser(request);

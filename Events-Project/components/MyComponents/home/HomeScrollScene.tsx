@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 import { useMotionValueEvent, useScroll, useSpring } from "framer-motion";
-type PlaneRef = RefObject<HTMLDivElement>;
+type PlaneRef = RefObject<HTMLDivElement | null>;
 type HomeScrollSceneProps = {
- container: PlaneRef; hero: RefObject<HTMLElement>; mapPlane: PlaneRef; pinPlane: PlaneRef;
- ticketPlane: PlaneRef; featured: RefObject<HTMLElement>; discovery: RefObject<HTMLElement>;
+ container: PlaneRef; hero: RefObject<HTMLElement | null>; mapPlane: PlaneRef; pinPlane: PlaneRef;
+ ticketPlane: PlaneRef; featured: RefObject<HTMLElement | null>; discovery: RefObject<HTMLElement | null>;
  heroPosters: MutableRefObject<(HTMLDivElement | null)[]>;
  cards: MutableRefObject<(HTMLElement | null)[]>; cardKey: string;
 };
@@ -18,7 +18,7 @@ export default function HomeScrollScene({container,hero,mapPlane,pinPlane,ticket
  const featuredProgress=useSpring(featuredRaw,{stiffness:120,damping:28,mass:.4});
  const discoveryProgress=useSpring(discoveryRaw,{stiffness:160,damping:19,mass:.5});
  const touched=useRef(new Set<Element>());
- const cleanupTimer=useRef<ReturnType<typeof setTimeout>>();
+ const cleanupTimer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
  const measurements=useRef(new Map<Element,{visible:boolean}>());
  function write(node:HTMLElement|SVGElement|null|undefined,transform:string,opacity?:number) {
   if(!node)return;

@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "private, no-store" };
 
 /** Step-by-step triage: only the event's organizer and admins. Others get the same 404 as a missing event. */
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ message: "Entre na sua conta para continuar." }, { status: 401, headers: noStore });

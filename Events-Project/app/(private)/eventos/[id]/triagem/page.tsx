@@ -34,7 +34,8 @@ async function load(id: string): Promise<Loaded> {
 const publicStatuses: ReadonlyArray<TriageTimeline["current"]["status"]> = ["PUBLISHED", "CANCELLED", "ENDED"];
 
 /** Step-by-step triage, for the event's organizer and admins. Anyone else gets a 404. */
-export default async function EventTriagePage({ params }: { params: { id: string } }) {
+export default async function EventTriagePage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const loaded = await load(params.id);
   if (loaded.status === "guest") redirect(authPathWithReturn("/login", `/eventos/${encodeURIComponent(params.id)}/triagem`));
   if (loaded.status === "error") return <PageShell width="narrow" decor="ring">

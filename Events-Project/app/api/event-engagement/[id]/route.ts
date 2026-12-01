@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAllowedRequestOrigin } from "@/lib/publicUrl";
 import prisma from "@/lib/prisma";
 import { METRIC_CONSENT_COOKIE } from "@/lib/metricConsent";
-export async function POST(request:NextRequest,{params}:{params:{id:string}}){
+export async function POST(request:NextRequest, props:{params: Promise<{id:string}>}) {
+ const params = await props.params;
  try {
  if(!isAllowedRequestOrigin(request))return NextResponse.json({success:false},{status:403});
  if(request.cookies.get(METRIC_CONSENT_COOKIE)?.value!=="yes")return NextResponse.json({success:true,measured:false},{headers:{"Cache-Control":"no-store"}});

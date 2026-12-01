@@ -6,9 +6,10 @@ import { CommunityError } from "@/lib/community/common";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
-type Context = { params: { roomId: string } };
+type Context = { params: Promise<{ roomId: string }> };
 
-export async function GET(request: NextRequest, { params }: Context) {
+export async function GET(request: NextRequest, props: Context) {
+  const params = await props.params;
   try {
     const actor = await getAuthenticatedUser(request);
     if (!actor) throw new CommunityError(401, "Entre para acessar esta sala.");
@@ -16,7 +17,8 @@ export async function GET(request: NextRequest, { params }: Context) {
   } catch (error) { return communityError(error); }
 }
 
-export async function POST(request: NextRequest, { params }: Context) {
+export async function POST(request: NextRequest, props: Context) {
+  const params = await props.params;
   try {
     checkOrigin(request);
     const actor = await getAuthenticatedUser(request);

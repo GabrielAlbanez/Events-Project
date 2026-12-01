@@ -60,7 +60,7 @@ function PartyConversationContent({ eventId, matchId, inbox }: { eventId: string
   // Reading clears the unread badge even when the personal socket signal is unavailable.
   const { acknowledge } = chat;
   const syncedRead = useRef(0);
-  const syncTimer = useRef<ReturnType<typeof setTimeout>>();
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(syncTimer.current), []);
   const acknowledgeAndSync = useCallback((messageId: number, read: boolean) => {
     acknowledge(messageId, read);

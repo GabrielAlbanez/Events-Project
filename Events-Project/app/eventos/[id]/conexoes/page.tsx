@@ -1,2 +1,5 @@
 import PartyConnectionsHub from "@/components/MyComponents/PartyConnectionsHub";
-export default function PartyConnectionsPage({ params }: { params: { id: string } }) { return <PartyConnectionsHub eventId={params.id} />; }
+export default async function PartyConnectionsPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  return <PartyConnectionsHub eventId={params.id} />;
+}

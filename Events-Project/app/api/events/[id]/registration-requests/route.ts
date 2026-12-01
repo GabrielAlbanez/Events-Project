@@ -15,7 +15,8 @@ function errorResponse(error: unknown) {
   return NextResponse.json({ message: error instanceof AttendanceError ? error.message : "Não foi possível concluir agora. Tente novamente." }, { status: error instanceof AttendanceError ? error.status : 503 });
 }
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ message: "Acesso negado." }, { status: 401 });
@@ -25,7 +26,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     // Deciding who attends is an account-holder action: impersonated sessions can only read.
@@ -41,7 +43,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
 }
 
 /** Organizer removes a participant from the event (owner/admin only; enforced by the service). */
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     const user = await getAuthenticatedUser(request, { allowImpersonation: false });
@@ -56,7 +59,8 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
 }
 
 /** Organizer readmits someone removed or refused (owner/admin only; enforced by the service). */
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     const user = await getAuthenticatedUser(request, { allowImpersonation: false });

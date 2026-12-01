@@ -5,7 +5,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type ProfileMedia = { mimeType: string; size: number; content: Uint8Array };
-export async function GET(_request: Request, { params }: { params: { assetId: string } }) {
+export async function GET(_request: Request, props: { params: Promise<{ assetId: string }> }) {
+  const params = await props.params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.assetId)) return new NextResponse(null, { status: 404 });
   const reference = '/v1/media/profile/' + params.assetId;
   try {

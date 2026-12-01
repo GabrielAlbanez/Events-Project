@@ -7,7 +7,7 @@ import styles from "../../embed.module.css";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: { id: string } };
+type Props = { params: Promise<{ id: string }> };
 
 const EMBED_LIMIT = 8;
 
@@ -32,13 +32,15 @@ function priceLabel(isFree: boolean, priceCents: number): string {
   return priceCents > 0 ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(priceCents / 100) : "";
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const agenda = await getPromoterPublicAgenda(params.id, { limit: 1 }).catch(() => null);
   return { title: agenda ? `Agenda de ${agenda.promoter.name || "organizador"}` : "Agenda indisponível", robots: { index: false, follow: false } };
 }
 
 /** Widget incorporável: lista compacta dos próximos eventos publicados do organizador. */
-export default async function PromoterEmbed({ params }: Props) {
+export default async function PromoterEmbed(props: Props) {
+  const params = await props.params;
   const agenda = await getPromoterPublicAgenda(params.id, { limit: EMBED_LIMIT });
   if (!agenda) notFound();
   const origin = siteOrigin();

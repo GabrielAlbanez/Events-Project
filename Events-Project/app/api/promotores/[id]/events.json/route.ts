@@ -12,7 +12,8 @@ function absoluteImage(value: string, origin: string): string | null {
 }
 
 /** Feed JSON público do promotor (eventos publicados e futuros). Só campos públicos; nenhum dado de conta. */
-export async function GET(_request: Request, { params }: { params: { id: string } }) {
+export async function GET(_request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const agenda = await getPromoterPublicAgenda(params.id, { limit: 100 });
     if (!agenda) return NextResponse.json({ error: "Organizador indisponível" }, { status: 404, headers: { "Cache-Control": "no-store" } });

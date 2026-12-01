@@ -30,12 +30,12 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "EventMap", statusBarStyle: "default" },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const defaultOpen = cookieStore.get("sidebar:state")?.value === "true";
 
   return (

@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { getAuthenticatedAdminId } from "@/lib/adminAuth";
 import { sameOrigin } from "@/lib/auth/impersonationHttp";
 import { changeUserSuspension, SuspensionError } from "@/lib/services/userSuspension";
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origem inválida." }, { status: 403 });
   const adminId = await getAuthenticatedAdminId(request);
   if (!adminId) return NextResponse.json({ error: "Acesso negado." }, { status: 403 });

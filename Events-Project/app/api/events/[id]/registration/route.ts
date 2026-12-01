@@ -13,7 +13,8 @@ function sameOrigin(request: NextRequest): boolean {
   return isAllowedRequestOrigin(request);
 }
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     return NextResponse.json(await getRegistrationState(params.id, user?.id ?? null), { headers: { "Cache-Control": "no-store" } });
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!sameOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     const user = await getAuthenticatedUser(request);
@@ -33,7 +35,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!sameOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     const user = await getAuthenticatedUser(request);

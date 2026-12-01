@@ -15,7 +15,7 @@ export default function SavedEvents() {
  const [loading,setLoading] = useState(true);
  const [error,setError] = useState('');
  const [retry,setRetry] = useState(0);
- const loadedUser = useRef<string | undefined>();
+ const loadedUser = useRef<string | undefined>(undefined);
  const inFlight = useRef(false);
  const queuedRefresh = useRef(false);
  useEffect(() => {

@@ -8,7 +8,7 @@ import { credentialSessionValid } from "@/lib/auth/sessionCredential";
 import { resolveImpersonationIdentity } from "@/lib/auth/impersonation";
 
 export async function getAuthenticatedUser(request?: NextRequest, options: { allowImpersonation?: boolean } = {}) {
-  const authRequest = request ?? new NextRequest("http://localhost", { headers: headers() });
+  const authRequest = request ?? new NextRequest("http://localhost", { headers: await headers() });
   const token = await getToken({ req: authRequest, secret: process.env.NEXTAUTH_SECRET });
 
   if (typeof token?.id !== "string" || !token.id) return null;

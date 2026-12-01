@@ -56,7 +56,7 @@ export async function requestClientKey(): Promise<string> {
   if (process.env.TRUST_PROXY_IP !== "true") return GLOBAL_CLIENT_KEY;
   try {
     const { headers } = await import("next/headers");
-    return clientKeyFromHeaders(headers());
+    return clientKeyFromHeaders(await headers());
   } catch {
     return GLOBAL_CLIENT_KEY;
   }

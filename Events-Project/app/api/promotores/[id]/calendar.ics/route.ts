@@ -6,7 +6,8 @@ import { publicSiteUrl } from "@/lib/publicUrl";
 export const dynamic = "force-dynamic";
 
 /** Feed ICS público do promotor: apenas eventos PUBLISHED que ainda não terminaram. */
-export async function GET(_request: Request, { params }: { params: { id: string } }) {
+export async function GET(_request: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const agenda = await getPromoterPublicAgenda(params.id, { limit: 200 });
     if (!agenda) return new NextResponse("Organizador indisponível", { status: 404, headers: { "Cache-Control": "no-store" } });

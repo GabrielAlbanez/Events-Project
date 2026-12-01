@@ -51,7 +51,7 @@ const FEATURES = [
 ] as const;
 
 /** Event links retain native navigation and keyboard behavior. */
-function HeroParallax({ container, target, children }: { container: RefObject<HTMLDivElement>; target: RefObject<HTMLElement>; children: ReactNode }) {
+function HeroParallax({ container, target, children }: { container: RefObject<HTMLDivElement | null>; target: RefObject<HTMLElement | null>; children: ReactNode }) {
   const { scrollYProgress } = useScroll({ container, target, offset: ["start start", "end start"] });
   const offset = useTransform(scrollYProgress, [0, 1], [0, 18]);
   const y = useSpring(offset, { stiffness: 120, damping: 30 });

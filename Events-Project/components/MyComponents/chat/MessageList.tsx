@@ -6,7 +6,7 @@ import { MessageBubble, chatDate } from "./MessageBubble";
 import { messageWindow } from "./messageWindow";
 
 const WINDOW_THRESHOLD = 200;
-export const MessageList = memo(function MessageList({ messages, viewport, following, privateMode, deliveredThrough, readThrough, failed, retry, onImageLoad, onRangeRendered }: { messages: EventChatMessage[]; viewport: RefObject<HTMLDivElement>; following?: MutableRefObject<boolean>; privateMode: boolean; deliveredThrough: number; readThrough: number; failed: boolean; retry: () => void; onImageLoad: () => void; onRangeRendered?: () => void }) {
+export const MessageList = memo(function MessageList({ messages, viewport, following, privateMode, deliveredThrough, readThrough, failed, retry, onImageLoad, onRangeRendered }: { messages: EventChatMessage[]; viewport: RefObject<HTMLDivElement | null>; following?: MutableRefObject<boolean>; privateMode: boolean; deliveredThrough: number; readThrough: number; failed: boolean; retry: () => void; onImageLoad: () => void; onRangeRendered?: () => void }) {
   const list = useRef<HTMLOListElement>(null);
   const measured = useRef(new Map<string, number>());
   const preserveBottom = useRef(false);

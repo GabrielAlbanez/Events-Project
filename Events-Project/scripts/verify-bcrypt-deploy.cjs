@@ -1,4 +1,4 @@
-// bcrypt 6 loads a prebuilt binary that Next 14's file tracing misses, so next.config.mjs must include it
+// bcrypt 6 loads a prebuilt binary that Next's file tracing misses, so next.config.mjs must include it
 // in every function (login, register, profile, password recovery).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -12,7 +12,7 @@ const loadConfig = async () => {
 
 (async () => {
   const config = await loadConfig();
-  const globs = config.experimental?.outputFileTracingIncludes?.["/**"] ?? [];
+  const globs = config.outputFileTracingIncludes?.["/**"] ?? [];
   const glob = globs.find(item => item.includes("node_modules/bcrypt/prebuilds/"));
   assert.ok(glob, "next.config.mjs must ship the bcrypt binary with every function");
   for (const arch of ["x64", "arm64"]) {

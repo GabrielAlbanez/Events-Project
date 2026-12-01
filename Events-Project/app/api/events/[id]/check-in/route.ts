@@ -16,7 +16,8 @@ function errorResponse(error: unknown) {
   return NextResponse.json({ message: error instanceof AttendanceError ? error.message : "Não foi possível validar a entrada." }, { status: error instanceof AttendanceError ? error.status : 503 });
 }
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ message: "Acesso negado." }, { status: 401 });
@@ -28,7 +29,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (!isAllowedRequestOrigin(request)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
     const user = await getAuthenticatedUser(request);

@@ -28,7 +28,8 @@ function siteOrigin(): string | null {
   try { return publicSiteUrl().origin; } catch { return null; }
 }
 
-export default async function Resultados({ searchParams }: { searchParams: ResultsSearchParams }) {
+export default async function Resultados(props: { searchParams: Promise<ResultsSearchParams> }) {
+  const searchParams = await props.searchParams;
   const period = parseInsightsPeriod(single(searchParams.periodo));
   const requestedPromoter = single(searchParams.promotor)?.trim();
   const promoterId = requestedPromoter && promoterIdPattern.test(requestedPromoter) ? requestedPromoter : undefined;

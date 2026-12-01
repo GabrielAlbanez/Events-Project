@@ -8,7 +8,8 @@ import { readChatImage } from "@/lib/storage/chatImages";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const mime: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", avif: "image/avif" };
-export async function GET(request: NextRequest, { params }: { params: { eventId: string; matchId: string; imageId: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ eventId: string; matchId: string; imageId: string }> }) {
+  const params = await props.params;
   try {
     const actor = await getAuthenticatedUser(request);
     if (!actor) throw new CommunityError(401, "Entre na sua conta.");
