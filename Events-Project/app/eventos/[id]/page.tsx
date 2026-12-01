@@ -2,7 +2,7 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
-import { CalendarDays, Inbox, MapPin, Megaphone, Pencil, QrCode, Ticket, Wallet } from "lucide-react";
+import { CalendarDays, Inbox, ListChecks, MapPin, Megaphone, Pencil, QrCode, Ticket, Wallet } from "lucide-react";
 import { eventInstant } from "@/lib/eventTime";
 import { parseEventDate } from "@/lib/discoveryPeriod";
 import { publicSiteUrl } from "@/lib/publicUrl";
@@ -98,7 +98,8 @@ export default async function PublicEvent({ params }: Props) {
   const viewerIsOwner = Boolean(viewerId) && viewerId === event.userId;
   // Optional context: if the count fails, the link to the requests stays available without a number.
   const pendingRequests = viewerIsOwner && event.status === "PUBLISHED" && !event.aiImport ? await prisma.eventRegistration.count({ where: { eventId: event.id, status: "PENDING" } }).catch(() => null) : null;
-  const ownerPanel = viewerIsOwner ? <OwnerEventPanel event={event} pendingRequests={pendingRequests} /> : null;
+  const viewerIsAdmin = preview ? session?.user?.role === "ADMIN" : viewerRole === "ADMIN";
+  const ownerPanel = viewerIsOwner ? <OwnerEventPanel event={event} pendingRequests={pendingRequests} /> : viewerIsAdmin && event.status !== "DRAFT" ? <Link href={`/eventos/${encodeURIComponent(event.id)}/triagem`} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border bg-background px-3 py-2 text-center text-sm font-semibold hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><ListChecks aria-hidden="true" className="h-4 w-4 shrink-0" />Ver passo a passo da triagem</Link> : null;
   const officialSource = event.aiImport?.sourceUrl.startsWith("https://") ? absoluteUrl(event.aiImport.sourceUrl) : undefined;
   const verification = event.aiImport?.sourceVerifiedAt;
   const verifiedDate = verification instanceof Date ? verification : verification ? new Date(verification) : null;
@@ -135,6 +136,7 @@ function OwnerEventPanel({ event, pendingRequests }: { event: Evento; pendingReq
       {showRequests && <Link href={`/myEvents/${id}/checkin#solicitacoes`} aria-label={pending > 0 ? `Solicitações: ${pending} ${pending === 1 ? "pendente" : "pendentes"}` : "Solicitações"} className={pending > 0 ? `${link} border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200` : link}><Inbox aria-hidden="true" className={icon} />Solicitações{pending > 0 && <span aria-hidden="true" className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-600 px-1.5 text-xs font-bold leading-5 text-white dark:bg-amber-400 dark:text-amber-950">{pending}</span>}</Link>}
       {published && <Link href={`/myEvents/${id}/destaque`} className={link}><Megaphone aria-hidden="true" className={icon} />Destacar</Link>}
       {event.ticketsEnabled && <Link href="/myEvents/pagamentos" className={link}><Wallet aria-hidden="true" className={icon} />Pagamentos</Link>}
+      {event.status && event.status !== "DRAFT" && <Link href={`/eventos/${id}/triagem`} className={`${link} col-span-2`}><ListChecks aria-hidden="true" className={icon} />Ver passo a passo da triagem</Link>}
     </nav>
   </section>;
 }

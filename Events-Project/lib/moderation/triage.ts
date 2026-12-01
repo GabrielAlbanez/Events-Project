@@ -4,6 +4,9 @@ import { notificationText } from "@/lib/notifications/catalog";
 import { notifyEventAudience } from "@/lib/eventNotifications";
 import { eventRuleFindings, imageDimensions, type Finding } from "./rules";
 import type { AiReviewInput, AiVerdict } from "./gemini";
+import { triageRecord } from "./steps";
+import type { Prisma } from "@prisma/client";
+import type { TriageApplied, TriageSkipReason } from "../../types/triage";
 
 /**
  * Automatic triage of a submitted (PENDING) event:
@@ -33,9 +36,11 @@ const aiSeriousText: Record<string, string> = {
   scam: "O evento tem sinais de golpe.",
 };
 
+const aiSeriousMessage = (ai: AiVerdict) => aiSeriousText[ai.category] ?? ai.reason;
+
 export function decideVerdict({ findings, trust, ai, aiEnabled }: { findings: Finding[]; trust: OrganizerTrust; ai: AiVerdict | null; aiEnabled: boolean }): VerdictDecision {
   const serious = findings.filter(finding => finding.severity === "serious").map(finding => finding.message);
-  if (ai?.serious) serious.push(aiSeriousText[ai.category] ?? ai.reason);
+  if (ai?.serious) serious.push(aiSeriousMessage(ai));
   if (serious.length) return { verdict: "RED", reasons: serious };
   const fixes = findings.filter(finding => finding.severity === "fix").map(finding => finding.message);
   if (ai && (!ai.matches || ai.category === "low_quality")) fixes.push(ai.reason || "A imagem de capa não combina com o evento. Use o cartaz ou uma foto do evento.");
@@ -92,9 +97,15 @@ export async function runEventTriage(eventId: string, deps: TriageDeps = {}): Pr
   const decision = decideVerdict({ findings, trust, ai, aiEnabled });
   const autopublish = env.MODERATION_AUTOPUBLISH?.trim().toLowerCase() !== "off";
   const at = now();
+  const aiSkipped: TriageSkipReason = !aiEnabled || !deps.review ? "off" : hasSerious ? "not-needed" : "no-answer";
+  const stepsHref = "/eventos/" + event.id + "/triagem";
 
   return prisma.$transaction(async tx => {
-    await tx.eventModeration.create({ data: { eventId: event.id, verdict: decision.verdict, trust, reasons: decision.reasons, aiUsed: Boolean(ai), createdAt: at } });
+    // Recorded only with the outcome really applied, so the step-by-step never shows a result that lost a race with an edit.
+    const moderation = (applied: TriageApplied) => tx.eventModeration.create({ data: {
+      eventId: event.id, verdict: decision.verdict, trust, reasons: decision.reasons, aiUsed: Boolean(ai), createdAt: at,
+      steps: triageRecord({ findings, trust, ai, aiSkipped, aiSeriousMessage, applied }) as unknown as Prisma.InputJsonValue,
+    } });
     const history = (action: "VALIDATED" | "CHANGES_REQUESTED", note: string) => tx.eventHistory.create({
       data: { eventId: event.id, eventName: event.nome, promoterId: ownerId, actorId: TRIAGE_ACTOR_ID, actorName: TRIAGE_ACTOR_NAME, action, note, createdAt: at },
     });
@@ -103,9 +114,10 @@ export async function runEventTriage(eventId: string, deps: TriageDeps = {}): Pr
     if (decision.verdict === "GREEN" && autopublish) {
       const changed = await tx.events.updateMany({ where: { id: event.id, status: "PENDING" }, data: { status: "PUBLISHED", validate: true, validatedAt: at, validatedBy: null, reviewNote: null } });
       if (!changed.count) return null;
+      await moderation("published");
       await history("VALIDATED", "Publicado pela triagem automática.");
-      await notifyEventAudience(tx, { ...event, status: "PUBLISHED" }, { title: "Evento publicado", message: event.nome + " passou na triagem automática e já está no EventMap.", includeFollowers: true });
-      await createNotifications(tx, (await admins()).map(admin => ({ userId: admin.id, type: "ADMIN" as const, priority: "normal" as const, title: "Publicado automaticamente", message: notificationText(event.nome + " · confira quando puder; você pode tirar do ar a qualquer momento.", 160), href: "/EventsCreated", groupKey: `triage:${event.id}` })));
+      await notifyEventAudience(tx, { ...event, status: "PUBLISHED" }, { title: "Evento publicado", message: event.nome + " passou na triagem automática e já está no EventMap.", includeFollowers: true, ownerHref: stepsHref });
+      await createNotifications(tx, (await admins()).map(admin => ({ userId: admin.id, type: "ADMIN" as const, priority: "normal" as const, title: "Publicado automaticamente", message: notificationText(event.nome + " · confira quando puder; você pode tirar do ar a qualquer momento.", 160), href: stepsHref, groupKey: `triage:${event.id}` })));
       return { ...decision, trust, applied: "published" as const };
     }
 
@@ -113,11 +125,13 @@ export async function runEventTriage(eventId: string, deps: TriageDeps = {}): Pr
       const note = ["Correções pedidas pela triagem automática:", ...decision.reasons.map(reason => "- " + reason)].join("\n").slice(0, 2000);
       const changed = await tx.events.updateMany({ where: { id: event.id, status: "PENDING" }, data: { status: "CHANGES_REQUESTED", reviewNote: note, validate: false } });
       if (!changed.count) return null;
+      await moderation("changes");
       await history("CHANGES_REQUESTED", note);
-      await notifyEventAudience(tx, { ...event, status: "CHANGES_REQUESTED" }, { title: "Correção solicitada", message: notificationText(decision.reasons.join(" "), 160) });
+      await notifyEventAudience(tx, { ...event, status: "CHANGES_REQUESTED" }, { title: "Correção solicitada", message: notificationText(decision.reasons.join(" "), 160), ownerHref: stepsHref });
       return { ...decision, trust, applied: "changes" as const };
     }
 
+    await moderation("admin");
     const reasons = decision.verdict === "GREEN" ? ["A triagem aprovou; a publicação automática está desligada."] : decision.reasons;
     await createNotifications(tx, (await admins()).map(admin => ({ userId: admin.id, type: "ADMIN" as const, priority: "high" as const, title: decision.verdict === "GREEN" ? "Triagem aprovou: confirme" : "Evento precisa de revisão", message: notificationText(event.nome + " · " + reasons.join(" "), 160), href: "/EventsCreated", groupKey: `triage:${event.id}` })));
     return { ...decision, reasons, trust, applied: "admin" as const };

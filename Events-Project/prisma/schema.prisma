@@ -811,6 +811,8 @@ model EventModeration {
   trust     String
   reasons   Json
   aiUsed    Boolean  @default(false)
+  /// Step-by-step result (types/triage.ts, TriageRecord). Null for runs before it existed.
+  steps     Json?
   createdAt DateTime @default(now())
 
   @@index([eventId, createdAt])

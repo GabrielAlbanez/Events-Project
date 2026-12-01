@@ -108,7 +108,7 @@ async function save(formData: FormData, userId: string | null, eventId: string |
             }
             await record(transaction, event, user, existing ? status === "PENDING" ? "SUBMITTED" : "UPDATED" : "CREATED", sensitive.length ? "Nova revisão por alteração de: " + sensitive.join(", ") + "." : undefined);
             if (status === "PENDING")
-                await notifyEventAudience(transaction, event, { title: "Evento em revisão", message: "O evento foi enviado para análise.", includeAdmins: true });
+                await notifyEventAudience(transaction, event, { title: "Evento em revisão", message: "O evento foi enviado para análise.", includeAdmins: true, ownerHref: "/eventos/" + event.id + "/triagem" });
             if (wasPublished && existing) {
                 await notifyEventAudience(transaction, event, { ...eventUpdateNotice(existing, parsed.data), includeFavorites: true, includeRegistrations: true });
                 await transaction.favorite.updateMany({ where: { eventId: event.id }, data: { reminderSentAt: null } });

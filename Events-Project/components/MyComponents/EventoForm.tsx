@@ -446,7 +446,9 @@ export function EventoForm({ className, initialEvent, ...props }: EventoFormProp
           toast.success(draft ? "Rascunho salvo com sucesso!" : result.message || "Evento enviado para revisão.");
         }
         socket.emit("create-event");
-        router.push("/myEvents");
+        // Waiting for the team: show the step-by-step triage. Series and live edits keep going to the list.
+        const inReview = !draft && !result.published && (Boolean(initialEvent) || recurrence === "none") && result.evento?.status === "PENDING";
+        router.push(inReview && result.evento ? `/eventos/${encodeURIComponent(result.evento.id)}/triagem` : "/myEvents");
       } catch {
         toast.error("Não foi possível salvar o evento. Tente novamente.");
       }
