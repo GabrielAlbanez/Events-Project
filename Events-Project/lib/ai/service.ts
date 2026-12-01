@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { geminiEnabled, textAiEnabled } from "../gemini/client";
 import { imageDimensions, eventRuleFindings } from "../moderation/rules";
 import { consumeAiQuota, type AiFeature } from "./quota";
+import { SEARCH_OFF_TOPIC, SEARCH_TOO_LONG, cleanOptions, guardSearch } from "./searchGuard";
 import * as features from "./features";
 import type { AiResult, EventDraftSuggestion, EventSummary, EventTips, PromoCopy, SearchIntent } from "../../types/ai";
 
@@ -125,13 +126,13 @@ export async function eventTipsWithAi(actor: AiActor, form: FormData, deps: AiSe
 }
 
 // ---------- 4 ----------
-export async function searchWithAi(clientKey: string, query: unknown, categories: unknown, deps: AiServiceDeps): Promise<AiResult<SearchIntent>> {
-  const q = typeof query === "string" ? query.trim().slice(0, 200) : "";
-  if (q.length < 3) return { ok: false, error: "Escreva o que você procura, por exemplo: show de samba sábado perto de mim." };
+export async function searchWithAi(clientKey: string, query: unknown, categories: unknown, deps: AiServiceDeps, cities: unknown = []): Promise<AiResult<SearchIntent>> {
+  const guard = guardSearch(query);
+  if (!guard.ok) return { ok: false, error: guard.reason === "blocked" ? SEARCH_OFF_TOPIC : guard.reason === "long" ? SEARCH_TOO_LONG : "Escreva o que você procura, por exemplo: show de samba sábado perto de mim." };
   if (!textEnabled(deps)) return { ok: false, error: AI_OFF };
-  const list = Array.isArray(categories) ? categories.filter((item): item is string => typeof item === "string").slice(0, 40) : [];
   if (!await quota(deps, "search", clientKey)) return { ok: false, error: AI_LIMIT };
-  const intent = await fn(deps, "searchIntent")(q, list, deps.now?.() ?? new Date(), { env: deps.env });
+  const intent = await fn(deps, "searchIntent")(guard.q, cleanOptions(categories), deps.now?.() ?? new Date(), { env: deps.env }, cleanOptions(cities));
+  if (intent === "off-topic") return { ok: false, error: SEARCH_OFF_TOPIC };
   return intent ? { ok: true, data: intent } : { ok: false, error: AI_BUSY };
 }
 

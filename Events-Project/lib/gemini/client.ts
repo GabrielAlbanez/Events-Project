@@ -6,7 +6,8 @@
  * Tries a fast model first and, when it is overloaded, rate-limited or too slow, one fallback
  * model within the same time budget. Bad requests (4xx other than 429) are not retried on Gemini,
  * except 404 (model retired or closed to this key) in Google Search requests.
- * Requests marked `publicText` (text only) may then go to Groq, when GROQ_API_KEY is set.
+ * Requests marked `publicText` (text only) may then go to Groq, when GROQ_API_KEY is set;
+ * with `prefer: "groq"` Groq goes first and Gemini is the backup.
  */
 import { groqRequest, groqText } from "./groq";
 
@@ -25,6 +26,9 @@ export interface GeminiRequest {
   temperature?: number;
   /** Opt-in to the Groq backup. Only for published event text and visitor questions, never drafts, triage or images. */
   publicText?: boolean;
+  /** Groq first, Gemini as the backup. Only has effect with `publicText`. */
+  prefer?: "groq";
+  maxOutputTokens?: number;
 }
 
 export type AiProvider = "gemini-fast" | "gemini" | "groq";
@@ -123,15 +127,25 @@ async function run(request: GeminiRequest, deps: GeminiDeps, logTag: string, att
     ...(request.googleSearch ? { tools: [{ google_search: {} }] } : {}),
     generationConfig: {
       temperature: request.temperature ?? 0,
+      ...(request.maxOutputTokens ? { maxOutputTokens: request.maxOutputTokens } : {}),
       ...(request.schema && !request.googleSearch ? { responseMimeType: "application/json", responseSchema: request.schema } : {}),
     },
   });
+  const askGroq = (ms: number) => attempt("groq", "groq", ms, groqRequest({
+    system: request.system, text: request.parts.map(part => String(part.text)).join("\n"), schema: request.schema, temperature: request.temperature, model: env.GROQ_MODEL, maxOutputTokens: request.maxOutputTokens,
+  }, groqKey!), groqText);
+  const groqFirst = Boolean(groqKey) && request.prefer === "groq";
+  const groqLast = Boolean(groqKey) && !groqFirst;
+  if (groqFirst) {
+    const result = await askGroq(models.length ? Math.round(budget * FIRST_SHARE) : budget);
+    if (result && result !== "stop") return result.text;
+  }
   for (let index = 0; index < models.length; index++) {
     const last = index === models.length - 1;
     const remaining = deadline - Date.now();
     if (index > 0 && remaining < MIN_FALLBACK_MS) break;
-    const share = groqKey ? SHARES_WITH_GROQ[index] : FIRST_SHARE;
-    const ms = last && !groqKey ? remaining : Math.min(remaining, Math.round(budget * share));
+    const share = groqLast ? SHARES_WITH_GROQ[index] : FIRST_SHARE;
+    const ms = last && !groqLast ? remaining : Math.min(remaining, Math.round(budget * share));
     const result = await attempt(index === 0 ? "gemini-fast" : "gemini", String(index), ms, {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${models[index]}:generateContent`,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key! },
@@ -142,9 +156,7 @@ async function run(request: GeminiRequest, deps: GeminiDeps, logTag: string, att
   }
 
   const remaining = deadline - Date.now();
-  if (!groqKey || (models.length && remaining < Math.min(MIN_FALLBACK_MS, budget * 0.2))) return null;
-  const result = await attempt("groq", "groq", remaining, groqRequest({
-    system: request.system, text: request.parts.map(part => String(part.text)).join("\n"), schema: request.schema, temperature: request.temperature, model: env.GROQ_MODEL,
-  }, groqKey), groqText);
+  if (!groqLast || (models.length && remaining < Math.min(MIN_FALLBACK_MS, budget * 0.2))) return null;
+  const result = await askGroq(remaining);
   return result && result !== "stop" ? result.text : null;
 }

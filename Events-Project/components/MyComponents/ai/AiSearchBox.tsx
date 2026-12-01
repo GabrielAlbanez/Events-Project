@@ -14,13 +14,13 @@ type AiSearchBoxProps = {
   className?: string;
 };
 
-function isAiResult(value: unknown): value is AiResult<SearchIntent> {
+export function isAiResult(value: unknown): value is AiResult<SearchIntent> {
   if (!value || typeof value !== "object") return false;
   const result = value as { ok?: unknown; data?: unknown; error?: unknown };
   if (result.ok === false) return typeof result.error === "string";
   if (result.ok !== true || !result.data || typeof result.data !== "object") return false;
   const data = result.data as Record<string, unknown>;
-  return typeof data.q === "string" && typeof data.periodo === "string" && typeof data.categoria === "string" && typeof data.gratis === "boolean" && typeof data.preco === "string" && typeof data.nearMe === "boolean" && typeof data.understood === "string";
+  return typeof data.q === "string" && typeof data.periodo === "string" && typeof data.categoria === "string" && typeof data.cidade === "string" && typeof data.gratis === "boolean" && typeof data.preco === "string" && typeof data.nearMe === "boolean" && typeof data.understood === "string";
 }
 
 /** "Buscar com IA": a sentence in natural language turned into the home filters. */

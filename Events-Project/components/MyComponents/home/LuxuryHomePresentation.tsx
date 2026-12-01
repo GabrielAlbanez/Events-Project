@@ -94,9 +94,11 @@ type LuxuryHomePresentationProps = HomePresentationProps & {
   periodLinks: { label: string; value: DiscoveryPeriod; href: string }[];
   onPeriodChange: (period: DiscoveryPeriod) => void;
   onQuickSearch: (values: HeroSearchValues) => void;
+  /** EventMap AI panel, above the regular search. */
+  aiSearch?: ReactNode;
 };
 
-export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue }: LuxuryHomePresentationProps) {
+export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch }: LuxuryHomePresentationProps) {
   const sectionRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const ticketStack = useRef<HTMLDivElement>(null);
@@ -164,6 +166,7 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
         <m.p variants={reveal} data-home-motion className={styles.greeting}>{authenticated && data.sessionName && <><span className={styles.greetingName}>{data.sessionName.split(" ")[0]}</span>, </>}{greeting}.</m.p>
         <m.h1 variants={reveal} data-home-motion id="luxury-home-title" className={styles.heroTitle}><span>Descubra o que</span>{" "}<span>acontece <span className={styles.heroHighlight}>perto<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" /></svg></span></span>{" "}<span>de você.</span></m.h1>
         <m.p variants={reveal} data-home-motion className={styles.heroDescription}>Encontre eventos, conheça novos lugares e escolha como aproveitar a cidade.</m.p>
+        {aiSearch && <m.div variants={reveal} data-home-motion>{aiSearch}</m.div>}
         <m.div variants={reveal} data-home-motion><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></m.div>
         <m.div variants={reveal} data-home-motion><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></m.div>
       </m.div>

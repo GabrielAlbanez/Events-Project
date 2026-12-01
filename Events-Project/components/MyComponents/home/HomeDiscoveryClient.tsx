@@ -18,6 +18,7 @@ import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
 import { prioritizeFeatured } from "@/lib/promotions";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
+import { EventMapAiSearch } from "@/components/MyComponents/ai/EventMapAiSearch";
 import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
 import type { SearchIntent } from "@/types/ai";
 
@@ -257,12 +258,16 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   }, [events]);
   /** "Buscar com IA" asked for "perto de mim": only then does clearing it also drop the location. */
   const aiNearMe = useRef(false);
+  /** City picked by an AI search: a new search or clearing drops only that one. */
+  const aiCity = useRef("");
   const applyAiSearch = (intent: SearchIntent) => {
     const price = intent.preco.replace(",", ".").trim();
     setSearch(intent.q.trim().slice(0, 100));
     setPeriod(filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
     setDiscovery((current) => ({ ...current, category: categories.includes(intent.categoria) ? intent.categoria : "", free: intent.gratis,
       maxPrice: /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? price : "", travelMinutes: null, travelDurations: {} }));
+    if (cities.includes(intent.cidade)) { aiCity.current = intent.cidade; pickCity(intent.cidade); }
+    else { if (aiCity.current === city) setCity(""); aiCity.current = ""; }
     // Same explicit-click geolocation as the "Sua localização" button (the AI submit is the click).
     if (intent.nearMe && !discovery.origin) { aiNearMe.current = true; void locateMe(); }
   };
@@ -271,6 +276,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     setPeriod("todos");
     setDiscovery((current) => ({ ...current, category: "", free: false, maxPrice: "", travelMinutes: null, travelDurations: {} }));
     if (aiNearMe.current) { aiNearMe.current = false; clearMyLocation(); }
+    if (aiCity.current === city) setCity("");
+    aiCity.current = "";
   };
   const pickCategory = (category: string) => setDiscovery((current) => ({ ...current, category: current.category === category ? "" : category, travelMinutes: null, travelDurations: {} }));
   const listActive = compact ? sheetExpanded : view === "lista";
@@ -323,6 +330,24 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     })}
   </div>;
 
+  const revealResults = (mobile: boolean) => {
+    const target = scrollToDiscovery();
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    // Mobile: the results list starts right under the compact search row, so show it from the top.
+    if (mobile) window.requestAnimationFrame(() => listScroll.current?.scrollTo({ top: 0 }));
+  };
+  /** Opens the results of an AI search; resolves when the smooth scroll really ends (or after a short limit). */
+  const revealAiResults = () => new Promise<void>((resolve) => {
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    if (mobile) { setSheetExpanded(true); setFiltersOpen(false); }
+    const container = homeScrollContainer.current;
+    const finish = () => { window.clearTimeout(timer); container?.removeEventListener("scrollend", finish); resolve(); };
+    const timer = window.setTimeout(finish, 1500);
+    container?.addEventListener("scrollend", finish);
+    revealResults(mobile);
+  });
+
   const handleQuickSearch = ({ location, period: selectedPeriod, category }: { location: string; period: Period; category: string }) => {
     const query = location.trim().slice(0, 100);
     const selectedCategory = category.slice(0, 80);
@@ -336,11 +361,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     Object.entries(entries).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); else url.searchParams.delete(key); });
     url.hash = "home-discovery";
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-    const target = scrollToDiscovery();
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    // Mobile: the results list starts right under the compact search row, so show it from the top.
-    if (mobile) window.requestAnimationFrame(() => listScroll.current?.scrollTo({ top: 0 }));
+    revealResults(mobile);
   };
 
   return (
@@ -348,7 +369,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} />
+      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} onClear={clearAiSearch} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>

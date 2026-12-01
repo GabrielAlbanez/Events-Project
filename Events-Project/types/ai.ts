@@ -33,6 +33,8 @@ export interface SearchIntent {
   q: string;
   periodo: "todos" | "hoje" | "fim-de-semana" | "mes";
   categoria: string;
+  /** One of the cities of the loaded agenda, "" when not asked. */
+  cidade: string;
   gratis: boolean;
   /** Maximum price in reais, "" when not asked. */
   preco: string;

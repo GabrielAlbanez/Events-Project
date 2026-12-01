@@ -4,6 +4,8 @@ import "@/lib/ai/registerUsage";
 import { isAllowedRequestOrigin } from "@/lib/publicUrl";
 import { requestClientKey } from "@/lib/rateLimit";
 import { getAuthenticatedUser } from "@/lib/adminAuth";
+import { CommunityError } from "@/lib/community/common";
+import { readCommunityBody } from "@/lib/community/http";
 import { AI_BUSY, searchWithAi } from "@/lib/ai/service";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +14,14 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   if (!isAllowedRequestOrigin(request, true)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {
-    const body: unknown = await request.json().catch(() => null);
+    const body = await readCommunityBody(request);
     const value = body && typeof body === "object" ? body as Record<string, unknown> : {};
     const user = await getAuthenticatedUser(request).catch(() => null);
     const key = user ? "user:" + user.id : "client:" + await requestClientKey();
-    const result = await searchWithAi(key, value.q, value.categories, { db: prisma });
+    const result = await searchWithAi(key, value.q, value.categories, { db: prisma }, value.cities);
     return NextResponse.json(result, { status: result.ok ? 200 : 422, headers: { "Cache-Control": "no-store" } });
-  } catch {
+  } catch (error) {
+    if (error instanceof CommunityError) return NextResponse.json({ ok: false, error: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
     console.warn("ai-search", "status=error");
     return NextResponse.json({ ok: false, error: AI_BUSY }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
