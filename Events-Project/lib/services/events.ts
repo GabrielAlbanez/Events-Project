@@ -1,5 +1,6 @@
 import { Evento } from "@/types";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import { eventUpdateNotice, sensitiveEventChanges, sensitiveFieldLabels } from "@/lib/eventScheduleChanges";
 import { reconcileEventWaitlist } from "@/lib/services/attendance";

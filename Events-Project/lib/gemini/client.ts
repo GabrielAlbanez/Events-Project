@@ -4,8 +4,11 @@
  * so every caller has a non-AI fallback. Logs only status codes, never content or the key.
  *
  * Tries a fast model first and, when it is overloaded, rate-limited or too slow, one fallback
- * model within the same time budget. Bad requests (4xx other than 429) are not retried.
+ * model within the same time budget. Bad requests (4xx other than 429) are not retried on Gemini.
+ * Requests marked `publicText` (text only) may then go to Groq, when GROQ_API_KEY is set.
  */
+import { groqRequest, groqText } from "./groq";
+
 export type GeminiFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status?: number; json: () => Promise<unknown> }>;
 export interface GeminiDeps { env?: Record<string, string | undefined>; fetch?: GeminiFetch; timeoutMs?: number }
 export interface GeminiRequest {
@@ -15,30 +18,93 @@ export interface GeminiRequest {
   schema?: Record<string, unknown>;
   googleSearch?: boolean;
   temperature?: number;
+  /** Opt-in to the Groq backup. Only for published event text and visitor questions, never drafts, triage or images. */
+  publicText?: boolean;
 }
+
+export type AiProvider = "gemini-fast" | "gemini" | "groq";
+/** `outcome` is "ok", "timeout", "failed", "empty" or an HTTP status. Never content. */
+export interface AiAttempt { provider: AiProvider; outcome: string }
+export type AiUsageSink = (tag: string, attempts: AiAttempt[]) => Promise<void>;
+
+let usageSink: AiUsageSink | null = null;
+/** Registered by lib/ai/registerUsage.ts in the app; stays null in offline tests. */
+export function setAiUsageSink(sink: AiUsageSink | null): void { usageSink = sink; }
 
 /** Fast, no "thinking" by default: answers in a few seconds on the free tier. */
 export const DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest";
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-flash-latest";
 /** Share of the budget the first model gets, so a hung call still leaves time for the fallback. */
 const FIRST_SHARE = 0.55;
+/** With the Groq backup the budget is split in three. */
+const SHARES_WITH_GROQ = [0.4, 0.3];
 const MIN_FALLBACK_MS = 2500;
+const SINK_TIMEOUT_MS = 800;
 
-export function geminiEnabled(env: Record<string, string | undefined> = process.env): boolean {
+type Env = Record<string, string | undefined>;
+export function geminiEnabled(env: Env = process.env): boolean {
   return Boolean(env.GEMINI_API_KEY?.trim());
+}
+export function groqEnabled(env: Env = process.env): boolean {
+  return Boolean(env.GROQ_API_KEY?.trim());
+}
+/** For features whose requests are all `publicText`. */
+export function textAiEnabled(env: Env = process.env): boolean {
+  return geminiEnabled(env) || groqEnabled(env);
 }
 
 const modelName = (value: string | undefined, fallback: string) => (value?.trim() || fallback).replace(/[^\w.-]/g, "");
 
+async function report(tag: string, attempts: AiAttempt[]): Promise<void> {
+  if (!usageSink || !attempts.length) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([usageSink(tag, attempts), new Promise<void>(resolve => { timer = setTimeout(resolve, SINK_TIMEOUT_MS); })]);
+  } catch { console.warn("ai-usage", "status=error"); }
+  finally { clearTimeout(timer); }
+}
+
 export async function geminiText(request: GeminiRequest, deps: GeminiDeps = {}, logTag = "gemini"): Promise<string | null> {
+  const attempts: AiAttempt[] = [];
+  const text = await run(request, deps, logTag, attempts);
+  await report(logTag, attempts);
+  return text;
+}
+
+async function run(request: GeminiRequest, deps: GeminiDeps, logTag: string, attempts: AiAttempt[]): Promise<string | null> {
   const env = deps.env ?? process.env;
   const key = env.GEMINI_API_KEY?.trim();
-  if (!key) return null;
-  const models = Array.from(new Set([modelName(env.GEMINI_MODEL, DEFAULT_GEMINI_MODEL), modelName(env.GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL)]));
+  const textOnly = request.parts.every(part => typeof part.text === "string" && Object.keys(part).length === 1);
+  const groqKey = request.publicText && textOnly && !request.googleSearch ? env.GROQ_API_KEY?.trim() : undefined;
+  if (!key && !groqKey) return null;
+  const models = key ? Array.from(new Set([modelName(env.GEMINI_MODEL, DEFAULT_GEMINI_MODEL), modelName(env.GEMINI_FALLBACK_MODEL, DEFAULT_GEMINI_FALLBACK_MODEL)])) : [];
   const doFetch = deps.fetch ?? (fetch as unknown as GeminiFetch);
   const budget = Math.max(1, deps.timeoutMs ?? 12000);
   const deadline = Date.now() + budget;
-  const body = JSON.stringify({
+
+  /** Text on success, "stop" when the provider rejected the request itself, null when worth trying another. */
+  const attempt = async (provider: AiProvider, label: string, ms: number, call: { url: string; headers: Record<string, string>; body: string }, read: (data: unknown) => string): Promise<{ text: string } | "stop" | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(1, ms));
+    const note = (outcome: string) => { attempts.push({ provider, outcome }); if (outcome !== "ok") console.warn(logTag, `status=${outcome} model=${label}`); };
+    try {
+      const response = await doFetch(call.url, { method: "POST", headers: call.headers, body: call.body, signal: controller.signal });
+      if (!response.ok) {
+        note(String(response.status ?? "unknown"));
+        return response.status === undefined || response.status === 429 || response.status >= 500 ? null : "stop";
+      }
+      const text = read(await response.json());
+      if (text.trim()) { note("ok"); return { text }; }
+      note("empty");
+    } catch {
+      note(controller.signal.aborted ? "timeout" : "failed");
+    } finally {
+      clearTimeout(timer);
+    }
+    return null;
+  };
+
+  const geminiBody = JSON.stringify({
     system_instruction: { parts: [{ text: request.system }] },
     contents: [{ role: "user", parts: request.parts }],
     ...(request.googleSearch ? { tools: [{ google_search: {} }] } : {}),
@@ -47,36 +113,25 @@ export async function geminiText(request: GeminiRequest, deps: GeminiDeps = {}, 
       ...(request.schema && !request.googleSearch ? { responseMimeType: "application/json", responseSchema: request.schema } : {}),
     },
   });
-
   for (let index = 0; index < models.length; index++) {
     const last = index === models.length - 1;
     const remaining = deadline - Date.now();
     if (index > 0 && remaining < MIN_FALLBACK_MS) break;
-    const attemptMs = last ? remaining : Math.max(1, Math.round(budget * FIRST_SHARE));
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.max(1, attemptMs));
-    try {
-      const response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${models[index]}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body,
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        console.warn(logTag, `status=${response.status ?? "unknown"} model=${index}`);
-        const retryable = response.status === undefined || response.status === 429 || response.status >= 500;
-        if (!retryable) return null;
-        continue;
-      }
-      const data = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> };
-      const text = (data?.candidates?.[0]?.content?.parts ?? []).map(part => typeof part?.text === "string" ? part.text : "").join("");
-      if (text.trim()) return text;
-      console.warn(logTag, `status=empty model=${index}`);
-    } catch {
-      console.warn(logTag, `status=${controller.signal.aborted ? "timeout" : "failed"} model=${index}`);
-    } finally {
-      clearTimeout(timer);
-    }
+    const share = groqKey ? SHARES_WITH_GROQ[index] : FIRST_SHARE;
+    const ms = last && !groqKey ? remaining : Math.min(remaining, Math.round(budget * share));
+    const result = await attempt(index === 0 ? "gemini-fast" : "gemini", String(index), ms, {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${models[index]}:generateContent`,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key! },
+      body: geminiBody,
+    }, data => ((data as { candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }> } | null)?.candidates?.[0]?.content?.parts ?? []).map(part => typeof part?.text === "string" ? part.text : "").join(""));
+    if (result === "stop") break;
+    if (result) return result.text;
   }
-  return null;
+
+  const remaining = deadline - Date.now();
+  if (!groqKey || (models.length && remaining < Math.min(MIN_FALLBACK_MS, budget * 0.2))) return null;
+  const result = await attempt("groq", "groq", remaining, groqRequest({
+    system: request.system, text: request.parts.map(part => String(part.text)).join("\n"), schema: request.schema, temperature: request.temperature, model: env.GROQ_MODEL,
+  }, groqKey), groqText);
+  return result && result !== "stop" ? result.text : null;
 }

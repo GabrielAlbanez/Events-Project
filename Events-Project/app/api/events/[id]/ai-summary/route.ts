@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import { eventSummaryWithAi } from "@/lib/ai/service";
 
 export const dynamic = "force-dynamic";

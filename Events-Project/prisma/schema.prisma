@@ -172,6 +172,7 @@ model Events {
   aiSummary          Json?
   aiSummaryHash      String?
   moderations        EventModeration[]
+  aiAnswers          AiAnswer[]
 
   @@unique([recurrenceSeriesId, recurrenceIndex])
   @@index([bannerHash])
@@ -814,4 +815,29 @@ model EventModeration {
 
   @@index([eventId, createdAt])
   @@map("event_moderations")
+}
+
+/// Daily counters of AI calls for the admin panel. No content, users or IPs.
+model AiUsage {
+  /// UTC day, YYYY-MM-DD.
+  day      String
+  feature  String
+  provider String
+  outcome  String
+  count    Int    @default(0)
+
+  @@id([day, feature, provider, outcome])
+}
+
+/// Cached answers of "Pergunte sobre o evento". Stores only a hash of the question, never its text.
+model AiAnswer {
+  eventId      String
+  questionHash String
+  contentHash  String
+  answer       String
+  answered     Boolean
+  createdAt    DateTime @default(now())
+  event        Events   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, questionHash])
 }

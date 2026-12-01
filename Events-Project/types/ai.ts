@@ -43,3 +43,19 @@ export interface SearchIntent {
 
 /** 5. Three-line summary at the top of the event page. */
 export interface EventSummary { what: string; forWho: string; bring: string }
+
+/** "Pergunte sobre o evento": `answered` is false when the announcement does not say. */
+export interface EventAnswer { answer: string; answered: boolean }
+
+/** "Monte meu rolê": 1 to 3 real events, in order. Every field except `reason` comes from the database. */
+export interface OutingStop { id: string; name: string; category: string; dateLabel: string; timeLabel: string; place: string; priceLabel: string; reason: string }
+export interface OutingPlan { understood: string; stops: OutingStop[] }
+
+/** Admin usage panel. Counts only. */
+export interface AiUsageCount { requests: number; ok: number; failed: number; backup: number }
+export interface AiUsageReport {
+  providers: { gemini: boolean; groq: boolean };
+  features: Array<{ id: string; label: string; today: AiUsageCount; week: AiUsageCount; limit: { used: number; max: number } | null }>;
+  /** Last 7 days (UTC), oldest first. */
+  days: Array<{ day: string } & AiUsageCount>;
+}

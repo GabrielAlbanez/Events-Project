@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { geminiEnabled } from "../gemini/client";
+import { geminiEnabled, textAiEnabled } from "../gemini/client";
 import { imageDimensions, eventRuleFindings } from "../moderation/rules";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import * as features from "./features";
@@ -37,6 +37,10 @@ async function quota(deps: AiServiceDeps, feature: AiFeature, key: string): Prom
 }
 function enabled(deps: AiServiceDeps): boolean {
   return geminiEnabled(deps.env ?? process.env);
+}
+/** Features that can also run on the Groq backup. */
+function textEnabled(deps: AiServiceDeps): boolean {
+  return textAiEnabled(deps.env ?? process.env);
 }
 
 /** Accepts only real JPEG/PNG/WebP images up to 4 MB (checked by header bytes, not by the client's MIME). */
@@ -77,7 +81,7 @@ function priceLabel(event: { isFree: boolean; priceCents: number }): string {
 
 export async function promoCopyWithAi(actor: AiActor, eventId: string, deps: AiServiceDeps): Promise<AiResult<PromoCopy>> {
   if (!actor || typeof eventId !== "string" || eventId.length > 100) return { ok: false, error: NOT_ALLOWED };
-  if (!enabled(deps)) return { ok: false, error: AI_OFF };
+  if (!textEnabled(deps)) return { ok: false, error: AI_OFF };
   const event = await deps.db.events.findUnique({ where: { id: eventId }, select: { id: true, userId: true, status: true, nome: true, descricao: true, category: true, dataInicio: true, dataFim: true, startTime: true, endereco: true, isFree: true, priceCents: true } });
   if (!event || (event.userId !== actor.id && actor.role !== "ADMIN")) return { ok: false, error: "Só quem organiza o evento pode gerar a divulgação." };
   if (event.status !== "PUBLISHED") return { ok: false, error: "A divulgação fica disponível depois que o evento for publicado." };
@@ -123,7 +127,7 @@ export async function eventTipsWithAi(actor: AiActor, form: FormData, deps: AiSe
 export async function searchWithAi(clientKey: string, query: unknown, categories: unknown, deps: AiServiceDeps): Promise<AiResult<SearchIntent>> {
   const q = typeof query === "string" ? query.trim().slice(0, 200) : "";
   if (q.length < 3) return { ok: false, error: "Escreva o que você procura, por exemplo: show de samba sábado perto de mim." };
-  if (!enabled(deps)) return { ok: false, error: AI_OFF };
+  if (!textEnabled(deps)) return { ok: false, error: AI_OFF };
   const list = Array.isArray(categories) ? categories.filter((item): item is string => typeof item === "string").slice(0, 40) : [];
   if (!await quota(deps, "search", clientKey)) return { ok: false, error: AI_LIMIT };
   const intent = await fn(deps, "searchIntent")(q, list, deps.now?.() ?? new Date(), { env: deps.env });
@@ -150,7 +154,7 @@ export async function eventSummaryWithAi(eventId: string, deps: AiServiceDeps): 
   const hash = summaryHash(event);
   const cached = storedSummary(event.aiSummary);
   if (cached && event.aiSummaryHash === hash) return cached;
-  if (event.descricao.trim().length < 60 || !enabled(deps)) return cached;
+  if (event.descricao.trim().length < 60 || !textEnabled(deps)) return cached;
   if (!await quota(deps, "summary", "global")) return cached;
   const summary = await fn(deps, "eventSummary")({ name: event.nome, description: event.descricao, category: event.category, place: event.endereco, isFree: event.isFree, ageRating: event.ageRating ?? "", accessibility: event.accessibilityInfo ?? "", participation: event.participationInfo ?? "" }, { env: deps.env });
   if (!summary) return cached;

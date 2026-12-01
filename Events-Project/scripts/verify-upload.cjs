@@ -27,7 +27,7 @@ function load(file, dependencies) {
   assert.equal(limits.uploadMultipartFits(longFilename), false, "Encoded filenames must count toward the body");
   let eventWrites = 0;
   const events = load("lib/services/events.ts", {
-    "@/lib/prisma": { __esModule: true, default: { user: { findUnique: async () => ({ id: "test", role: "PROMOTER" }) }, $transaction: async () => { eventWrites++; } } },
+    "@/lib/ai/registerUsage": {}, "@/lib/prisma": { __esModule: true, default: { user: { findUnique: async () => ({ id: "test", role: "PROMOTER" }) }, $transaction: async () => { eventWrites++; } } },
     "@/lib/eventScheduleChanges": {}, "@/lib/eventNotifications": {}, "@/lib/eventQueries": {}, "@/lib/services/attendance": {}, "@/lib/services/tickets": {},
     "@/schemas/eventInput": { parseEventInput: () => { throw new Error("Oversized requests must stop before parsing or writes"); } },
     "@/lib/storage/eventImages": { saveEventImage: async () => { eventWrites++; }, removeEventImages: async () => {} },
@@ -65,7 +65,7 @@ function load(file, dependencies) {
   const route = load("app/api/upload/route.ts", {
     "@/lib/publicUrl": require("./load-public-url.cjs"),
     "next/server": { NextResponse: { json: (body, init) => ({ body, status: init.status ?? 200 }) } },
-    "@/lib/prisma": { __esModule: true, default: prisma },
+    "@/lib/ai/registerUsage": {}, "@/lib/prisma": { __esModule: true, default: prisma },
     "@/lib/storage/profileUploadQuota": { admitProfileUpload: async id => { assert.equal(id, "u1"); if (quotaFailure) throw new storage.UploadError(429, "quota"); admitted++; } },
     "@/lib/adminAuth": { getAuthenticatedUser: async () => actor },
     "@/lib/storage/profileImages": { ...storage, boundedMultipart: async () => ({ get: key => key === "userId" ? "u1" : file }), saveProfileImage: async () => { savedCount++; return { url: "/uploads/safe.jpg", remove: async () => { rollback++; } }; } },

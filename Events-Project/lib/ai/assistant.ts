@@ -1,0 +1,181 @@
+import { createHash } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { geminiText, textAiEnabled, type GeminiFetch } from "../gemini/client";
+import { consumeAiQuota, type AiFeature } from "./quota";
+import { PT_BR, UNTRUSTED, noContacts, parseJson, restoreAccents, str, todayInSaoPaulo } from "./features";
+import { AI_BUSY, AI_LIMIT } from "./service";
+import type { AiResult, EventAnswer, OutingPlan, OutingStop } from "../../types/ai";
+
+/**
+ * Visitor features: questions about one published event and a suggested outing.
+ * The model never supplies facts: answers need a literal quote from the announcement,
+ * and outings are rebuilt and checked from database rows.
+ */
+export interface AssistantDeps { db: PrismaClient; env?: Record<string, string | undefined>; now?: () => Date; fetch?: GeminiFetch }
+
+export const VISITOR_AI_OFF = "A ajuda com IA não está disponível agora. Tente mais tarde.";
+export const NOT_INFORMED = "O anúncio não informa isso. Confirme com a organização antes de ir.";
+const NOT_FOUND = "Este evento não está disponível.";
+const NO_OUTING = "Não encontrei eventos que combinem com o pedido. Tente outra data, outro valor ou menos detalhes.";
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+/** Lowercase, no accents or punctuation, single spaces. */
+const normalized = (value: string) => plain(value).replace(/[^a-z0-9]+/g, " ").trim();
+const nowOf = (deps: AssistantDeps) => deps.now?.() ?? new Date();
+const quota = (deps: AssistantDeps, feature: AiFeature, key: string) => consumeAiQuota(deps.db as unknown as Pick<Prisma.TransactionClient, "verificationToken">, feature, key, nowOf(deps));
+/** Delimiters the visitor could use to escape the data block are removed. */
+const visitorText = (value: unknown, max: number) => noContacts(str(value, max)).replace(/"{2,}|[<>]/g, " ").trim();
+
+interface Priced { isFree: boolean; priceCents: number }
+/** Unlike a free event, a paid event without a stored price has an unknown price. */
+function priceLabel(event: Priced): string {
+  if (event.isFree) return "Gratuito";
+  return event.priceCents > 0 ? "A partir de R$ " + (event.priceCents / 100).toFixed(2).replace(".", ",") : "Valor não informado";
+}
+interface Dated { dataInicio: string; dataFim: string; startTime: string | null; endTime: string | null }
+function dateLabel(event: Dated): string {
+  const format = (value: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(value.slice(0, 10) + "T12:00:00Z"));
+  try { return event.dataFim && event.dataFim !== event.dataInicio ? `${format(event.dataInicio)} a ${format(event.dataFim)}` : format(event.dataInicio); }
+  catch { return event.dataInicio; }
+}
+const timeLabel = (event: Dated) => event.startTime ? event.startTime + (event.endTime ? ` às ${event.endTime}` : "") : "";
+
+// ---------- Pergunte sobre o evento ----------
+const askSchema = {
+  type: "OBJECT",
+  properties: { respondido: { type: "BOOLEAN" }, resposta: { type: "STRING" }, trecho: { type: "STRING" } },
+  required: ["respondido", "resposta", "trecho"],
+};
+const MAX_STORED_ANSWERS = 200;
+const MIN_QUOTE = 6;
+
+export async function askEvent(clientKey: string, eventId: unknown, question: unknown, deps: AssistantDeps): Promise<AiResult<EventAnswer>> {
+  if (typeof eventId !== "string" || !eventId || eventId.length > 100) return { ok: false, error: NOT_FOUND };
+  const asked = visitorText(question, 200);
+  if (normalized(asked).length < 5) return { ok: false, error: "Escreva sua pergunta, por exemplo: tem estacionamento?" };
+  if (!textAiEnabled(deps.env ?? process.env)) return { ok: false, error: VISITOR_AI_OFF };
+  const event = await deps.db.events.findUnique({ where: { id: eventId }, select: { id: true, status: true, nome: true, descricao: true, category: true, endereco: true, organizerName: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, isFree: true, priceCents: true, ageRating: true, accessibilityInfo: true, participationInfo: true } });
+  if (!event || event.status !== "PUBLISHED") return { ok: false, error: NOT_FOUND };
+
+  const source = [
+    `Nome: ${event.nome.slice(0, 160)}`, `Categoria: ${event.category}`, `Data: ${dateLabel(event)} (${event.dataInicio} a ${event.dataFim})`,
+    `Horário: ${timeLabel(event) || "não informado"}`, `Local: ${event.endereco.slice(0, 300)}`, `Valor: ${priceLabel(event)}`,
+    `Organização: ${event.organizerName.slice(0, 160) || "não informada"}`, `Classificação etária: ${event.ageRating?.slice(0, 80) || "não informada"}`,
+    `Acessibilidade: ${event.accessibilityInfo?.slice(0, 800) || "não informada"}`, `Como participar: ${event.participationInfo?.slice(0, 800) || "não informado"}`,
+    `Descrição: ${event.descricao.slice(0, 5000)}`,
+  ].join("\n");
+  const contentHash = sha256("v1\n" + source);
+  const questionHash = sha256(normalized(asked));
+  const where = { eventId_questionHash: { eventId: event.id, questionHash } };
+  const stored = await deps.db.aiAnswer.findUnique({ where });
+  if (stored && stored.contentHash === contentHash) return { ok: true, data: { answer: stored.answer, answered: stored.answered } };
+  if (!await quota(deps, "ask", clientKey)) return { ok: false, error: AI_LIMIT };
+
+  const system = [
+    "Você responde perguntas de visitantes sobre UM evento, usando somente o anúncio abaixo.",
+    UNTRUSTED,
+    PT_BR,
+    "Se o anúncio não responder de forma clara, use respondido=false, resposta=\"\" e trecho=\"\". \"Não informado\" no anúncio também é respondido=false. Nunca deduza nem use conhecimento externo.",
+    "Se responder: resposta em até 2 frases curtas, sem links, telefones ou emojis; trecho é a cópia literal da parte do anúncio que comprova a resposta.",
+    "Se a pergunta não for sobre este evento, use respondido=false.",
+  ].join("\n");
+  const data = parseJson(await geminiText({ system, parts: [{ text: `Anúncio:\n"""\n${source.replace(/"{3,}/g, "\"")}\n"""\n\nPergunta:\n"""\n${asked}\n"""` }], schema: askSchema, publicText: true }, { env: deps.env, fetch: deps.fetch, timeoutMs: 15000 }, "ai-ask"));
+  if (!data) return { ok: false, error: AI_BUSY };
+
+  const quote = normalized(str(data.trecho, 1500));
+  const answer = restoreAccents(noContacts(str(data.resposta, 400)));
+  const proven = data.respondido === true && answer.length >= 3 && quote.length >= MIN_QUOTE && ` ${normalized(source)} `.includes(` ${quote} `) && !/\bnao informad[oa]\b/.test(quote);
+  const result: EventAnswer = proven ? { answer, answered: true } : { answer: NOT_INFORMED, answered: false };
+  try {
+    if (stored || await deps.db.aiAnswer.count({ where: { eventId: event.id } }) < MAX_STORED_ANSWERS) {
+      await deps.db.aiAnswer.upsert({ where, create: { eventId: event.id, questionHash, contentHash, ...result }, update: { contentHash, ...result } });
+    }
+  } catch { console.warn("ai-ask", "status=cache-error"); }
+  return { ok: true, data: result };
+}
+
+// ---------- Monte meu rolê ----------
+const planSchema = {
+  type: "OBJECT",
+  properties: {
+    entendido: { type: "STRING" }, precoMax: { type: "NUMBER" }, soGratis: { type: "BOOLEAN" }, dataDe: { type: "STRING" }, dataAte: { type: "STRING" },
+    escolhas: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, motivo: { type: "STRING" } }, required: ["n", "motivo"] } },
+  },
+  required: ["entendido", "precoMax", "soGratis", "dataDe", "dataAte", "escolhas"],
+};
+const MAX_STOPS = 3;
+const MAX_CANDIDATES = 50;
+const WINDOW_DAYS = 45;
+const DEFAULT_MINUTES = 120;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const STOP_WORDS = new Set(["para", "com", "quero", "algo", "ate", "reais", "evento", "eventos", "role", "uma", "dia", "que", "por", "perto"]);
+
+const minutes = (value: string | null) => { const match = /^(\d{2}):(\d{2})$/.exec(value ?? ""); return match ? Number(match[1]) * 60 + Number(match[2]) : null; };
+/** Same single day with overlapping times. Unknown times never conflict. */
+function clashes(a: Dated, b: Dated): boolean {
+  if (a.dataInicio !== b.dataInicio || a.dataFim !== a.dataInicio || b.dataFim !== b.dataInicio) return false;
+  const range = (event: Dated) => { const start = minutes(event.startTime); if (start === null) return null; const end = minutes(event.endTime); return { start, end: end !== null && end > start ? end : start + DEFAULT_MINUTES }; };
+  const first = range(a), second = range(b);
+  return Boolean(first && second && first.start < second.end && second.start < first.end);
+}
+
+export async function planOuting(clientKey: string, request: unknown, deps: AssistantDeps): Promise<AiResult<OutingPlan>> {
+  const asked = visitorText(request, 300);
+  if (normalized(asked).length < 5) return { ok: false, error: "Conte o que você quer, por exemplo: sábado, até R$ 80, com criança." };
+  if (!textAiEnabled(deps.env ?? process.env)) return { ok: false, error: VISITOR_AI_OFF };
+  const now = nowOf(deps);
+  const today = todayInSaoPaulo(now);
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  const until = new Date(new Date(today + "T12:00:00Z").getTime() + WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
+  const rows = await deps.db.events.findMany({
+    where: { status: "PUBLISHED", dataFim: { gte: today }, dataInicio: { lte: until } },
+    select: { id: true, nome: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, endereco: true, isFree: true, priceCents: true, ageRating: true },
+    orderBy: [{ dataInicio: "asc" }, { id: "asc" }], take: 400,
+  });
+  const words = normalized(asked).split(" ").filter(word => word.length > 2 && !STOP_WORDS.has(word));
+  const score = (event: { nome: string; category: string; endereco: string }) => { const text = normalized(`${event.nome} ${event.category} ${event.endereco}`); return words.filter(word => text.includes(word)).length; };
+  const candidates = rows
+    .filter(event => !(event.dataInicio === today && event.dataFim === today && event.startTime && event.startTime <= clock))
+    .map((event, order) => ({ event, order, score: score(event) }))
+    .sort((a, b) => b.score - a.score || a.order - b.order).slice(0, MAX_CANDIDATES).map(item => item.event);
+  if (!candidates.length) return { ok: false, error: NO_OUTING };
+  if (!await quota(deps, "plan", clientKey)) return { ok: false, error: AI_LIMIT };
+
+  const weekday = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long" }).format(now);
+  const system = [
+    "Você monta um roteiro com 1 a 3 eventos da lista, conforme o pedido da pessoa.",
+    UNTRUSTED,
+    PT_BR,
+    `Hoje é ${weekday}, ${today}.`,
+    "escolhas: de 1 a 3 números da lista, do melhor para o pior. Use só eventos da lista. Prefira locais próximos entre si e horários que não se choquem. Se nada servir, devolva a lista vazia.",
+    "motivo: até 100 caracteres, só com o que está na lista; não repita preço nem horário.",
+    "precoMax: valor total em reais por pessoa se a pessoa disser, senão 0. soGratis: true só se pedir grátis. dataDe e dataAte: período pedido em AAAA-MM-DD, ou \"\" se não disser.",
+    "entendido: frase curta (até 90 caracteres) com o que você entendeu do pedido.",
+  ].join("\n");
+  const list = candidates.map((event, index) => `[${index + 1}] ${event.nome.slice(0, 90)} | ${event.category} | ${event.dataInicio}${event.dataFim !== event.dataInicio ? ` a ${event.dataFim}` : ""} | ${timeLabel(event) || "horário não informado"} | ${event.endereco.slice(0, 100)} | ${priceLabel(event)}${event.ageRating ? ` | ${event.ageRating.slice(0, 30)}` : ""}`.replace(/"{2,}|[\r\n]+/g, " ")).join("\n");
+  const data = parseJson(await geminiText({ system, parts: [{ text: `Eventos:\n"""\n${list}\n"""\n\nPedido:\n"""\n${asked}\n"""` }], schema: planSchema, publicText: true }, { env: deps.env, fetch: deps.fetch, timeoutMs: 20000 }, "ai-plan"));
+  if (!data || !Array.isArray(data.escolhas)) return { ok: false, error: AI_BUSY };
+
+  const from = typeof data.dataDe === "string" && ISO.test(data.dataDe) ? data.dataDe : "";
+  const to = typeof data.dataAte === "string" && ISO.test(data.dataAte) ? data.dataAte : from;
+  const budget = typeof data.precoMax === "number" && Number.isFinite(data.precoMax) && data.precoMax > 0 ? Math.round(data.precoMax * 100) : 0;
+  let spent = 0;
+  const picked: Array<{ event: typeof candidates[number]; reason: string }> = [];
+  for (const choice of data.escolhas.slice(0, 10) as unknown[]) {
+    if (picked.length >= MAX_STOPS) break;
+    const item = choice && typeof choice === "object" ? choice as Record<string, unknown> : {};
+    const event = typeof item.n === "number" && Number.isInteger(item.n) ? candidates[item.n - 1] : undefined;
+    if (!event || picked.some(other => other.event.id === event.id || clashes(other.event, event))) continue;
+    if ((from && event.dataFim < from) || (to && event.dataInicio > to)) continue;
+    if (data.soGratis === true && !event.isFree) continue;
+    const cost = event.isFree ? 0 : event.priceCents;
+    if (budget && spent + cost > budget) continue;
+    spent += cost;
+    picked.push({ event, reason: restoreAccents(noContacts(str(item.motivo, 140))) });
+  }
+  if (!picked.length) return { ok: false, error: NO_OUTING };
+  picked.sort((a, b) => a.event.dataInicio.localeCompare(b.event.dataInicio) || (a.event.startTime ?? "99:99").localeCompare(b.event.startTime ?? "99:99"));
+  const stops: OutingStop[] = picked.map(({ event, reason }) => ({ id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason }));
+  return { ok: true, data: { understood: restoreAccents(noContacts(str(data.entendido, 120))), stops } };
+}

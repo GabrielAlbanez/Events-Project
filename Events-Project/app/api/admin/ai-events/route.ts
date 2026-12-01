@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { getAuthenticatedAdminId } from "@/lib/adminAuth";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import { checkOrigin, readCommunityBody } from "@/lib/community/http";
 import { CommunityError } from "@/lib/community/common";
 import { AiEventsError, aiEventsAction, aiEventsSnapshot } from "@/lib/aiEvents/service";

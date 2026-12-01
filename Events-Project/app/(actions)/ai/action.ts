@@ -2,6 +2,7 @@
 
 import { getAuthenticatedUser } from "@/lib/adminAuth";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import { publicSiteUrl } from "@/lib/publicUrl";
 import { readEventImage } from "@/lib/storage/eventImages";
 import { AI_BUSY, draftEventWithAi, eventTipsWithAi, promoCopyWithAi, type AiServiceDeps } from "@/lib/ai/service";

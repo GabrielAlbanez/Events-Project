@@ -18,6 +18,7 @@ import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
 import { prioritizeFeatured } from "@/lib/promotions";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
+import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
 import type { SearchIntent } from "@/types/ai";
 
 const filters: { label: string; value: Period }[] = [
@@ -399,7 +400,11 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
                 {activeFilterCount > 0 && <><span aria-hidden="true" className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-bold leading-none text-primary-foreground">{activeFilterCount}</span><span className="sr-only">, {activeFilterCount} {activeFilterCount === 1 ? "ativo" : "ativos"}</span></>}
               </button>
             </div>
-            <AiSearchBox className="order-2" categories={categories} onApply={applyAiSearch} onClear={clearAiSearch} />
+            {/* Both AI triggers share one row; the search takes the full width once it opens or shows what it understood. */}
+            <div className="order-2 flex flex-wrap items-start gap-x-5 [&>div:has(form,p)]:w-full">
+              <AiSearchBox className="order-2" categories={categories} onApply={applyAiSearch} onClear={clearAiSearch} />
+              <OutingPlanner className="order-3 mt-2" />
+            </div>
             {!filtersOpen && appliedChips.length > 0 && <ul aria-label="Filtros aplicados" className="order-2 -mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:hidden">
               {appliedChips.map((chip) => <li key={chip.key} className="shrink-0"><button type="button" onClick={chip.clear} aria-label={`Remover filtro ${chip.label}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-cta-foreground/10 bg-cta py-2 pl-4 pr-3 text-xs font-semibold text-cta-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">{chip.label}<X aria-hidden="true" className="h-3.5 w-3.5" /></button></li>)}
             </ul>}

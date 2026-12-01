@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import { isAllowedRequestOrigin } from "@/lib/publicUrl";
 import { requestClientKey } from "@/lib/rateLimit";
 import { getAuthenticatedUser } from "@/lib/adminAuth";

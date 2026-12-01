@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
  * identifiers hold only hashes. A small overshoot under concurrency is acceptable here.
  */
 type QuotaDb = Pick<Prisma.TransactionClient, "verificationToken">;
-export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary";
+export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan";
 export interface AiLimit { perKey: number; perKeyWindowMs: number; global: number; globalWindowMs: number }
 
 const HOUR = 60 * 60 * 1000;
@@ -18,11 +18,13 @@ export const AI_LIMITS: Record<AiFeature, AiLimit> = {
   tips: { perKey: 20, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
   search: { perKey: 20, perKeyWindowMs: HOUR, global: 400, globalWindowMs: DAY },
   summary: { perKey: 1_000_000, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
+  ask: { perKey: 20, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
+  plan: { perKey: 10, perKeyWindowMs: HOUR, global: 150, globalWindowMs: DAY },
 };
 export const AI_QUOTA_PREFIX = "ai-rate:";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-const windowStart = (now: Date, size: number) => Math.floor(now.getTime() / size) * size;
+export const windowStart = (now: Date, size: number) => Math.floor(now.getTime() / size) * size;
 
 /** Consumes one use. Returns false (and records nothing) when the person or the whole feature is over the limit. */
 export async function consumeAiQuota(db: QuotaDb, feature: AiFeature, key: string, now = new Date(), limits: AiLimit = AI_LIMITS[feature]): Promise<boolean> {
