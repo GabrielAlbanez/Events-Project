@@ -22,11 +22,12 @@ const aiVerdicts: Record<AiReview["result"] | "stale", { label: string; icon: Lu
 
 export const triageTrustLabels: Record<EventTriageSummary["trust"], string> = { NEW: "Novo", TESTING: "Em teste", TRUSTED: "Confiável" };
 
-export function TriageBadge({ triage, className }: { triage: EventTriageSummary; className?: string }) {
+/** `compact`: icon only below 640px (the label stays for screen readers and as a tooltip). */
+export function TriageBadge({ triage, className, compact = false }: { triage: EventTriageSummary; className?: string; compact?: boolean }) {
   const verdict = triage.aiReview ? aiVerdicts[triage.aiReview.stale ? "stale" : triage.aiReview.result] : triageVerdicts[triage.verdict];
   const Icon = verdict.icon;
-  return <span data-triage-verdict={triage.verdict} className={cn("inline-flex min-h-6 items-center gap-1 rounded-full border px-2 text-xs font-medium", verdict.className, className)}>
-    <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /><span><span className="sr-only">{triage.aiReview ? "Validação por IA: " : "Triagem automática: "}</span>{verdict.label}</span>
+  return <span data-triage-verdict={triage.verdict} title={compact ? verdict.label : undefined} className={cn("inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-medium", compact && "max-sm:size-7 max-sm:justify-center max-sm:px-0", verdict.className, className)}>
+    <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /><span className={cn(compact && "max-sm:sr-only")}><span className="sr-only">{triage.aiReview ? "Validação por IA: " : "Triagem automática: "}</span>{verdict.label}</span>
   </span>;
 }
 

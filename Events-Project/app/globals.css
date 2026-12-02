@@ -625,11 +625,7 @@ body {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea { font-size: max(16px, 1em) !important; }
 }
 
-/* Validação por IA na fila do admin: varredura da capa, brilho da linha e pulso do painel. */
-@keyframes em-ai-scan { 0% { opacity: 1; transform: translateY(-100%); } 80% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(0); } }
-@keyframes em-ai-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-@keyframes em-ai-pulse { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
-.em-ai-scan { animation: em-ai-scan 1.5s cubic-bezier(.4, 0, .3, 1) infinite; }
-.em-ai-glow { animation: em-ai-glow 1.6s ease-in-out infinite; }
-.em-ai-pulse { animation: em-ai-pulse 1.8s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .em-ai-scan, .em-ai-glow, .em-ai-pulse { animation: none; } .em-ai-scan, .em-ai-pulse { opacity: 0; } }
+/* Validação por IA na fila do admin: linha fina de varredura sobre a miniatura enquanto o servidor confere o evento. Só transform/opacity. */
+@keyframes em-ai-scan { 0% { opacity: 0; transform: translateY(-100%); } 12% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; transform: translateY(0); } }
+.em-ai-scan { animation: em-ai-scan 1.6s cubic-bezier(.45, 0, .35, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .em-ai-scan { animation: none; opacity: 0; } }

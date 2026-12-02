@@ -46,14 +46,44 @@ assert.deepEqual(queue.filterQueue(events, { tab: "pending", importedOnly: true,
 const accented = [make("a", { organizerName: "Associação Música" }), make("b")];
 assert.deepEqual(queue.filterQueue(accented, { tab: "all", importedOnly: false, query: "associacao musica" }).map(event => event.id), ["a"]);
 
-// Sort: pending defaults to oldest, the reverse of the API's updatedAt desc
-assert.equal(queue.defaultSort("pending"), "oldest");
+// Sort: pending defaults to "Começa antes" (soonest first); "oldest" is the reverse of the API's updatedAt desc
+assert.equal(queue.defaultSort("pending"), "eventDate");
+assert.equal(queue.queueSortLabels.eventDate, "Começa antes");
+assert.equal(Object.keys(queue.queueSortLabels)[0], "eventDate", "the default sort leads the menu");
 assert.equal(queue.defaultSort("published"), "recent");
 const pending = queue.filterQueue(events, { tab: "pending", importedOnly: false, query: "" });
 const snapshot = pending.map(event => event.id);
 assert.deepEqual(queue.sortQueue(pending, "oldest").map(event => event.id), ["oldest", "imported", "newest"]);
 assert.deepEqual(pending.map(event => event.id), snapshot, "sort must not mutate its input");
-assert.deepEqual(queue.sortQueue([make("late", { dataInicio: "2027-01-01" }), make("bad", { dataInicio: "x" }), make("soon", { dataInicio: "2026-12-01" })], "eventDate").map(event => event.id), ["soon", "late", "bad"]);
+assert.deepEqual(queue.sortQueue([make("late", { dataInicio: "2027-01-01" }), make("bad", { dataInicio: "x" }), make("soon", { dataInicio: "2026-12-01" })], "eventDate", now).map(event => event.id), ["soon", "late", "bad"]);
+// Upcoming and ongoing first (by start), then events whose date passed, then events without a date
+const dated = [
+  make("none", { dataInicio: "" }),
+  make("past", { dataInicio: "2026-11-01", dataFim: "2026-11-02" }),
+  make("week", { dataInicio: "2026-11-29" }),
+  make("ongoing", { dataInicio: "2026-11-20", dataFim: "2026-11-25" }),
+  make("tomorrow", { dataInicio: "2026-11-23" }),
+];
+assert.deepEqual(queue.sortQueue(dated, "eventDate", now).map(event => event.id), ["ongoing", "tomorrow", "week", "past", "none"]);
+
+// Queue row facts: relative start (urgent up to SOON_DAYS), city only, compact price
+const when = extra => queue.relativeStart({ dataInicio: "", dataFim: "", ...extra }, now);
+assert.equal(when({}), null);
+assert.deepEqual(when({ dataInicio: "2026-11-22" }), { label: "hoje", tone: "soon", days: 0 });
+assert.equal(when({ dataInicio: "2026-11-23" }).label, "amanhã");
+assert.deepEqual(when({ dataInicio: "2026-11-25" }), { label: "em 3 dias", tone: "soon", days: 3 });
+assert.deepEqual(when({ dataInicio: "2026-11-30" }), { label: "em 8 dias", tone: "later", days: 8 });
+assert.equal(when({ dataInicio: "2026-11-20", dataFim: "2026-11-24" }).tone, "live");
+assert.equal(when({ dataInicio: "2026-11-01" }).tone, "past");
+assert.match(when({ dataInicio: "2027-01-12" }).label, /^12 jan/);
+assert.equal(queue.SOON_DAYS, 3);
+assert.equal(queue.cityOf("Rua Lupércio Arruda Camargo, 111, Campinas, SP, 13088-658"), "Campinas");
+assert.equal(queue.cityOf("Av. Paulista, 1000 - Bela Vista, São Paulo - SP"), "São Paulo");
+assert.equal(queue.cityOf("Teatro Municipal"), null);
+assert.equal(queue.cityOf(""), null);
+assert.equal(queue.shortPrice({ isFree: true }), "Grátis");
+assert.match(queue.shortPrice({ isFree: false, priceCents: 2500 }), /25,00/);
+assert.equal(queue.shortPrice({ isFree: false, priceCents: 0 }), null, "unknown price is hidden, not invented");
 
 // Next pending wraps, skips decided events and ends with null
 const order = queue.sortQueue(pending, "oldest");
@@ -130,7 +160,7 @@ assert.ok(detail.includes('rel="noopener noreferrer"') && detail.includes("safeH
 const triage = read("components/MyComponents/admin/AdminTriageBadge.tsx");
 for (const text of ["Publicado automaticamente", "Devolvido para correção", "Precisa da sua revisão", 'NEW: "Novo"', 'TESTING: "Em teste"', 'TRUSTED: "Confiável"', "Imagem conferida por IA", "triage.reasons.map"]) assert.ok(triage.includes(text), "triage shows " + text);
 assert.ok(!/🟢|🟡|🔴/u.test(triage), "triage uses icons, not emoji");
-assert.match(row, /\{event\.triage && <TriageBadge triage=\{event\.triage\} \/>\}/);
+assert.match(row, /event\.triage \? <m\.span key=\{event\.triage\.createdAt\}[^\n]*<TriageBadge triage=\{event\.triage\} compact \/>/);
 assert.match(detail, /\{event\.triage && <TriagePanel triage=\{event\.triage\} eventId=\{event\.id\} \/>\}/);
 
 // Overview: zero values never render as a stat; progress comes only from confirmed decisions
@@ -164,7 +194,38 @@ assert.ok(row.includes("const [enter] = useState(entrance)") && row.includes('en
 assert.ok(row.includes("variants={variants} initial={false}"), "rows never depend on lazy motion features to become visible");
 assert.ok(!/animate=\{\{[^}]*(width|height|top|left|margin|padding)/.test(row + detail + workspace), "transform and opacity only");
 
-// The global realtime pill must not cover the header actions
-assert.ok(workspace.includes("lg:items-end"), "header actions stay at the band's lower edge");
+// Slim header: one connection indicator; the offline banner only after a lasting failure, never while connecting
+assert.equal((workspace.match(/<LiveIndicator /g) || []).length, 1, "a single connection indicator");
+assert.ok(workspace.indexOf('liveState === "offline" && <div') > -1 && workspace.indexOf('liveState === "offline" && <div') < workspace.indexOf("Atualizações automáticas indisponíveis"), "banner only when offline");
+assert.ok(!workspace.includes("!socketConnected && <div"), "connecting is not offline");
+assert.match(workspace, /return connected \? "live" : offline \? "offline" : "connecting";/);
+assert.ok(!workspace.includes("bg-primary text-white"), "no saturated hero band");
+for (const stat of ['id: "pending"', 'id: "changes"', 'id: "published"']) assert.ok(workspace.includes(stat), "header stat " + stat);
+assert.ok(workspace.includes("aria-pressed={tab === stat.id} onClick={() => changeTab(stat.id)}"), "stats are shortcuts to their queues");
+
+// Tabs: three always visible, the rest in "Mais" (joining the tab row while selected)
+assert.ok(row.includes('const primaryTabs: readonly QueueTab[] = ["pending", "changes", "published"]'));
+assert.ok(row.includes("primaryTabs.includes(active) ? primaryTabs : [...primaryTabs, active]") && row.includes('aria-label="Outras filas"'));
+
+// Rows: two lines (relative start · city · price), whole row opens the review, no "Revisar" link nor "…" menu
+assert.ok(row.includes("relativeStart(event, now)") && row.includes("cityOf(event.endereco)") && row.includes("shortPrice(event)"));
+assert.ok(!row.includes("event.endereco ||"), "the full address stays in the detail");
+assert.ok(!row.includes("Mais ações para") && !row.includes('"Revisar"') && !row.includes("ChevronRight"), "no redundant row actions");
+assert.ok(row.includes("showStatus ? <EventStatusBadge"), "status badge only where statuses vary");
+assert.ok(workspace.includes('showStatus={tab === "all"}'));
+assert.ok(row.includes("aria-label={`Publicar ${event.nome}`}") && row.includes("aria-label={`Pedir correção de ${event.nome}`}") && row.includes("lg:group-focus-within/row:opacity-100"), "quick actions on hover and keyboard focus");
+
+// AI run: the row being checked shows the real current step; nothing is driven by timers
+const ai = read("components/MyComponents/admin/AdminAiReview.tsx");
+assert.ok(workspace.includes('scanStep={scan === "scanning" ? aiStepLabel(aiRun.active.get(event.id) ?? []) : undefined}'), "step label comes from the server stream");
+assert.ok(!/setInterval|setTimeout/.test(ai), "no fake progress timers");
+assert.match(workspace, /aiRun\.active\.has\(id\) \? "scanning" : !aiRunIds\.has\(id\) \? null : aiSeenIds\.has\(id\) \? "done" : aiRunning \? "queued" : null/);
+assert.ok(row.includes('initial={scan === "done" && !reduced ? { opacity: 0, scale: 1.35 } : false}'), "verdict stamps in only for this run's results");
+assert.ok(ai.includes('role="progressbar" aria-label="Validação com IA"') && workspace.includes("<AiRunHud") && workspace.includes("<AiResultsStrip"));
+assert.ok(!/em-ai-glow|em-ai-pulse/.test(ai + row + read("app/globals.css")), "no continuous glow or pulse loops");
 
 console.log("PASS: fila de revisão do admin");
+
+// The workspace shows its own connection status, so the floating global notice stays hidden while it is mounted.
+assert.match(read("components/MyComponents/admin/AdminReviewWorkspace.tsx"), /useHideGlobalRealtimeNotice\(\);/, "admin workspace hides the global realtime notice");
+assert.match(read("context/SocketContext.tsx"), /noticeOptOuts === 0/, "global notice respects screen opt-outs");
