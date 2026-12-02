@@ -44,11 +44,13 @@ const timeLabel = (event: Dated) => event.startTime ? event.startTime + (event.e
 // ---------- Pergunte sobre o evento ----------
 const askSchema = {
   type: "OBJECT",
-  properties: { respondido: { type: "BOOLEAN" }, resposta: { type: "STRING" }, trecho: { type: "STRING" } },
-  required: ["respondido", "resposta", "trecho"],
+  // One literal quote per part of the question: "que horas começa e é grátis?" needs two separate passages.
+  properties: { respondido: { type: "BOOLEAN" }, resposta: { type: "STRING" }, trechos: { type: "ARRAY", items: { type: "STRING" } } },
+  required: ["respondido", "resposta", "trechos"],
 };
 const MAX_STORED_ANSWERS = 200;
 const MIN_QUOTE = 6;
+const MAX_QUOTES = 4;
 
 export async function askEvent(clientKey: string, eventId: unknown, question: unknown, deps: AssistantDeps): Promise<AiResult<EventAnswer>> {
   if (typeof eventId !== "string" || !eventId || eventId.length > 100) return { ok: false, error: NOT_FOUND };
@@ -65,7 +67,7 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
     `Acessibilidade: ${event.accessibilityInfo?.slice(0, 800) || "não informada"}`, `Como participar: ${event.participationInfo?.slice(0, 800) || "não informado"}`,
     `Descrição: ${event.descricao.slice(0, 5000)}`,
   ].join("\n");
-  const contentHash = sha256("v1\n" + source);
+  const contentHash = sha256("v2\n" + source);
   const questionHash = sha256(normalized(asked));
   const where = { eventId_questionHash: { eventId: event.id, questionHash } };
   const stored = await deps.db.aiAnswer.findUnique({ where });
@@ -76,16 +78,20 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
     "Você responde perguntas de visitantes sobre UM evento, usando somente o anúncio abaixo.",
     UNTRUSTED,
     PT_BR,
-    "Se o anúncio não responder de forma clara, use respondido=false, resposta=\"\" e trecho=\"\". \"Não informado\" no anúncio também é respondido=false. Nunca deduza nem use conhecimento externo.",
-    "Se responder: resposta em até 2 frases curtas, sem links, telefones ou emojis; trecho é a cópia literal da parte do anúncio que comprova a resposta.",
+    "Se o anúncio não responder de forma clara, use respondido=false, resposta=\"\" e trechos=[]. \"Não informado\" no anúncio também é respondido=false. Nunca deduza nem use conhecimento externo.",
+    "Se responder: resposta em até 2 frases curtas, sem links, telefones ou emojis; trechos lista cópias literais do anúncio que comprovam a resposta, uma para cada parte da pergunta (no máximo 4).",
+    "Se a pergunta tiver várias partes e o anúncio responder só algumas, responda essas e diga que o resto o anúncio não informa; os trechos comprovam só o que foi respondido.",
     "Se a pergunta não for sobre este evento, use respondido=false.",
   ].join("\n");
   const data = parseJson(await geminiText({ system, parts: [{ text: `Anúncio:\n"""\n${source.replace(/"{3,}/g, "\"")}\n"""\n\nPergunta:\n"""\n${asked}\n"""` }], schema: askSchema, publicText: true }, { env: deps.env, fetch: deps.fetch, timeoutMs: 15000 }, "ai-ask"));
   if (!data) return { ok: false, error: AI_BUSY };
 
-  const quote = normalized(str(data.trecho, 1500));
+  // Older replies may still carry a single "trecho".
+  const rawQuotes: unknown[] = Array.isArray(data.trechos) ? data.trechos.slice(0, MAX_QUOTES) : data.trecho !== undefined ? [data.trecho] : [];
+  const quotes = rawQuotes.map(value => normalized(str(value, 1500))).filter(Boolean);
+  const haystack = ` ${normalized(source)} `;
   const answer = restoreAccents(noContacts(str(data.resposta, 400)));
-  const proven = data.respondido === true && answer.length >= 3 && quote.length >= MIN_QUOTE && ` ${normalized(source)} `.includes(` ${quote} `) && !/\bnao informad[oa]\b/.test(quote);
+  const proven = data.respondido === true && answer.length >= 3 && quotes.length > 0 && quotes.every(quote => quote.length >= MIN_QUOTE && haystack.includes(` ${quote} `) && !/\bnao informad[oa]\b/.test(quote));
   const result: EventAnswer = proven ? { answer, answered: true } : { answer: NOT_INFORMED, answered: false };
   try {
     if (stored || await deps.db.aiAnswer.count({ where: { eventId: event.id } }) < MAX_STORED_ANSWERS) {

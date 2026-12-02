@@ -98,7 +98,7 @@ export type RowScan = "queued" | "scanning" | "done" | null;
 
 /** Urgency colors only where a decision is pending. */
 const toneClass = { soon: "font-semibold text-amber-800 dark:text-amber-300", live: "font-semibold text-emerald-800 dark:text-emerald-300", past: "font-medium text-destructive", later: "" } as const;
-const quickAction = "inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
+const quickAction = "inline-flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none";
 
 type RowProps = {
   event: Evento;
@@ -165,10 +165,10 @@ export const QueueRow = memo(function QueueRow({ event, index, now, showStatus, 
             {origin && <span title={origin} className="inline-flex shrink-0"><Globe className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">, {origin}</span></span>}
           </span>}
       </span>
-      {badge && <span className="shrink-0">{badge}</span>}
+      {badge && <span className={cn("shrink-0", pending && "transition-opacity duration-150 motion-reduce:transition-none lg:group-focus-within/row:opacity-0 lg:group-hover/row:opacity-0")}>{badge}</span>}
     </button>
-    {/* Desktop quick actions float over the row end on hover or keyboard focus, so badges stay aligned. */}
-    {pending && <div className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 items-center rounded-full border border-border bg-card p-0.5 opacity-0 shadow-[0_8px_20px_-12px_hsl(var(--foreground)/0.35)] transition-opacity duration-150 motion-reduce:transition-none lg:flex lg:group-focus-within/row:pointer-events-auto lg:group-focus-within/row:opacity-100 lg:group-hover/row:pointer-events-auto lg:group-hover/row:opacity-100">
+    {/* Desktop quick actions take the badge's place on hover or keyboard focus (the badge fades out), so nothing overlaps. */}
+    {pending && <div className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity duration-150 motion-reduce:transition-none lg:flex lg:group-focus-within/row:pointer-events-auto lg:group-focus-within/row:opacity-100 lg:group-hover/row:pointer-events-auto lg:group-hover/row:opacity-100">
       <button type="button" className={cn(quickAction, "hover:text-emerald-700 dark:hover:text-emerald-300")} disabled={disabled || scanning} aria-label={`Publicar ${event.nome}`} title="Publicar" onClick={() => onPublish(event)}><CheckCircle2 className="h-[18px] w-[18px]" aria-hidden="true" /></button>
       <button type="button" className={cn(quickAction, "hover:text-amber-700 dark:hover:text-amber-300")} disabled={disabled || scanning} aria-label={`Pedir correção de ${event.nome}`} title="Pedir correção" onClick={() => onRequestCorrection(event)}><Flag className="h-[18px] w-[18px]" aria-hidden="true" /></button>
     </div>}

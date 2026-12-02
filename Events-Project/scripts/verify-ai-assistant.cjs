@@ -156,6 +156,13 @@ section("ask.answers-only-with-a-real-quote", async () => {
   assert.equal(invented.data.answer, assistant.NOT_INFORMED);
   reply = { respondido: true, resposta: "Sim, pode.", trecho: "a" };
   assert.equal((await assistant.askEvent("client:1", "e1", "Pode cachorro?", deps)).data.answered, false, "trecho curto demais não prova nada");
+  // Two-part questions are proven by one quote per part, not by a single contiguous passage.
+  reply = { respondido: true, resposta: "Tem estacionamento gratuito e crianças entram com os pais.", trechos: ["estacionamento gratuito no local", "Crianças entram com os pais"] };
+  assert.equal((await assistant.askEvent("client:1", "e1", "Tem estacionamento e criança pode ir?", deps)).data.answered, true, "pergunta com duas partes responde com um trecho por parte");
+  reply = { respondido: true, resposta: "Tem estacionamento e piscina.", trechos: ["estacionamento gratuito no local", "piscina aquecida coberta"] };
+  assert.equal((await assistant.askEvent("client:1", "e1", "Tem estacionamento e piscina?", deps)).data.answered, false, "um trecho inventado derruba a resposta inteira");
+  reply = { respondido: true, resposta: "Sim.", trechos: [] };
+  assert.equal((await assistant.askEvent("client:1", "e1", "Tem banheiro e fraldário?", deps)).data.answered, false, "sem trechos não responde");
 });
 
 section("ask.cache-limits-and-visibility", async () => {
