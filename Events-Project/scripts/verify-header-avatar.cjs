@@ -32,6 +32,8 @@ assert.match(header, /<span className=\{styles\.accountLoading\} role="status" a
 // 4) CSS: lime initials, truncated name, ring on /Profile, mobile photo-only, loading skeleton with matching size.
 assert.match(css, /\.avatar \{[^}]*width:28px; height:28px;[^}]*border-radius:999px/);
 assert.match(css, /\.avatarFallback \{[^}]*background:hsl\(var\(--cta\)\); color:hsl\(var\(--cta-foreground\)\)/, "initials: lime background with dark text");
+assert.match(css, /\.avatarFallback \{[^}]*display:inline-flex; align-items:center; justify-content:center; line-height:1;/, "initials centred: fallback overrides .avatar display:block");
+assert.ok(css.indexOf(".avatarFallback {") > css.indexOf(".avatar {"), ".avatarFallback comes after .avatar so it wins");
 assert.match(css, /\.accountName \{[^}]*max-width:120px;[^}]*text-overflow:ellipsis/);
 assert.match(css, /\.account\[aria-current="page"\] \.avatar \{[^}]*outline:2px solid hsl\(var\(--cta\)\); outline-offset:2px/, "lime ring on /Profile");
 const mobile = css.slice(css.indexOf("@media(max-width:639px)"));

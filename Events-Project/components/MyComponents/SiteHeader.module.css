@@ -19,7 +19,7 @@
 .signup:hover { background:hsl(var(--primary)/.9); }
 .account { padding-left:8px; }
 .avatar { display:block; width:28px; height:28px; flex-shrink:0; border-radius:999px; object-fit:cover; }
-.avatarFallback { background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:11.5px; font-weight:700; letter-spacing:.02em; }
+.avatarFallback { display:inline-flex; align-items:center; justify-content:center; line-height:1; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:11.5px; font-weight:700; letter-spacing:.02em; }
 .accountName { min-width:0; max-width:120px; overflow:hidden; text-overflow:ellipsis; }
 .account[aria-current="page"] .avatar { outline:2px solid hsl(var(--cta)); outline-offset:2px; }
 .accountLoading { display:inline-flex; align-items:center; gap:8px; height:44px; padding:0 12px 0 8px; flex-shrink:0; }
