@@ -51,6 +51,9 @@ const askSchema = {
 const MAX_STORED_ANSWERS = 200;
 const MIN_QUOTE = 6;
 const MAX_QUOTES = 4;
+/** Short quotes only prove something when they carry a number, like a time ("19 00") or a price. */
+const MIN_NUMERIC_QUOTE = 4;
+const provesEnough = (quote: string) => quote.length >= MIN_QUOTE || (quote.length >= MIN_NUMERIC_QUOTE && /\d/.test(quote));
 
 export async function askEvent(clientKey: string, eventId: unknown, question: unknown, deps: AssistantDeps): Promise<AiResult<EventAnswer>> {
   if (typeof eventId !== "string" || !eventId || eventId.length > 100) return { ok: false, error: NOT_FOUND };
@@ -67,7 +70,7 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
     `Acessibilidade: ${event.accessibilityInfo?.slice(0, 800) || "não informada"}`, `Como participar: ${event.participationInfo?.slice(0, 800) || "não informado"}`,
     `Descrição: ${event.descricao.slice(0, 5000)}`,
   ].join("\n");
-  const contentHash = sha256("v2\n" + source);
+  const contentHash = sha256("v3\n" + source);
   const questionHash = sha256(normalized(asked));
   const where = { eventId_questionHash: { eventId: event.id, questionHash } };
   const stored = await deps.db.aiAnswer.findUnique({ where });
@@ -79,7 +82,7 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
     UNTRUSTED,
     PT_BR,
     "Se o anúncio não responder de forma clara, use respondido=false, resposta=\"\" e trechos=[]. \"Não informado\" no anúncio também é respondido=false. Nunca deduza nem use conhecimento externo.",
-    "Se responder: resposta em até 2 frases curtas, sem links, telefones ou emojis; trechos lista cópias literais do anúncio que comprovam a resposta, uma para cada parte da pergunta (no máximo 4).",
+    "Se responder: resposta em até 2 frases curtas, sem links, telefones ou emojis; trechos lista cópias literais do anúncio que comprovam a resposta, uma para cada parte da pergunta (no máximo 4). Copie a linha inteira do anúncio, por exemplo \"Horário: 19:00 às 22:00\" e \"Valor: Gratuito\".",
     "Se a pergunta tiver várias partes e o anúncio responder só algumas, responda essas e diga que o resto o anúncio não informa; os trechos comprovam só o que foi respondido.",
     "Se a pergunta não for sobre este evento, use respondido=false.",
   ].join("\n");
@@ -91,7 +94,7 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
   const quotes = rawQuotes.map(value => normalized(str(value, 1500))).filter(Boolean);
   const haystack = ` ${normalized(source)} `;
   const answer = restoreAccents(noContacts(str(data.resposta, 400)));
-  const proven = data.respondido === true && answer.length >= 3 && quotes.length > 0 && quotes.every(quote => quote.length >= MIN_QUOTE && haystack.includes(` ${quote} `) && !/\bnao informad[oa]\b/.test(quote));
+  const proven = data.respondido === true && answer.length >= 3 && quotes.length > 0 && quotes.every(quote => provesEnough(quote) && haystack.includes(` ${quote} `) && !/\bnao informad[oa]\b/.test(quote));
   const result: EventAnswer = proven ? { answer, answered: true } : { answer: NOT_INFORMED, answered: false };
   try {
     if (stored || await deps.db.aiAnswer.count({ where: { eventId: event.id } }) < MAX_STORED_ANSWERS) {

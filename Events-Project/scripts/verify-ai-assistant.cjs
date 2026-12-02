@@ -161,6 +161,11 @@ section("ask.answers-only-with-a-real-quote", async () => {
   assert.equal((await assistant.askEvent("client:1", "e1", "Tem estacionamento e criança pode ir?", deps)).data.answered, true, "pergunta com duas partes responde com um trecho por parte");
   reply = { respondido: true, resposta: "Tem estacionamento e piscina.", trechos: ["estacionamento gratuito no local", "piscina aquecida coberta"] };
   assert.equal((await assistant.askEvent("client:1", "e1", "Tem estacionamento e piscina?", deps)).data.answered, false, "um trecho inventado derruba a resposta inteira");
+  // A short quote counts when it carries a number (a time or a price), never when it is just a short word.
+  reply = { respondido: true, resposta: "Começa às 20h e o estacionamento é gratuito.", trechos: ["20:00", "estacionamento gratuito no local"] };
+  assert.equal((await assistant.askEvent("client:1", "e1", "Que horas começa e tem estacionamento?", deps)).data.answered, true, "horário curto com número prova a resposta");
+  reply = { respondido: true, resposta: "Sim, tem bar.", trechos: ["bar", "estacionamento gratuito no local"] };
+  assert.equal((await assistant.askEvent("client:1", "e1", "Tem bar e estacionamento?", deps)).data.answered, false, "palavra curta sem número não prova nada");
   reply = { respondido: true, resposta: "Sim.", trechos: [] };
   assert.equal((await assistant.askEvent("client:1", "e1", "Tem banheiro e fraldário?", deps)).data.answered, false, "sem trechos não responde");
 });
