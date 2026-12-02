@@ -46,4 +46,86 @@ const broken = { getItem() { throw new Error("blocked"); }, setItem() { throw ne
 assert.equal(run("/", broken).attributes.get("data-home-intro"), "play", "blocked storage still plays and does not throw");
 assert.match(read("app/layout.tsx"), /dangerouslySetInnerHTML=\{\{ __html: homeIntroScript \}\}/, "layout injects the script in <head>");
 
-console.log("PASS home intro: once-per-tab flag on the home only, cleared after 2 s, tolerant to blocked storage.");
+// 2) CSS entrance: keyframes run only under the play mark, never without it, never with reduced motion.
+const postcss = require("postcss");
+const PLAY = ':global(html[data-home-intro="play"])';
+const EASE = "cubic-bezier(.22,1,.36,1)";
+const ALLOWED_KEYFRAME_PROPS = new Set(["transform", "opacity", "clip-path", "stroke-dashoffset"]);
+const isReduced = rule => rule.parent && rule.parent.type === "atrule" && rule.parent.name === "media" && /prefers-reduced-motion:\s*reduce/.test(rule.parent.params);
+function introCss(file) {
+  const tree = postcss.parse(read(file));
+  const keyframes = new Map();
+  tree.walkAtRules("keyframes", at => {
+    const props = new Set();
+    at.walkDecls(decl => props.add(decl.prop));
+    keyframes.set(at.params, props);
+  });
+  const animated = [], reduced = [], outside = [];
+  tree.walkRules(rule => {
+    if (rule.parent.type === "atrule" && rule.parent.name === "keyframes") return;
+    rule.walkDecls(/^animation/, decl => {
+      const entry = { selectors: rule.selectors.map(selector => selector.replace(/\s+/g, " ").trim()), value: decl.value, prop: decl.prop };
+      if (isReduced(rule)) reduced.push(entry);
+      else if (entry.selectors.every(selector => selector.startsWith(PLAY + " "))) animated.push(entry);
+      else outside.push(entry);
+    });
+  });
+  for (const [name, props] of keyframes) for (const prop of props) assert.ok(ALLOWED_KEYFRAME_PROPS.has(prop), `${file}: @keyframes ${name} animates only transform/opacity/clip-path/stroke-dashoffset (found ${prop})`);
+  assert.deepEqual(outside, [], `${file}: no animation outside the play selector, so pages render static without the mark`);
+  assert.ok(animated.length > 0, `${file}: animates under ${PLAY}`);
+  for (const { selectors, value } of animated) {
+    const name = value.split(/\s+/).find(token => keyframes.has(token));
+    assert.ok(name, `${selectors[0]}: uses a keyframe defined in ${file}`);
+    assert.match(value, /\bboth\b/, `${selectors[0]}: fill-mode both lives inside the play selector`);
+    assert.ok(value.includes(EASE), `${selectors[0]}: uses the shared ease ${EASE}`);
+  }
+  const reducedSelectors = new Set(reduced.filter(entry => entry.value === "none").flatMap(entry => entry.selectors));
+  for (const { selectors } of animated) for (const selector of selectors) assert.ok(reducedSelectors.has(selector), `${file}: reduced motion turns off ${selector}`);
+  return { keyframes, animated, tree };
+}
+const seconds = value => { const times = value.match(/(-?[\d.]+)(m?s)\b/g) || []; return times.map(time => time.endsWith("ms") ? parseFloat(time) / 1000 : parseFloat(time)); };
+function stepRule(css, fragment) {
+  const found = css.animated.find(entry => entry.selectors.some(selector => selector.includes(fragment)));
+  assert.ok(found, `animation rule for ${fragment}`);
+  const [duration, delay = 0] = seconds(found.value);
+  return { ...found, duration, delay, name: found.value.split(/\s+/).find(token => css.keyframes.has(token)) };
+}
+const near = (actual, expected, label) => assert.ok(expected === 0 ? actual <= .1 : Math.abs(actual - expected) <= expected * .2 + 1e-9, `${label}: starts near ${expected}s (got ${actual}s)`);
+
+const homeCss = introCss("components/MyComponents/home/LuxuryHome.module.css");
+const title = [1, 2, 3].map(line => stepRule(homeCss, `[data-intro-step="title-${line}"]`));
+near(title[0].delay, .1, "title line 1");
+assert.ok(title[0].delay < title[1].delay && title[1].delay < title[2].delay, "title lines rise one after the other");
+const underline = stepRule(homeCss, ".heroHighlight path");
+near(underline.delay, .5, "underline");
+assert.ok(homeCss.keyframes.get(underline.name).has("stroke-dashoffset"), "the underline draws with stroke-dashoffset");
+near(stepRule(homeCss, '[data-intro-step="search"]').delay, .6, "search and chips");
+const showcase = stepRule(homeCss, '[data-intro-step="showcase"]');
+near(showcase.delay, .7, "showcase");
+assert.ok(homeCss.keyframes.get(showcase.name).has("transform"), "the showcase rotates in");
+let showcaseFrom = "";
+homeCss.tree.walkAtRules("keyframes", at => { if (at.params === showcase.name) at.walkRules(rule => { if (rule.selector === "from" || rule.selector === "0%") rule.walkDecls("transform", decl => { showcaseFrom = decl.value; }); }); });
+assert.match(showcaseFrom, /rotate\(-6deg\)/, "the showcase starts at about -6 degrees");
+near(stepRule(homeCss, '[data-intro-step="stats"]').delay, 1, "stats");
+for (const entry of homeCss.animated) { const [duration, delay = 0] = seconds(entry.value); assert.ok(delay + duration <= 1.6, `${entry.selectors[0]}: ends within the ~1.2 s sequence (${delay + duration}s)`); }
+const greeting = stepRule(homeCss, ".greeting");
+assert.deepEqual([...homeCss.keyframes.get(greeting.name)], ["opacity"], "the greeting only fades, its text arrives after mount");
+let greetingMinHeight = false;
+homeCss.tree.walkRules(".hero .greeting", rule => rule.walkDecls("min-height", () => { greetingMinHeight = true; }));
+assert.ok(greetingMinHeight, "the greeting keeps its min-height");
+
+const headerCss = introCss("components/MyComponents/SiteHeader.module.css");
+const header = stepRule(headerCss, ".header");
+assert.deepEqual(header.selectors, [`${PLAY} .header`], "the header animates only under the play mark");
+near(header.delay, 0, "header");
+
+const presentation = read("components/MyComponents/home/LuxuryHomePresentation.tsx");
+const hero = presentation.slice(presentation.indexOf("<section ref={heroRef}"), presentation.indexOf("</section>"));
+assert.ok(hero.length > 0, "hero section found");
+assert.doesNotMatch(hero, /initial="rest"|animate="visible"|variants=\{/, "the first fold no longer waits for hydration to reveal");
+for (const step of ["title-1", "title-2", "title-3", "underline", "search", "showcase", "stats"]) assert.equal(hero.split(`data-intro-step="${step}"`).length - 1, 1, `hero marks ${step} once`);
+assert.match(hero, /className=\{styles\.greeting\}/, "the greeting keeps its class (and min-height)");
+assert.match(hero, /<path[^>]*pathLength="1"[^>]*data-intro-step="underline"|<path[^>]*data-intro-step="underline"[^>]*pathLength="1"/, "the underline path is normalised for the dash animation");
+assert.ok((presentation.match(/whileInView="visible"/g) || []).length >= 4, "sections below the hero keep whileInView");
+
+console.log("PASS home intro: once-per-tab flag and CSS-only first-fold entrance under the play mark (reduced motion off).");
