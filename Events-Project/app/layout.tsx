@@ -6,6 +6,7 @@ import ClientProviders from "@/components/Providers/ClientProviders";
 import { AppToaster } from "@/components/ui/AppToaster";
 import "react-toastify/dist/ReactToastify.css";
 import { RouteTransition } from "@/components/animations/RouteTransition";
+import { homeIntroScript } from "@/lib/homeIntro";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -40,6 +41,10 @@ export default async function RootLayout({
 
   return (
     <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Must run before the first paint: it decides whether the home entrance plays. */}
+        <script dangerouslySetInnerHTML={{ __html: homeIntroScript }} />
+      </head>
       <body>
         <ClientProviders defaultOpen={defaultOpen}>
           <AppToaster />
