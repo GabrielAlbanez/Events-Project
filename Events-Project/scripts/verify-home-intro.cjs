@@ -128,4 +128,64 @@ assert.match(hero, /className=\{styles\.greeting\}/, "the greeting keeps its cla
 assert.match(hero, /<path[^>]*pathLength="1"[^>]*data-intro-step="underline"|<path[^>]*data-intro-step="underline"[^>]*pathLength="1"/, "the underline path is normalised for the dash animation");
 assert.ok((presentation.match(/whileInView="visible"/g) || []).length >= 4, "sections below the hero keep whileInView");
 
-console.log("PASS home intro: once-per-tab flag and CSS-only first-fold entrance under the play mark (reduced motion off).");
+// 3) Stats count-up: pure easing, final values on the server and whenever the intro is off.
+assert.equal(typeof intro.countUpValue, "function", "countUpValue is exported");
+assert.equal(intro.countUpValue(18, 0, 700), 0);
+assert.equal(intro.countUpValue(18, 700, 700), 18);
+assert.equal(intro.countUpValue(18, 5000, 700), 18);
+const half = intro.countUpValue(3, 350, 700);
+assert.ok(Number.isInteger(half) && half >= 1 && half <= 3, `countUpValue(3, 350, 700) is an integer in [1, 3] (got ${half})`);
+assert.equal(intro.countUpValue(18, 100, 0), 18, "zero duration shows the target");
+
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const Module = require("node:module");
+const passthrough = new Proxy({}, { get: (_target, tag) => function Motion({ initial, animate, exit, variants, transition, drag, dragConstraints, dragElastic, onDragStart, onDragEnd, children, ...props }) { return React.createElement(tag, props, children); } });
+const componentStubs = {
+  "framer-motion": { m: passthrough, motion: passthrough, LazyMotion: ({ children }) => children, AnimatePresence: ({ children }) => children },
+  "next/link": { __esModule: true, default: ({ href, children, ...props }) => React.createElement("a", { ...props, href }, children) },
+  "next/image": { __esModule: true, default: ({ fill, priority, unoptimized, ...props }) => React.createElement("img", props) },
+  "@/components/ui/select": { Select: ({ children }) => children, SelectContent: ({ children }) => children, SelectItem: ({ children }) => children, SelectTrigger: ({ children }) => children, SelectValue: () => null },
+};
+const componentCache = new Map();
+function loadComponent(filename) {
+  if (componentCache.has(filename)) return componentCache.get(filename).exports;
+  if (filename.endsWith(".css")) return { __esModule: true, default: new Proxy({}, { get: (_target, name) => name }) };
+  const loaded = { exports: {} };
+  componentCache.set(filename, loaded);
+  const localRequire = Module.createRequire(filename);
+  const requireSource = request => {
+    if (componentStubs[request]) return componentStubs[request];
+    if (!request.startsWith(".") && !request.startsWith("@/")) return localRequire(request);
+    const base = request.startsWith("@/") ? path.join(root, request.slice(2)) : path.resolve(path.dirname(filename), request);
+    const resolved = [base, base + ".tsx", base + ".ts", path.join(base, "index.ts")].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
+    if (!resolved) throw new Error(`Cannot resolve ${request} from ${filename}`);
+    return loadComponent(resolved);
+  };
+  const compiled = ts.transpileModule(fs.readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
+  new Function("require", "module", "exports", compiled)(requireSource, loaded, loaded.exports);
+  return loaded.exports;
+}
+const { HeroStats } = loadComponent(path.join(root, "components/MyComponents/home/HeroDiscovery.tsx"));
+const categories = ["Música", "Teatro", "Esporte"];
+const statEvents = Array.from({ length: 18 }, (_, index) => ({ id: `intro-${index}`, nome: `Evento ${index}`, dataInicio: "2099-06-01", dataFim: "2099-06-01", startTime: "18:00", timezone: "America/Sao_Paulo", status: "PUBLISHED", category: categories[index % 3] }));
+const renderStats = () => renderToStaticMarkup(React.createElement(HeroStats, { events: statEvents, loading: false, loadError: false }));
+const statsOff = renderStats();
+assert.match(statsOff, /<strong>18<\/strong>/, "intro off: the event figure shows its final value");
+assert.match(statsOff, /<strong>3<\/strong>/, "intro off: the category figure shows its final value");
+assert.doesNotMatch(statsOff, /<strong>0<\/strong>/, "no zero flash");
+global.document = { documentElement: { getAttribute: name => (name === "data-home-intro" ? "play" : null) } };
+try {
+  assert.equal(intro.isHomeIntroPlaying(), true);
+  const statsServer = renderStats();
+  assert.match(statsServer, /<strong>18<\/strong>/, "server render shows final values even while the intro mark is present");
+  assert.doesNotMatch(statsServer, /<strong[^>]*>(?:<span[^>]*>)?0</, "server render never starts the count at zero");
+} finally { delete global.document; }
+const discovery = read("components/MyComponents/home/HeroDiscovery.tsx");
+assert.match(discovery, /isHomeIntroPlaying\(\)/, "count-up runs only while the intro plays");
+assert.match(discovery, /prefers-reduced-motion: reduce/, "count-up respects reduced motion");
+assert.match(discovery, /requestAnimationFrame\(/, "count-up uses requestAnimationFrame");
+assert.match(discovery, /cancelAnimationFrame\(/, "count-up cancels its frame on unmount");
+assert.match(discovery, /<span className="sr-only">\{formatFigure\(value\)\}<\/span><span aria-hidden="true">\{formatFigure\(countUpValue\(/, "assistive technology reads the final figure; the animated digits are hidden");
+
+console.log("PASS home intro: once-per-tab flag, CSS-only first-fold entrance under the play mark (reduced motion off), and stats count-up with final values on the server.");

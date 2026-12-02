@@ -13,3 +13,11 @@ export const homeIntroScript = `(function(){try{if(window.location.pathname!=="/
 export function isHomeIntroPlaying(): boolean {
   return typeof document !== "undefined" && document.documentElement.getAttribute(HOME_INTRO_ATTRIBUTE) === "play";
 }
+
+/** Count-up frame for the home figures: integer value eased with 1-(1-t)^3, reaching `target` once `elapsedMs >= durationMs`. */
+export function countUpValue(target: number, elapsedMs: number, durationMs: number): number {
+  if (!(durationMs > 0) || elapsedMs >= durationMs) return target;
+  const progress = Math.max(0, elapsedMs) / durationMs;
+  const value = Math.round(target * (1 - Math.pow(1 - progress, 3)));
+  return target >= 0 ? Math.min(target, value) : Math.max(target, value);
+}

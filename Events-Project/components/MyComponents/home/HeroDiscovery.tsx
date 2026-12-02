@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, Drama, Gamepad2, Globe, LayoutGrid, MapPin, Music, Plus, Search, Sparkles, Star, Tag, Ticket, Users, Utensils } from "lucide-react";
 import { AnimatePresence, LazyMotion, m, type PanInfo } from "framer-motion";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Evento } from "@/types";
 import type { DiscoveryPeriod } from "@/lib/discoveryPeriod";
 import { eventInstant } from "@/lib/eventTime";
+import { countUpValue, isHomeIntroPlaying } from "@/lib/homeIntro";
 import { loadLayoutFeatures } from "@/components/animations/config";
 import { HomeEventImage } from "./HomeEventImage";
 import styles from "./HeroDiscovery.module.css";
@@ -82,6 +83,38 @@ export function HeroCategories({ events, loading, onSelect, onExplore }: { event
 }
 
 const WEEK_MS = 7 * 86_400_000;
+const COUNT_UP_MS = 700;
+/** The stats band appears 1 s into the intro (LuxuryHome.module.css); earlier data waits at zero until then. */
+const STATS_INTRO_START_MS = 1000;
+const subscribeNever = () => () => {};
+const formatFigure = (value: number) => new Intl.NumberFormat("pt-BR").format(value);
+
+/**
+ * Figure that counts up during the home intro. It counts only when it mounts on the client after hydration
+ * (the data arrived later), while <html data-home-intro="play"> is present and reduced motion is off;
+ * the server render, hydration and every other case show the final value directly.
+ */
+function StatFigure({ value }: { value: number }) {
+  const mountedOnClient = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const [counting] = useState(() => mountedOnClient && isHomeIntroPlaying() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [elapsed, setElapsed] = useState(counting ? 0 : COUNT_UP_MS);
+  useEffect(() => {
+    if (!counting) return;
+    let frame = 0;
+    let start: number | undefined;
+    const tick = (now: number) => {
+      start ??= Math.max(now, STATS_INTRO_START_MS);
+      const next = Math.max(0, Math.min(COUNT_UP_MS, now - start));
+      setElapsed(next);
+      if (next < COUNT_UP_MS) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [counting]);
+  if (!counting) return <strong>{formatFigure(value)}</strong>;
+  // Assistive technology reads the final figure once; the changing digits are decorative.
+  return <strong><span className="sr-only">{formatFigure(value)}</span><span aria-hidden="true">{formatFigure(countUpValue(value, elapsed, COUNT_UP_MS))}</span></strong>;
+}
 
 /** Real figures from the published agenda already loaded by the home; empty values are hidden instead of showing zero. */
 export function HeroStats({ events, loading, loadError }: { events: Evento[]; loading: boolean; loadError: boolean }) {
@@ -93,7 +126,6 @@ export function HeroStats({ events, loading, loadError }: { events: Evento[]; lo
       categories: new Set(events.map(event => (typeof event.category === "string" ? event.category.trim() : "")).filter(Boolean)).size,
     };
   }, [events]);
-  const format = (value: number) => new Intl.NumberFormat("pt-BR").format(value);
   const cells = [
     { key: "events", Icon: Ticket, value: figures.events, label: figures.events === 1 ? "evento disponível" : "eventos disponíveis" },
     { key: "week", Icon: CalendarDays, value: figures.week, label: figures.week === 1 ? "acontece nos próximos 7 dias" : "acontecem nos próximos 7 dias" },
@@ -102,7 +134,7 @@ export function HeroStats({ events, loading, loadError }: { events: Evento[]; lo
   return <ul className={styles.stats} aria-label="A agenda em números" aria-busy={loading}>
     {cells.map(({ key, Icon, value, label }) => <li key={key} className={styles.stat}>
       <Icon size={34} strokeWidth={1.8} aria-hidden="true" className={styles.statIcon} />
-      <span className={styles.statText}>{loading ? <><span className={styles.statSkeleton} aria-hidden="true" /><span className={styles.statLabelSkeleton} aria-hidden="true" /></> : <><strong>{format(value)}</strong><span>{label}</span></>}</span>
+      <span className={styles.statText}>{loading ? <><span className={styles.statSkeleton} aria-hidden="true" /><span className={styles.statLabelSkeleton} aria-hidden="true" /></> : <><StatFigure value={value} /><span>{label}</span></>}</span>
     </li>)}
     <li className={styles.stat}><span className={styles.statText}><strong className={styles.statBrand}>EventMap</strong><span>A sua plataforma de eventos.</span></span></li>
     {loading && <li className="sr-only" role="status">Carregando números da agenda…</li>}
