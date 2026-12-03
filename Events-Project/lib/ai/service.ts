@@ -4,7 +4,7 @@ import { geminiEnabled, textAiEnabled } from "../gemini/client";
 import { imageDimensions, eventRuleFindings } from "../moderation/rules";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import { SEARCH_OFF_TOPIC, SEARCH_TOO_LONG, cleanOptions, guardSearch } from "./searchGuard";
-import { searchCacheText, understandSearch } from "./searchLocal";
+import { describeIntent, searchCacheText, understandSearch } from "./searchLocal";
 import { countSearchOrigin, type SearchOrigin } from "./usage";
 import * as features from "./features";
 import type { AiResult, EventDraftSuggestion, EventSummary, EventTips, PromoCopy, SearchIntent } from "../../types/ai";
@@ -128,8 +128,8 @@ export async function eventTipsWithAi(actor: AiActor, form: FormData, deps: AiSe
 }
 
 // ---------- 4 ----------
-/** Bump when the search prompt or SearchIntent changes, so cached answers are asked again. */
-const SEARCH_CACHE_VERSION = "s1";
+/** Bump when the search prompt, SearchIntent or the key changes, so cached answers are asked again (s2: key keeps every alphabet). */
+const SEARCH_CACHE_VERSION = "s2";
 const SEARCH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 type CachedSearch = SearchIntent | "off-topic";
 type SearchCacheDb = {
@@ -141,7 +141,7 @@ type SearchCacheDb = {
   };
 };
 /** AI answers being computed on this server: the same request at the same moment waits for one answer. */
-const searchesInFlight = new Map<string, Promise<CachedSearch | null>>();
+const searchesInFlight = new Map<string, Promise<CachedSearch | "limited" | null>>();
 
 /** The same words with the same agenda options give the same filters (periods are relative: "fim-de-semana", not dates). */
 export function searchCacheKey(query: string, categories: string[], cities: string[]): string {
@@ -150,15 +150,17 @@ export function searchCacheKey(query: string, categories: string[], cities: stri
 function storedSearch(value: unknown, categories: string[], cities: string[]): CachedSearch | null {
   const data = value && typeof value === "object" ? value as Record<string, unknown> : null;
   if (!data) return null;
-  if (data.offTopic === true) return "off-topic";
   const text = (item: unknown, max: number) => typeof item === "string" && item.length <= max ? item : null;
-  const q = text(data.q, 60), understood = text(data.understood, 300), preco = text(data.preco, 6);
+  const q = text(data.q, 60), preco = text(data.preco, 6);
   const periodo = (["todos", "hoje", "fim-de-semana", "mes"] as const).find(item => item === data.periodo);
   const categoria = text(data.categoria, 60), cidade = text(data.cidade, 60);
-  if (q === null || understood === null || preco === null || !periodo || categoria === null || cidade === null || typeof data.gratis !== "boolean" || typeof data.nearMe !== "boolean" || !Array.isArray(data.termos)) return null;
+  if (q === null || preco === null || !/^\d{0,6}$/.test(preco) || !periodo || categoria === null || cidade === null || typeof data.gratis !== "boolean" || typeof data.nearMe !== "boolean" || !Array.isArray(data.termos)) return null;
   if ((categoria && !categories.includes(categoria)) || (cidade && !cities.includes(cidade))) return null;
-  const termos = data.termos.filter((item): item is string => typeof item === "string" && item.length <= 30).slice(0, 6);
-  return { q, termos, periodo, categoria, cidade, gratis: data.gratis, preco, nearMe: data.nearMe, understood };
+  // Same checks as a fresh AI answer; the sentence is rewritten from the filters, never read from storage.
+  const keyword = features.searchKeyword(q, 60);
+  const termos = keyword ? data.termos.map(item => features.searchKeyword(item, 30)).filter(item => item.length >= 2).slice(0, 6) : [];
+  const intent = { q: keyword, termos, periodo, categoria, cidade, gratis: data.gratis, preco: data.gratis ? "" : preco, nearMe: data.nearMe };
+  return { ...intent, understood: describeIntent(intent) };
 }
 async function readSearchCache(deps: AiServiceDeps, key: string, categories: string[], cities: string[]): Promise<CachedSearch | null> {
   const cache = (deps.db as unknown as SearchCacheDb).aiSearchCache;
@@ -171,11 +173,13 @@ async function readSearchCache(deps: AiServiceDeps, key: string, categories: str
     return value;
   } catch { return null; }
 }
-async function writeSearchCache(deps: AiServiceDeps, key: string, value: CachedSearch): Promise<void> {
+/** Requests that may carry a phone, document number or handle are never stored. */
+const PERSONAL = /\d[\d\s.()-]{6,}\d|@/;
+async function writeSearchCache(deps: AiServiceDeps, key: string, value: SearchIntent): Promise<void> {
   const cache = (deps.db as unknown as SearchCacheDb).aiSearchCache;
   if (!cache) return;
   const now = deps.now?.() ?? new Date();
-  const intent = (value === "off-topic" ? { offTopic: true } : value) as unknown as Prisma.InputJsonValue;
+  const intent = value as unknown as Prisma.InputJsonValue;
   const expiresAt = new Date(now.getTime() + SEARCH_CACHE_TTL_MS);
   try {
     await cache.upsert({ where: { key }, create: { key, intent, expiresAt }, update: { intent, expiresAt } });
@@ -207,18 +211,20 @@ export async function searchWithAi(clientKey: string, query: unknown, categories
   const cached = await readSearchCache(deps, key, allowed, places);
   if (cached) return answer(cached, "cache");
   const running = searchesInFlight.get(key);
-  if (running) { const value = await running; return value ? answer(value, "cache") : fallback(); }
+  if (running) { const value = await running.catch(() => null); return value && value !== "limited" ? answer(value, "cache") : fallback(); }
   if (!textEnabled(deps)) return fallback();
   // Registered before any await, so requests arriving meanwhile wait for this answer instead of asking again.
-  const ask = (async () => {
-    if (!await quota(deps, "search", clientKey)) return null;
+  const ask = (async (): Promise<CachedSearch | "limited" | null> => {
+    if (!await quota(deps, "search", clientKey)) return "limited";
     const value = await fn(deps, "searchIntent")(guard.q, allowed, now, { env: deps.env }, places);
-    if (value) await writeSearchCache(deps, key, value);
+    // Only real searches are stored: an "off-topic" verdict could be provoked on purpose to refuse a popular search for everyone.
+    if (value && value !== "off-topic" && !PERSONAL.test(guard.q)) await writeSearchCache(deps, key, value);
     return value;
   })();
   searchesInFlight.set(key, ask);
   try {
     const value = await ask;
+    if (value === "limited") { console.warn("ai-search", "status=limited"); await count("limited"); return { ok: true, data: local.intent }; }
     return value ? answer(value, "ai") : fallback();
   } catch {
     return fallback();

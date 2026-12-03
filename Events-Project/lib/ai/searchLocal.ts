@@ -28,7 +28,8 @@ const plainWords = (value: string) => ` ${fold(value).replace(/r\$\s*/g, " rs ")
 
 /** Same text for the same request ("Samba, sábado!" = "samba sabado"): the key of the AI answer cache. */
 export function searchCacheText(query: string): string {
-  return plainWords(query).trim();
+  // Letters of any alphabet are kept: words the local reading ignores still reach the AI, so they must change the key.
+  return fold(query.normalize("NFKC")).replace(/r\$\s*/g, " rs ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 /** "Campinas" also matches the agenda's "Campinas, SP"; anything outside the list is dropped. */

@@ -10,14 +10,33 @@ import { AI_BUSY, searchWithAi } from "@/lib/ai/service";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Per-server-instance burst limit, checked before any database access: most searches are answered without AI,
+ * so the AI quota alone does not stop a flood. Skipped when no client IP is known (shared "global" key).
+ */
+const BURST_LIMIT = 30;
+const BURST_WINDOW_MS = 60_000;
+const recent = new Map<string, { count: number; reset: number }>();
+function tooMany(key: string, now = Date.now()): boolean {
+  const item = recent.get(key);
+  if (!item || item.reset <= now) {
+    if (recent.size > 5000) recent.clear();
+    recent.set(key, { count: 1, reset: now + BURST_WINDOW_MS });
+    return false;
+  }
+  return ++item.count > BURST_LIMIT;
+}
+
 /** 4. Natural-language search → home filters. Public, limited per signed-in user or per client IP. */
 export async function POST(request: NextRequest) {
-  if (!isAllowedRequestOrigin(request, true)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
+  if (!isAllowedRequestOrigin(request, true)) return NextResponse.json({ message: "Origem inválida." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   try {
+    const client = await requestClientKey();
+    if (client !== "global" && tooMany(client)) return NextResponse.json({ ok: false, error: "Muitas buscas seguidas. Tente de novo em instantes." }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "60" } });
     const body = await readCommunityBody(request);
     const value = body && typeof body === "object" ? body as Record<string, unknown> : {};
     const user = await getAuthenticatedUser(request).catch(() => null);
-    const key = user ? "user:" + user.id : "client:" + await requestClientKey();
+    const key = user ? "user:" + user.id : "client:" + client;
     const result = await searchWithAi(key, value.q, value.categories, { db: prisma }, value.cities);
     return NextResponse.json(result, { status: result.ok ? 200 : 422, headers: { "Cache-Control": "no-store" } });
   } catch (error) {

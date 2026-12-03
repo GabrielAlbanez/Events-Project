@@ -24,7 +24,8 @@ const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeatur
   { id: "search", tag: "ai-search", label: "Buscar com IA", quota: "search" },
   { id: "search-local", tag: "", label: "Buscar com IA: entendida sem IA" },
   { id: "search-cache", tag: "", label: "Buscar com IA: resposta reaproveitada" },
-  { id: "search-fallback", tag: "", label: "Buscar com IA: busca aproximada (sem IA)" },
+  { id: "search-fallback", tag: "", label: "Buscar com IA: busca aproximada (IA fora do ar)" },
+  { id: "search-limited", tag: "", label: "Buscar com IA: busca aproximada (limite da IA)" },
   { id: "search-blocked", tag: "", label: "Buscar com IA: barrada antes da IA" },
   { id: "summary", tag: "ai-summary", label: "Resumo rápido", quota: "summary" },
   { id: "draft", tag: "ai-draft", label: "Escrever com IA", quota: "draft" },
@@ -42,7 +43,7 @@ const isBackup = (provider: string) => provider === "groq";
 /** Rows of searches answered without calling any AI provider. */
 const NO_AI = "eventmap";
 
-export type SearchOrigin = "local" | "cache" | "fallback" | "blocked" | "ai";
+export type SearchOrigin = "local" | "cache" | "fallback" | "limited" | "blocked" | "ai";
 /** Counts one search answered without spending AI (AI calls are already counted by the AI client). Never throws. */
 export async function countSearchOrigin(db: unknown, origin: SearchOrigin, now: Date = new Date()): Promise<void> {
   const store = (db as Partial<AiUsageDb> | null)?.aiUsage;

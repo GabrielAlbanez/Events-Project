@@ -4,7 +4,8 @@ import type { Prisma } from "@prisma/client";
 /**
  * Fixed-window limits for Gemini features, so one person (or a bot) cannot spend the
  * free-tier quota. Rows live in `VerificationToken` (same strategy as lib/rateLimit.ts),
- * identifiers hold only hashes. A small overshoot under concurrency is acceptable here.
+ * identifiers hold only hashes. A use is reserved first and counted after, so a burst of
+ * parallel requests cannot pass the limit (under contention it may refuse a few too many).
  */
 type QuotaDb = Pick<Prisma.TransactionClient, "verificationToken">;
 export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan" | "review" | "translate" | "advice";
@@ -35,12 +36,25 @@ export async function consumeAiQuota(db: QuotaDb, feature: AiFeature, key: strin
     { identifier: `${AI_QUOTA_PREFIX}${feature}:k:${sha256(key)}:${windowStart(now, limits.perKeyWindowMs)}`, limit: limits.perKey, expires: new Date(windowStart(now, limits.perKeyWindowMs) + limits.perKeyWindowMs) },
     { identifier: `${AI_QUOTA_PREFIX}${feature}:g:${windowStart(now, limits.globalWindowMs)}`, limit: limits.global, expires: new Date(windowStart(now, limits.globalWindowMs) + limits.globalWindowMs) },
   ];
+  // Cheap early exit without writing when a window is already full.
   for (const bucket of buckets) {
     if (await db.verificationToken.count({ where: { identifier: bucket.identifier } }) >= bucket.limit) return false;
   }
-  for (const bucket of buckets) {
-    await db.verificationToken.create({ data: { identifier: bucket.identifier, token: `ai:${randomBytes(24).toString("hex")}`, expires: bucket.expires } });
+  const tokens: string[] = [];
+  const release = () => tokens.length ? db.verificationToken.deleteMany({ where: { token: { in: tokens } } }) : Promise.resolve();
+  try {
+    for (const bucket of buckets) {
+      const token = `ai:${randomBytes(24).toString("hex")}`;
+      await db.verificationToken.create({ data: { identifier: bucket.identifier, token, expires: bucket.expires } });
+      tokens.push(token);
+    }
+    for (const bucket of buckets) {
+      if (await db.verificationToken.count({ where: { identifier: bucket.identifier } }) > bucket.limit) { await release(); return false; }
+    }
+  } catch (error) {
+    await Promise.resolve(release()).catch(() => undefined);
+    throw error;
   }
-  await db.verificationToken.deleteMany({ where: { identifier: { startsWith: AI_QUOTA_PREFIX }, expires: { lt: now } } }).catch(() => undefined);
+  if (Math.random() < 0.1) await db.verificationToken.deleteMany({ where: { identifier: { startsWith: AI_QUOTA_PREFIX }, expires: { lt: now } } }).catch(() => undefined);
   return true;
 }

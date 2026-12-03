@@ -138,7 +138,7 @@ section("client.fast-model-then-fallback", async () => {
 function memoryDb(events = []) {
   const tokens = [];
   const matches = (row, where = {}) => Object.entries(where).every(([k, v]) => v && typeof v === "object" && !(v instanceof Date)
-    ? Object.entries(v).every(([op, x]) => op === "startsWith" ? String(row[k]).startsWith(x) : op === "lt" ? row[k] < x : true) : row[k] === v);
+    ? Object.entries(v).every(([op, x]) => op === "startsWith" ? String(row[k]).startsWith(x) : op === "lt" ? row[k] < x : op === "in" ? x.includes(row[k]) : true) : row[k] === v);
   return {
     tokens, events,
     verificationToken: {

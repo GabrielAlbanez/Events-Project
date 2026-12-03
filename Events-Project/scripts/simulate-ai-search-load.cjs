@@ -47,13 +47,13 @@ function question() {
 }
 
 function memoryDb() {
-  const tokens = new Map(), cache = new Map(), usage = new Map();
+  const counts = new Map(), owner = new Map(), cache = new Map(), usage = new Map();
   return {
     usage,
     verificationToken: {
-      count: async ({ where }) => tokens.get(where.identifier) ?? 0,
-      create: async ({ data }) => { tokens.set(data.identifier, (tokens.get(data.identifier) ?? 0) + 1); },
-      deleteMany: async () => ({}),
+      count: async ({ where }) => counts.get(where.identifier) ?? 0,
+      create: async ({ data }) => { counts.set(data.identifier, (counts.get(data.identifier) ?? 0) + 1); owner.set(data.token, data.identifier); },
+      deleteMany: async ({ where }) => { for (const token of where.token?.in ?? []) { const id = owner.get(token); if (id) { counts.set(id, counts.get(id) - 1); owner.delete(token); } } return {}; },
     },
     aiSearchCache: {
       findUnique: async ({ where }) => cache.get(where.key) ?? null,
@@ -113,7 +113,7 @@ async function capacity(makeAsk) {
   while (person < 50000) {
     for (let i = 0; i < QUESTIONS; i++) {
       const outcome = await ask("cap:" + person, question());
-      if (outcome === "limit" || outcome === "fallback-quota") return { people: person, calls: counter.calls };
+      if (outcome === "limit" || outcome === "limited") return { people: person, calls: counter.calls };
     }
     person++;
   }
@@ -135,9 +135,9 @@ async function capacity(makeAsk) {
   const deps = { db: newDb, env: ENV, now: () => NOW, ai: { searchIntent: fakeAi(newCounter) } };
   const after = await run("depois", questions, async (key, q) => {
     const calls = newCounter.calls;
-    const fallbacks = newDb.usage.get("search-fallback") ?? 0;
+    const fallbacks = (newDb.usage.get("search-fallback") ?? 0) + (newDb.usage.get("search-limited") ?? 0);
     const result = await service.searchWithAi(key, q, CATS, deps, CITIES);
-    if ((newDb.usage.get("search-fallback") ?? 0) > fallbacks) return "fallback";
+    if ((newDb.usage.get("search-fallback") ?? 0) + (newDb.usage.get("search-limited") ?? 0) > fallbacks) return "fallback";
     if (newCounter.calls > calls) return "ai";
     return result.ok ? "sem-ia" : "recusada";
   });
@@ -147,9 +147,9 @@ async function capacity(makeAsk) {
   const capAfter = await capacity((db, counter) => {
     const d = { db, env: ENV, now: () => NOW, ai: { searchIntent: async q => { counter.calls++; return { q: q.split(" ")[0], termos: [], periodo: "todos", categoria: "", cidade: "", gratis: false, preco: "", nearMe: false, understood: "x" }; } } };
     return async (key, q) => {
-      const fallbacks = db.usage.get("search-fallback") ?? 0;
+      const limited = db.usage.get("search-limited") ?? 0;
       await service.searchWithAi(key, q, CATS, d, CITIES);
-      return (db.usage.get("search-fallback") ?? 0) > fallbacks ? "fallback-quota" : "ok";
+      return (db.usage.get("search-limited") ?? 0) > limited ? "limited" : "ok";
     };
   });
 
@@ -160,7 +160,7 @@ async function capacity(makeAsk) {
   console.log(`  tempo de resposta: mediana ${before.p50} ms, 95% até ${before.p95} ms`);
   console.log("\nDEPOIS (etapas antes da IA)");
   console.log(`  chamadas de IA: ${newCounter.calls}`);
-  console.log(`  entendidas sem IA: ${u.get("search-local") ?? 0}   reaproveitadas: ${u.get("search-cache") ?? 0}   barradas antes da IA: ${u.get("search-blocked") ?? 0}   aproximadas (sem cota): ${u.get("search-fallback") ?? 0}`);
+  console.log(`  entendidas sem IA: ${u.get("search-local") ?? 0}   reaproveitadas: ${u.get("search-cache") ?? 0}   barradas antes da IA: ${u.get("search-blocked") ?? 0}   aproximadas (sem cota): ${(u.get("search-limited") ?? 0) + (u.get("search-fallback") ?? 0)}`);
   console.log(`  tempo de resposta: mediana ${after.p50} ms, 95% até ${after.p95} ms`);
   console.log(`  economia: ${Math.round((1 - newCounter.calls / Math.max(1, oldCounter.calls)) * 100)}% menos chamadas de IA`);
   console.log("\nQUANTO DURA A COTA DIÁRIA (pessoas com 3 perguntas cada, até a IA da busca parar)");

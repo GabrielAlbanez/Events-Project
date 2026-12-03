@@ -48,7 +48,19 @@ export function clientKeyFromHeaders(source: HeaderSource): string {
   if (process.env.TRUST_PROXY_IP !== "true") return GLOBAL_CLIENT_KEY;
   const forwarded = readHeader(source, "x-forwarded-for")?.split(",")[0]?.trim();
   const ip = forwarded || readHeader(source, "x-real-ip")?.trim();
-  return ip ? ip.slice(0, 100) : GLOBAL_CLIENT_KEY;
+  return ip ? ipv6Prefix(ip.slice(0, 100)) : GLOBAL_CLIENT_KEY;
+}
+
+/** "2001:db8:1:2:aaaa::1" → "2001:db8:1:2::/64"; IPv4 and unreadable values are returned as they are. */
+export function ipv6Prefix(ip: string): string {
+  const address = ip.replace(/^\[|\](?::\d+)?$/g, "").split("%")[0].toLowerCase();
+  if (!address.includes(":") || /^::ffff:\d/.test(address) || !/^[0-9a-f:]+$/.test(address)) return ip;
+  const [head, tail] = address.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  if (groups.length !== 8) return ip;
+  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
 /** Client key for server actions, which receive no request object. */

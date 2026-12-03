@@ -38,7 +38,17 @@ export function parseJson(text: string | null): Record<string, unknown> | null {
 }
 /** Drops links, e-mails and phone numbers the model might copy into public copy. */
 export function noContacts(value: string): string {
-  return value.replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/g, "").replace(/[ \t]{2,}/g, " ").trim();
+  return value.normalize("NFKC").replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/(?:\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/g, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/**
+ * A search keyword shown to people: Latin letters, digits and simple punctuation only (no look-alike alphabets),
+ * without domains ("site.com") or numbers of 4+ digits (phones, codes). Used on AI answers and on cached ones.
+ */
+export function searchKeyword(value: unknown, size: number): string {
+  const text = noContacts(typeof value === "string" ? value.slice(0, size * 2) : "");
+  return text.replace(/\S+\.(?:com|br|net|org|io|me|app|link|site|xyz|online|store|shop|info|biz)\b\S*/gi, " ")
+    .replace(/\d[\d\s.-]{3,}\d/g, " ").replace(/[^\p{Script=Latin}\d .'’&-]/gu, "").replace(/\s{2,}/g, " ").trim().slice(0, size).trim();
 }
 
 // ---------- 1. Write the event from a loose text or a poster ----------
@@ -197,7 +207,7 @@ export async function searchIntent(query: string, categories: string[], now: Dat
   const periodo = (PERIODS as readonly string[]).includes(String(data.periodo)) ? data.periodo as SearchIntent["periodo"] : "todos";
   const gratis = data.gratis === true;
   const max = typeof data.precoMax === "number" && Number.isFinite(data.precoMax) && data.precoMax > 0 && data.precoMax <= 100000 ? String(Math.round(data.precoMax)) : "";
-  const keyword = (value: unknown, size: number) => noContacts(str(value, size)).replace(/[^\p{L}\p{N} .'’&-]/gu, "").trim();
+  const keyword = (value: unknown, size: number) => searchKeyword(str(value, size), size);
   const q = keyword(data.q, 60);
   const intent = {
     q,
