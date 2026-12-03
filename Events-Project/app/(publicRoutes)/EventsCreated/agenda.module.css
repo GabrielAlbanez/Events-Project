@@ -11,15 +11,20 @@
 .mapButton:focus-visible,.clear:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 @media (max-width:639px) { .mapButton { padding:0; } .mapButtonLabel { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; } }
 
-/* Sticky under the site header (the page scrolls inside the shell, so `top` is the header height).
+/* Sticky under the site header from md up (the page scrolls inside the shell, so `top` is the header height).
+   On phones it scrolls with the page: a second sticky layer holding the horizontal chip scroller jittered
+   against the sticky site header during iOS Safari momentum scrolling, and it covered a fifth of the screen.
    The solid strip spans the page gutters so cards never peek around the floating toolbar card. */
-.toolbarWrap { position:sticky; top:var(--site-header-height,76px); z-index:30; margin-inline:-16px; padding:8px 16px; background:hsl(var(--background)); }
+.toolbarWrap { position:relative; z-index:30; margin-inline:-16px; padding:8px 16px; background:hsl(var(--background)); }
+@media (min-width:768px) { .toolbarWrap { position:sticky; top:var(--site-header-height,76px); } }
 @media (min-width:640px) { .toolbarWrap { margin-inline:-24px; padding-inline:24px; } }
 @media (min-width:1024px) { .toolbarWrap { margin-inline:-40px; padding-inline:40px; } }
 .toolbar { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid hsl(var(--border)/.85); border-radius:20px; background:hsl(var(--card)); box-shadow:var(--em-shadow-card); transition:box-shadow .2s ease; }
 /* While stuck: no soft shadow (iOS Safari clipped it into a hard dark line at the strip edge); a hairline under the strip instead. */
-.toolbarWrap[data-stuck="true"] { box-shadow:0 1px 0 hsl(var(--border)); }
-.toolbarWrap[data-stuck="true"] .toolbar { box-shadow:none; }
+@media (min-width:768px) {
+  .toolbarWrap[data-stuck="true"] { box-shadow:0 1px 0 hsl(var(--border)); }
+  .toolbarWrap[data-stuck="true"] .toolbar { box-shadow:none; }
+}
 @media (min-width:1024px) { .toolbar { flex-wrap:nowrap; } }
 .toolbarSkeleton { flex-wrap:nowrap; }
 
