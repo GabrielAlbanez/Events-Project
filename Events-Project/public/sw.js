@@ -10,6 +10,7 @@ function safeIcon(value) {
  if(/^\/(?![\/\\])/.test(value))return value;
  try { const url=new URL(value);return url.protocol==="https:"&&!url.username&&!url.password?url.href:null; }catch{return null;}
 }
+let ringSeq=0;
 self.addEventListener("push", function(event){
  let data;try{data=event.data.json();}catch{return;}
  if(!data||typeof data.userId!=="string"||typeof data.id!=="string")return;
@@ -21,7 +22,12 @@ self.addEventListener("push", function(event){
  // Match chat messages show sender, photo and text, also only to the signed-in recipient.
  const chat=verified&&data.type==="CONNECTION"&&data.chat===true;
  const showDetails=chat||(verified&&(data.type==="EVENT_REMINDER"||data.type==="EVENT_CHANGE"));
- return self.registration.showNotification(showDetails&&typeof data.title==="string"?data.title.slice(0,80):"EventMap",{body:showDetails&&typeof data.message==="string"?data.message.slice(0,160):"Você tem uma atualização",icon:(chat&&safeIcon(data.image))||"/branding/notification-icon.png",badge:"/branding/notification-badge.png",tag:verified?"eventmap:"+data.userId+":"+(data.type||"SYSTEM")+":"+href:"eventmap-generic",renotify:false,requireInteraction:verified&&data.priority==="high",actions:[{action:"open",title:"Abrir"},{action:"dismiss",title:"Dispensar"}],data:{href}});
+ const thread=verified?"eventmap:"+data.userId+":"+(data.type||"SYSTEM")+":"+href:"eventmap-generic";
+ // iOS replaces a same-tag notification silently, so connection notices (chat messages) get a fresh tag
+ // and ring every time; the previous alert of the same conversation is closed to keep one entry.
+ const ring=data.type==="CONNECTION";
+ if(ring){try{for(const old of await self.registration.getNotifications())if(old.data&&old.data.thread===thread)old.close();}catch{}}
+ return self.registration.showNotification(showDetails&&typeof data.title==="string"?data.title.slice(0,80):"EventMap",{body:showDetails&&typeof data.message==="string"?data.message.slice(0,160):"Você tem uma atualização",icon:(chat&&safeIcon(data.image))||"/branding/notification-icon.png",badge:"/branding/notification-badge.png",tag:ring?thread+":"+Date.now()+"-"+(++ringSeq):thread,renotify:false,requireInteraction:verified&&data.priority==="high",actions:[{action:"open",title:"Abrir"},{action:"dismiss",title:"Dispensar"}],data:ring?{href,thread}:{href}});
  })());
 });
 self.addEventListener("notificationclick",function(event){
