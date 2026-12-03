@@ -32,6 +32,7 @@ function table(name, rows = []) {
     findUnique: async args => list(args)[0] || null, findFirst: async args => list(args)[0] || null, findMany: async args => list(args), count: async args => list(args).length,
     create: async args => { const row = { id: name === "partyMessage" ? Math.max(0, ...store[name].map(item => item.id)) + 1 : randomUUID(), createdAt: new Date(), ...(name === "notification" ? { readAt: null } : {}), ...args.data }; store[name].push(row); return row; },
     createMany: async args => { for (const data of args.data) store[name].push({ id: randomUUID(), createdAt: new Date(), ...data }); return { count: args.data.length }; },
+    update: async args => { const row = list({ where: args.where })[0]; if (!row) throw new Error("Record to update not found."); Object.assign(row, args.data); return row; },
     groupBy: async args => { const groups = new Map(); for (const row of list(args)) { const group = groups.get(row.matchId) || { count: 0, id: null }; group.count++; group.id = Math.max(group.id ?? 0, row.id); groups.set(row.matchId, group); } return Array.from(groups, ([matchId, group]) => ({ matchId, _count: { _all: group.count }, _max: { id: group.id } })); },
   };
 }
@@ -96,33 +97,41 @@ async function run() {
   await assert.rejects(connectionsInbox({ id: randomUUID(), role: "BASIC" }), error => error.status === 401);
   console.log("PASS party inbox: own matches only, access rules (block/inactive/registration/intent/account/event), event per item, unread + last message, public profile only, batched queries");
 
-  // New message notification for the other participant only, without the message text.
+  // New message notification for the other participant only: sender name, photo and the message itself.
   store.notification.length = 0;
-  const secret = "Meu telefone é 11 99999-0000";
+  const first = "Vai cola hj no rolê? Kk";
   const clientId = randomUUID();
-  await privateSend(e1, mAna.id, actor, { clientId, text: secret });
+  store.user.find(row => row.id === me).image = "https://lh3.googleusercontent.com/a/eu";
+  const senderPhoto = store.partyProfile.find(row => row.eventId === e1 && row.userId === me).photoUrl || store.user.find(row => row.id === me).image || null;
+  await privateSend(e1, mAna.id, actor, { clientId, text: first });
   assert.equal(store.notification.length, 1);
   const [notice] = store.notification;
   assert.equal(notice.userId, ana, "recipient is the other participant");
   assert.equal(notice.type, "CONNECTION");
-  assert.equal(notice.title, "Nova mensagem de Eu");
-  assert.equal(notice.message, "Vocês deram match em Festa Azul. Toque para responder.");
+  assert.equal(notice.title, "Eu", "title is the sender's name");
+  assert.equal(notice.message, first, "body is the message text");
+  assert.equal(notice.image, senderPhoto, "image is the sender's chat photo");
   assert.equal(notice.href, `/conversas/${mAna.id}`); assert.ok(isNotificationHref(notice.href));
   assert.equal(notice.groupKey, `party-message:${mAna.id}`);
-  assert.ok(!JSON.stringify(notice).includes("99999") && !JSON.stringify(notice).includes("telefone"), "message text never goes into the notification");
   assert.ok(!store.notification.some(row => row.userId === me), "the author is never notified");
-  await privateSend(e1, mAna.id, actor, { clientId: randomUUID(), text: "Outra mensagem" });
+  notice.pushedAt = new Date(); const firstAt = notice.createdAt;
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await privateSend(e1, mAna.id, actor, { clientId: randomUUID(), text: "x".repeat(400) });
   assert.equal(store.notification.length, 1, "no stacking while the previous alert is unread");
+  assert.equal(notice.message, "x".repeat(159) + "…", "the unread alert shows the latest message, bounded to 160 characters");
+  assert.equal(notice.pushedAt, null, "the updated alert is pushed again");
+  assert.ok(notice.createdAt > firstAt, "the updated alert moves to the top");
   notice.readAt = new Date();
-  assert.equal((await privateSend(e1, mAna.id, actor, { clientId, text: secret })).duplicate, true);
+  assert.equal((await privateSend(e1, mAna.id, actor, { clientId, text: first })).duplicate, true);
   assert.equal(store.notification.length, 1, "a duplicate clientId never notifies");
   await privateSend(e1, mAna.id, actor, { clientId: randomUUID(), text: "Depois de ler" });
   assert.equal(store.notification.length, 2, "a new alert after the previous one was read");
+  assert.equal(notice.message, "x".repeat(159) + "…", "a read alert is never rewritten");
   await privateSend(e1, mAna.id, { id: ana, role: "BASIC" }, { clientId: randomUUID(), text: "Resposta" });
   const reply = store.notification.at(-1);
-  assert.equal(reply.userId, me); assert.equal(reply.title, `Nova mensagem de ${store.partyProfile.find(row => row.eventId === e1 && row.userId === ana).displayName}`);
+  assert.equal(reply.userId, me); assert.equal(reply.title, store.partyProfile.find(row => row.eventId === e1 && row.userId === ana).displayName); assert.equal(reply.message, "Resposta");
   await assert.rejects(privateSend(e1, mBlocked.id, actor, { clientId: randomUUID(), text: "x" }), error => error.status === 403);
   assert.equal(store.notification.filter(row => row.userId === blockedUser).length, 0, "denied sends never notify");
-  console.log("PASS party message notification: other participant only, no message text, /conversas href, one unread per conversation, none on duplicates or denied sends");
+  console.log("PASS party message notification: other participant only, sender name + photo + latest text, /conversas href, one unread per conversation updated in place and re-pushed, none on duplicates or denied sends");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -382,6 +382,7 @@ model Notification {
   readAt    DateTime?
   createdAt DateTime  @default(now())
   pushedAt  DateTime?
+  image     String?
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])

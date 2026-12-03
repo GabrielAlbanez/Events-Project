@@ -13,6 +13,9 @@ export const notificationCatalog: Record<NotificationType, { label: string; icon
 export function getNotificationType(value: unknown): NotificationType {
   return typeof value === "string" && Object.hasOwn(notificationCatalog, value) ? value as NotificationType : "SYSTEM";
 }
+export function isChatNotification(item: { type?: unknown; groupKey?: string | null }): boolean {
+  return item.type === "CONNECTION" && typeof item.groupKey === "string" && item.groupKey.startsWith("party-message:");
+}
 export function isNotificationHref(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 500 || !/^\/(?![\/\\])/.test(value) || /[\\\u0000-\u0020]/.test(value)) return false;
   try { const decoded = decodeURIComponent(value); return !decoded.startsWith("//") && !/[\\\u0000-\u001f]/.test(decoded); } catch { return false; }

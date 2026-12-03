@@ -61,8 +61,8 @@ function AccountNotifications({ userId }: { userId: string }) {
           setCount(total); setCountError(false);
           if (shouldAnnounce) {
             since = started;
-            const fresh = recent.filter(item => !item.readAt && !seen.has(item.id));
-            recent.forEach(item => seen.add(item.id));
+            const fresh = recent.filter(item => !item.readAt && !seen.has(`${item.id}:${item.createdAt}`));
+            recent.forEach(item => seen.add(`${item.id}:${item.createdAt}`));
             if (seen.size > 500) { const keep = Array.from(seen).slice(-250); seen.clear(); keep.forEach(id => seen.add(id)); }
             if (fresh.length && !openRef.current && pathnameRef.current !== "/notificacoes") {
               const incoming = fresh.length > 1 ? [{ id: `summary-${started}`, title: `${fresh.length} novas notificações`, message: "Seus eventos e conexões têm novidades. Veja tudo na sua central.", href: "/notificacoes", createdAt: started, readAt: null, type: "SYSTEM" as const, priority: "normal" as const }] : fresh;

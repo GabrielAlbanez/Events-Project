@@ -3,13 +3,14 @@ import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import type { NotificationDTO } from "@/types/features";
 import { runDueRemindersOpportunistically } from "@/lib/services/eventReminders";
 import { z } from "zod";
+import { profileMediaUrl } from "@/lib/profileMediaUrl";
 import { getNotificationType, notificationCatalog, safeNotificationHref, type NotificationCategory } from "@/lib/notifications/catalog";
 
 const cursorSchema = z.object({ id: z.string().guid(), date: z.string().datetime() });
-const select = { id: true, title: true, message: true, href: true, readAt: true, createdAt: true, type: true, priority: true, groupKey: true } as const;
-type Row = { id: string; title: string; message: string; href: string; readAt: Date | null; createdAt: Date; type?: string | null; priority?: string | null; groupKey?: string | null };
+const select = { id: true, title: true, message: true, href: true, readAt: true, createdAt: true, type: true, priority: true, groupKey: true, image: true } as const;
+type Row = { id: string; title: string; message: string; href: string; readAt: Date | null; createdAt: Date; type?: string | null; priority?: string | null; groupKey?: string | null; image?: string | null };
 export function notificationDTO(item: Row): NotificationDTO {
-    return { id: item.id, title: item.title, message: item.message, href: safeNotificationHref(item.href), type: getNotificationType(item.type), priority: item.priority === "high" ? "high" : "normal", groupKey: item.groupKey ?? null, createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null };
+    return { id: item.id, title: item.title, message: item.message, href: safeNotificationHref(item.href), type: getNotificationType(item.type), priority: item.priority === "high" ? "high" : "normal", groupKey: item.groupKey ?? null, image: profileMediaUrl(item.image), createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null };
 }
 const categories = ["Eventos", "Comunidade", "Conexões", "Sistema"] as const;
 export type NotificationPageInput = { before?: string; unread?: boolean; category?: NotificationCategory; limit?: number };
