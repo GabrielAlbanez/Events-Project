@@ -41,8 +41,9 @@ const id = '00000000-0000-4000-8000-000000000001';
     updateMany: async q => {query=q;return {count:1};},
   }};
   const module = {exports:{}};
+  const profileMedia=()=>{const m={exports:{}};new Function('module','exports',ts.transpileModule(fs.readFileSync('lib/profileMediaUrl.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)(m,m.exports);return m.exports;};
   const source=ts.transpileModule(fs.readFileSync('lib/services/notifications.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
-  new Function('require','module','exports',source)(name=>name==='@/lib/prisma'?{__esModule:true,default:store}:name==='@/lib/services/eventReminders'?{runDueRemindersOpportunistically:async()=>{}}:name.includes('notifications/')?load(name):require(name),module,module.exports);
+  new Function('require','module','exports',source)(name=>name==='@/lib/prisma'?{__esModule:true,default:store}:name==='@/lib/profileMediaUrl'?profileMedia():name==='@/lib/services/eventReminders'?{runDueRemindersOpportunistically:async()=>{}}:name.includes('notifications/')?load(name):require(name),module,module.exports);
   const service=module.exports, owner=async()=>({id:'owner',role:'BASIC'});
   assert.equal(await service.getUnreadCount(async()=>null),0);assert.equal(query,undefined);
   assert.equal(await service.getUnreadCount(owner),125);assert.deepEqual(query.where,{userId:'owner',readAt:null});

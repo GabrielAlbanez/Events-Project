@@ -5,7 +5,8 @@ import Link from "next/link";
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import { Bell, X } from "lucide-react";
 import type { NotificationDTO } from "@/types/features";
-import { safeNotificationHref } from "@/lib/notifications/catalog";
+import { isChatNotification, safeNotificationHref } from "@/lib/notifications/catalog";
+import { ProfileAvatar } from "./ProfileAvatar";
 import { NotificationIcon } from "./notifications/NotificationList";
 
 const DISPLAY_MS = 4000;
@@ -89,9 +90,13 @@ function NotificationBanner({ item, onDismiss }: { item: NotificationDTO; onDism
         }}
         className="flex min-w-0 flex-1 items-start gap-3 rounded-xl py-3 pl-3 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-brand">
-          <Bell className="size-4" aria-hidden="true" />
-        </span>
+        {isChatNotification(item) ? (
+          <ProfileAvatar src={item.image} name={item.title} size={36} decorative className="size-9 shrink-0 rounded-full object-cover" fallbackClassName="bg-cta text-xs font-bold leading-none text-cta-foreground" />
+        ) : (
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-brand">
+            <Bell className="size-4" aria-hidden="true" />
+          </span>
+        )}
         <div className="min-w-0 flex-1" role="alert">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate text-sm font-bold">{item.title}</p>
