@@ -836,6 +836,19 @@ model AiUsage {
   @@id([day, feature, provider, outcome])
 }
 
+/// AI search answers by request text (lib/ai/service.ts): the same request is answered by the AI once.
+model AiSearchCache {
+  /// sha256 of version + normalized request + agenda categories/cities.
+  key       String   @id
+  /// Checked SearchIntent, or {"offTopic":true}.
+  intent    Json
+  hits      Int      @default(0)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 /// Cached answers of "Pergunte sobre o evento". Stores only a hash of the question, never its text.
 model AiAnswer {
   eventId      String

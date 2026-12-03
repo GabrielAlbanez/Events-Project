@@ -4,6 +4,8 @@ import { geminiEnabled, textAiEnabled } from "../gemini/client";
 import { imageDimensions, eventRuleFindings } from "../moderation/rules";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import { SEARCH_OFF_TOPIC, SEARCH_TOO_LONG, cleanOptions, guardSearch } from "./searchGuard";
+import { searchCacheText, understandSearch } from "./searchLocal";
+import { countSearchOrigin, type SearchOrigin } from "./usage";
 import * as features from "./features";
 import type { AiResult, EventDraftSuggestion, EventSummary, EventTips, PromoCopy, SearchIntent } from "../../types/ai";
 
@@ -126,14 +128,103 @@ export async function eventTipsWithAi(actor: AiActor, form: FormData, deps: AiSe
 }
 
 // ---------- 4 ----------
+/** Bump when the search prompt or SearchIntent changes, so cached answers are asked again. */
+const SEARCH_CACHE_VERSION = "s1";
+const SEARCH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+type CachedSearch = SearchIntent | "off-topic";
+type SearchCacheDb = {
+  aiSearchCache?: {
+    findUnique(args: { where: { key: string } }): PromiseLike<{ intent: unknown; expiresAt: Date } | null>;
+    upsert(args: { where: { key: string }; create: { key: string; intent: Prisma.InputJsonValue; expiresAt: Date }; update: { intent: Prisma.InputJsonValue; expiresAt: Date } | { hits: { increment: number } } }): PromiseLike<unknown>;
+    update(args: { where: { key: string }; data: { hits: { increment: number } } }): PromiseLike<unknown>;
+    deleteMany(args: { where: { expiresAt: { lt: Date } } }): PromiseLike<unknown>;
+  };
+};
+/** AI answers being computed on this server: the same request at the same moment waits for one answer. */
+const searchesInFlight = new Map<string, Promise<CachedSearch | null>>();
+
+/** The same words with the same agenda options give the same filters (periods are relative: "fim-de-semana", not dates). */
+export function searchCacheKey(query: string, categories: string[], cities: string[]): string {
+  return createHash("sha256").update(JSON.stringify([SEARCH_CACHE_VERSION, searchCacheText(query), [...categories].sort(), [...cities].sort()])).digest("hex");
+}
+function storedSearch(value: unknown, categories: string[], cities: string[]): CachedSearch | null {
+  const data = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  if (!data) return null;
+  if (data.offTopic === true) return "off-topic";
+  const text = (item: unknown, max: number) => typeof item === "string" && item.length <= max ? item : null;
+  const q = text(data.q, 60), understood = text(data.understood, 300), preco = text(data.preco, 6);
+  const periodo = (["todos", "hoje", "fim-de-semana", "mes"] as const).find(item => item === data.periodo);
+  const categoria = text(data.categoria, 60), cidade = text(data.cidade, 60);
+  if (q === null || understood === null || preco === null || !periodo || categoria === null || cidade === null || typeof data.gratis !== "boolean" || typeof data.nearMe !== "boolean" || !Array.isArray(data.termos)) return null;
+  if ((categoria && !categories.includes(categoria)) || (cidade && !cities.includes(cidade))) return null;
+  const termos = data.termos.filter((item): item is string => typeof item === "string" && item.length <= 30).slice(0, 6);
+  return { q, termos, periodo, categoria, cidade, gratis: data.gratis, preco, nearMe: data.nearMe, understood };
+}
+async function readSearchCache(deps: AiServiceDeps, key: string, categories: string[], cities: string[]): Promise<CachedSearch | null> {
+  const cache = (deps.db as unknown as SearchCacheDb).aiSearchCache;
+  if (!cache) return null;
+  try {
+    const row = await cache.findUnique({ where: { key } });
+    if (!row || row.expiresAt <= (deps.now?.() ?? new Date())) return null;
+    const value = storedSearch(row.intent, categories, cities);
+    if (value) void Promise.resolve(cache.update({ where: { key }, data: { hits: { increment: 1 } } })).catch(() => undefined);
+    return value;
+  } catch { return null; }
+}
+async function writeSearchCache(deps: AiServiceDeps, key: string, value: CachedSearch): Promise<void> {
+  const cache = (deps.db as unknown as SearchCacheDb).aiSearchCache;
+  if (!cache) return;
+  const now = deps.now?.() ?? new Date();
+  const intent = (value === "off-topic" ? { offTopic: true } : value) as unknown as Prisma.InputJsonValue;
+  const expiresAt = new Date(now.getTime() + SEARCH_CACHE_TTL_MS);
+  try {
+    await cache.upsert({ where: { key }, create: { key, intent, expiresAt }, update: { intent, expiresAt } });
+    if (Math.random() < 0.05) await cache.deleteMany({ where: { expiresAt: { lt: now } } });
+  } catch { /* the answer is still returned; it will be asked again next time */ }
+}
+
+/**
+ * Natural-language search → home filters. Steps, cheapest first; only the last one spends AI quota:
+ * guard (abuse, size) → local reading (off-topic, or fully understood) → cached AI answer → AI.
+ * Without AI (off, over quota or failing) the local reading is returned, so the search never stops working.
+ */
 export async function searchWithAi(clientKey: string, query: unknown, categories: unknown, deps: AiServiceDeps, cities: unknown = []): Promise<AiResult<SearchIntent>> {
   const guard = guardSearch(query);
   if (!guard.ok) return { ok: false, error: guard.reason === "blocked" ? SEARCH_OFF_TOPIC : guard.reason === "long" ? SEARCH_TOO_LONG : "Escreva o que você procura, por exemplo: show de samba sábado perto de mim." };
-  if (!textEnabled(deps)) return { ok: false, error: AI_OFF };
-  if (!await quota(deps, "search", clientKey)) return { ok: false, error: AI_LIMIT };
-  const intent = await fn(deps, "searchIntent")(guard.q, cleanOptions(categories), deps.now?.() ?? new Date(), { env: deps.env }, cleanOptions(cities));
-  if (intent === "off-topic") return { ok: false, error: SEARCH_OFF_TOPIC };
-  return intent ? { ok: true, data: intent } : { ok: false, error: AI_BUSY };
+  const allowed = cleanOptions(categories), places = cleanOptions(cities);
+  const now = deps.now?.() ?? new Date();
+  const count = (origin: SearchOrigin) => countSearchOrigin(deps.db, origin, now);
+  const local = understandSearch(guard.q, allowed, places);
+  if (local.kind === "off-topic") { await count("blocked"); return { ok: false, error: SEARCH_OFF_TOPIC }; }
+  if (local.kind === "intent") { await count("local"); return { ok: true, data: local.intent }; }
+  const fallback = async (): Promise<AiResult<SearchIntent>> => { await count("fallback"); return { ok: true, data: local.intent }; };
+  const answer = async (value: CachedSearch, origin: SearchOrigin): Promise<AiResult<SearchIntent>> => {
+    if (origin !== "ai") await count(origin);
+    return value === "off-topic" ? { ok: false, error: SEARCH_OFF_TOPIC } : { ok: true, data: value };
+  };
+
+  const key = searchCacheKey(guard.q, allowed, places);
+  const cached = await readSearchCache(deps, key, allowed, places);
+  if (cached) return answer(cached, "cache");
+  const running = searchesInFlight.get(key);
+  if (running) { const value = await running; return value ? answer(value, "cache") : fallback(); }
+  if (!textEnabled(deps)) return fallback();
+  // Registered before any await, so requests arriving meanwhile wait for this answer instead of asking again.
+  const ask = (async () => {
+    if (!await quota(deps, "search", clientKey)) return null;
+    const value = await fn(deps, "searchIntent")(guard.q, allowed, now, { env: deps.env }, places);
+    if (value) await writeSearchCache(deps, key, value);
+    return value;
+  })();
+  searchesInFlight.set(key, ask);
+  try {
+    const value = await ask;
+    return value ? answer(value, "ai") : fallback();
+  } catch {
+    return fallback();
+  } finally {
+    searchesInFlight.delete(key);
+  }
 }
 
 // ---------- 5 ----------

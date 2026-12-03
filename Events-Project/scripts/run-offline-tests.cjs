@@ -33,7 +33,7 @@ const OFFLINE_EXTRA = [
   "verify-install-app.cjs",
   "verify-event-triage.cjs", "verify-bcrypt-deploy.cjs", "verify-home-intro.cjs", "verify-header-avatar.cjs", "verify-chat-notification-ui.cjs", "verify-profile-photo-close.cjs", "verify-triage-timeline.cjs", "verify-triage-timeline-ui.cjs",
   "verify-ai-events-gemini.cjs",
-  "verify-ai-features.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
+  "verify-ai-features.cjs", "verify-ai-search-funnel.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
   "verify-ai-ui.cjs", "verify-ai-review.cjs", "verify-ai-extras.cjs",
   "verify-agenda-groups.cjs",
 ];

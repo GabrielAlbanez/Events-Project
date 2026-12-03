@@ -267,9 +267,15 @@ section("service.search-guard-before-quota", async () => {
   assert.match((await service.searchWithAi("k", "x".repeat(501), [], deps)).error, /500/);
   assert.equal(asked, 0);
   assert.match((await service.searchWithAi("k", "qual a capital da França", [], deps)).error, /só ajudo a encontrar eventos/);
-  for (let i = 0; i < 25; i++) await service.searchWithAi("abuso", "samba", [], deps);
-  assert.match((await service.searchWithAi("abuso", "samba", [], deps)).error, /muitas vezes/);
-  assert.ok(asked <= 21);
+  // Each request needs the AI (unknown words) and is different (no cache): the per-person limit stops the AI calls,
+  // and the search keeps answering with the reading made without AI.
+  asked = 0;
+  deps.ai.searchIntent = async () => { asked++; return null; };
+  for (let i = 0; i < 25; i++) await service.searchWithAi("abuso", `samba lugar${i} vintage`, [], deps);
+  const after = await service.searchWithAi("abuso", "samba lugarx vintage", [], deps);
+  assert.equal(after.ok, true, "sem cota, devolve a busca aproximada");
+  assert.equal(after.data.q, "samba");
+  assert.equal(asked, 20, "a IA para no limite por pessoa");
 });
 
 section("search.terms-are-clean", async () => {
@@ -302,8 +308,8 @@ section("service.search-input", async () => {
   const db = memoryDb();
   const deps = { db, env: ENV, now: () => NOW, ai: { searchIntent: async (q, cats) => ({ q, periodo: "todos", categoria: cats[0] ?? "", gratis: false, preco: "", nearMe: false, understood: "ok" }) } };
   assert.equal((await service.searchWithAi("k", "a", [], deps)).ok, false);
-  const r = await service.searchWithAi("k", "samba", ["Música", 3, null], deps);
-  assert.equal(r.data.categoria, "Música");
+  const r = await service.searchWithAi("k", "samba com amigos antigos", ["Música", 3, null], deps);
+  assert.equal(r.data.categoria, "Música", "pedido que precisa da IA recebe só categorias limpas");
 });
 
 section("service.summary-cache", async () => {

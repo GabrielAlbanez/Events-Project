@@ -22,6 +22,10 @@ const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeatur
   { id: "ask", tag: "ai-ask", label: "Pergunte sobre o evento", quota: "ask" },
   { id: "plan", tag: "ai-plan", label: "Monte meu rolê", quota: "plan" },
   { id: "search", tag: "ai-search", label: "Buscar com IA", quota: "search" },
+  { id: "search-local", tag: "", label: "Buscar com IA: entendida sem IA" },
+  { id: "search-cache", tag: "", label: "Buscar com IA: resposta reaproveitada" },
+  { id: "search-fallback", tag: "", label: "Buscar com IA: busca aproximada (sem IA)" },
+  { id: "search-blocked", tag: "", label: "Buscar com IA: barrada antes da IA" },
   { id: "summary", tag: "ai-summary", label: "Resumo rápido", quota: "summary" },
   { id: "draft", tag: "ai-draft", label: "Escrever com IA", quota: "draft" },
   { id: "promo", tag: "ai-promo", label: "Divulgação pronta", quota: "promo" },
@@ -35,6 +39,17 @@ const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeatur
 ];
 
 const isBackup = (provider: string) => provider === "groq";
+/** Rows of searches answered without calling any AI provider. */
+const NO_AI = "eventmap";
+
+export type SearchOrigin = "local" | "cache" | "fallback" | "blocked" | "ai";
+/** Counts one search answered without spending AI (AI calls are already counted by the AI client). Never throws. */
+export async function countSearchOrigin(db: unknown, origin: SearchOrigin, now: Date = new Date()): Promise<void> {
+  const store = (db as Partial<AiUsageDb> | null)?.aiUsage;
+  if (origin === "ai" || !store) return;
+  const key = { day: dayOf(now.getTime()), feature: "search-" + origin, provider: NO_AI, outcome: "ok" };
+  await Promise.resolve(store.upsert({ where: { day_feature_provider_outcome: key }, create: { ...key, count: 1 }, update: { count: { increment: 1 } } })).catch(() => undefined);
+}
 
 /**
  * One row per call, not per attempt: the provider that answered, or the last one tried.
@@ -42,7 +57,7 @@ const isBackup = (provider: string) => provider === "groq";
  */
 export function aiUsageStore(db: AiUsageDb, now: () => Date = () => new Date()): AiUsageSink {
   return async (tag: string, attempts: AiAttempt[]) => {
-    const feature = FEATURES.find(item => item.tag === tag)?.id;
+    const feature = tag ? FEATURES.find(item => item.tag === tag)?.id : undefined;
     const final = attempts[attempts.length - 1];
     if (!feature || !final) return;
     const key = { day: dayOf(now().getTime()), feature, provider: final.provider, outcome: final.outcome.slice(0, 20) };
@@ -68,6 +83,7 @@ export async function aiUsageReport(db: ReportDb, now: Date = new Date(), env: R
   return {
     providers: { gemini: geminiEnabled(env), groq: groqEnabled(env) },
     features,
-    days: days.map(day => ({ day, ...total(rows.filter(row => row.day === day)) })),
+    // Daily totals are real AI calls only.
+    days: days.map(day => ({ day, ...total(rows.filter(row => row.day === day && row.provider !== NO_AI)) })),
   };
 }

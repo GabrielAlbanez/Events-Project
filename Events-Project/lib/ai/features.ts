@@ -1,4 +1,5 @@
 import { geminiText, type GeminiDeps } from "../gemini/client";
+import { describeIntent, matchCity } from "./searchLocal";
 import { eventCategories } from "../../types/features";
 import { SEARCH_MAX_CHARS, cleanOptions, cleanSearchText } from "./searchGuard";
 import type { EventDraftSuggestion, EventSummary, EventTips, PromoCopy, SearchIntent } from "../../types/ai";
@@ -169,21 +170,6 @@ const searchSchema = {
   },
   required: ["escopo", "q", "termos", "periodo", "categoria", "cidade", "gratis", "precoMax", "pertoDeMim"],
 };
-const PERIOD_LABELS: Record<SearchIntent["periodo"], string> = { todos: "", hoje: "hoje", "fim-de-semana": "fim de semana", mes: "este mês" };
-
-/** Written from the checked filters, never by the model, so it always says what is really applied. */
-function describeIntent(intent: Omit<SearchIntent, "understood">): string {
-  return [intent.q, intent.categoria, intent.cidade, PERIOD_LABELS[intent.periodo], intent.gratis ? "grátis" : intent.preco ? `até R$ ${intent.preco}` : "", intent.nearMe ? "perto de você" : ""].filter(Boolean).join(" · ") || "todos os eventos";
-}
-
-/** "Campinas" also matches the agenda's "Campinas, SP"; anything outside the list is dropped. */
-function matchCity(places: string[], value: string): string {
-  const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
-  const wanted = plain(value);
-  if (!wanted) return "";
-  return places.find(item => plain(item) === wanted) ?? places.find(item => plain(item.split(",")[0]) === plain(wanted.split(/,| - /)[0])) ?? "";
-}
-
 /** "off-topic" when the request is not about finding events; null when the AI failed. */
 export async function searchIntent(query: string, categories: string[], now: Date, deps: GeminiDeps = {}, cities: string[] = []): Promise<SearchIntent | "off-topic" | null> {
   const allowed = cleanOptions(categories);
