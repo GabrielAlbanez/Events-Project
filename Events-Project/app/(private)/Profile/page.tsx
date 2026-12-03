@@ -57,6 +57,8 @@ export default function Profile() {
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [previewImage, setPreviewImage] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // iOS Safari can freeze the modal exit animation on its "sending" frame; a saved photo remounts it instead.
+  const [photoModalKey, setPhotoModalKey] = useState(0);
   const [bio, setBio] = useState("");
   const [contactUrl, setContactUrl] = useState("");
   const [publicProfileLoading, setPublicProfileLoading] = useState(false);
@@ -185,6 +187,7 @@ export default function Profile() {
       await user.update();
       socket?.emit("request-update-users");
       toast.success("Foto atualizada com sucesso!");
+      setPhotoModalKey((current) => current + 1);
       setIsModalOpen(false);
       setSelectedImage(null);
       setPreviewImage("");
@@ -265,7 +268,7 @@ export default function Profile() {
         </div>
       </div>
       <PhotoCropDialog file={cropFile} onCancel={() => setCropFile(null)} onConfirm={handleCroppedImage} />
-      <ModalUniversal open={isModalOpen} onClose={closeImageModal} title="Confirmar foto do perfil" imageSrc={previewImage} onConfirm={handleConfirmImage} pending={isImagePending} error={imageError} />
+      <ModalUniversal key={photoModalKey} open={isModalOpen} onClose={closeImageModal} title="Confirmar foto do perfil" imageSrc={previewImage} onConfirm={handleConfirmImage} pending={isImagePending} error={imageError} />
     </div>
   );
 }
