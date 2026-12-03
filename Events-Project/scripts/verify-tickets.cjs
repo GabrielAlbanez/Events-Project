@@ -1067,8 +1067,11 @@ function checkWiring() {
   // Production runtime reads EVENTMAP_PRODUCTION_DATABASE_URL (lib/prisma.ts); migrations must target that same database.
   const migrate = fs.readFileSync("scripts/migrate-on-production.cjs", "utf8");
   assert.match(fs.readFileSync("lib/prisma.ts", "utf8"), /EVENTMAP_PRODUCTION_DATABASE_URL/);
-  assert.match(migrate, /DATABASE_URL: process\.env\.EVENTMAP_PRODUCTION_DATABASE_URL/, "migrations run against the runtime production database");
-  const { schemaUpToDate } = require(path.resolve("scripts/migrate-on-production.cjs"));
+  assert.match(migrate, /EVENTMAP_MIGRATION_DATABASE_URL \|\| env\.EVENTMAP_PRODUCTION_DATABASE_URL/, "migrations run against the runtime production database (or its owner role)");
+  assert.match(migrate, /DATABASE_URL: url/);
+  const { schemaUpToDate, migrationUrl } = require(path.resolve("scripts/migrate-on-production.cjs"));
+  assert.equal(migrationUrl({ EVENTMAP_PRODUCTION_DATABASE_URL: "app", EVENTMAP_MIGRATION_DATABASE_URL: "owner" }), "owner", "migration role used when configured");
+  assert.equal(migrationUrl({ EVENTMAP_PRODUCTION_DATABASE_URL: "app" }), "app", "falls back to the runtime URL");
   assert.equal(schemaUpToDate({ status: 0, stdout: ["19 migrations found in prisma/migrations", "", "Database schema is up to date!"].join("\n") }), true, "nothing pending: skip migrate deploy (no advisory lock)");
   assert.equal(schemaUpToDate({ status: 1, stdout: ["Following migration have not yet been applied:", "20990101_x"].join("\n") }), false, "pending migrations still run");
   assert.equal(schemaUpToDate({ status: 1, stderr: "Error: P1001: Can't reach database server" }), false, "errors fall through to migrate deploy");

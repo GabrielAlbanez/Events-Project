@@ -222,6 +222,24 @@ test("security.ipv6-clients-share-a-64", () => {
   assert.equal(ipv6Prefix("lixo"), "lixo");
 });
 
+test("security.options-come-from-the-server", () => {
+  const { catalogOptions } = load("lib/eventCity.ts");
+  const options = catalogOptions([
+    { category: "Música", endereco: "Rua A, 10 - Centro, Campinas - SP, 13000-000, Brasil" },
+    { category: "Música", endereco: "Arena Campinas, SP" },
+    { category: "Cultura", endereco: "Rua B, Valinhos - SP" },
+    { category: "", endereco: "sem cidade" },
+  ]);
+  assert.deepEqual(options.categories, ["Música", "Cultura"]);
+  assert.deepEqual(options.cities, ["Campinas, SP", "Valinhos, SP"], "nome com local na frente cai na cidade conhecida");
+  const fs = require("node:fs"), path = require("node:path");
+  const route = fs.readFileSync(path.join(__dirname, "..", "app", "api", "ai", "search", "route.ts"), "utf8");
+  assert.match(route, /loadSearchOptions\(\)/);
+  assert.doesNotMatch(route, /value\.(categories|cities)/, "listas enviadas pela página são ignoradas");
+  const home = fs.readFileSync(path.join(__dirname, "..", "components", "MyComponents", "home", "HomeDiscoveryClient.tsx"), "utf8");
+  assert.match(home, /catalogOptions\(events\)/, "a página usa o mesmo montador de listas");
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

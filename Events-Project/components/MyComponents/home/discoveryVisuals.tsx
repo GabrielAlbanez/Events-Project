@@ -31,39 +31,7 @@ export function categoryVisual(category: string): CategoryVisual {
   return categoryVisuals[normalize(category)] ?? fallbackVisual;
 }
 
-/**
- * "Rua X, 10 - Centro, Campinas - SP, 13000-000, Brasil" or "Rua X, Campinas, SP" → "Campinas, SP".
- * Returns null when the address has no recognizable city/UF pair (it is only a display/filter hint).
- */
-export function eventCity(address: string | null | undefined): string | null {
-  if (!address) return null;
-  const parts = address.split(",").map((part) => part.trim()).filter(Boolean);
-  for (let index = parts.length - 1; index >= 0; index--) {
-    const joined = /^([^\d]+?)\s+-\s+([A-Z]{2})$/.exec(parts[index]);
-    if (joined) return `${joined[1].trim()}, ${joined[2]}`;
-    if (/^[A-Z]{2}$/.test(parts[index]) && index > 0 && !/\d/.test(parts[index - 1])) {
-      const city = parts[index - 1].split(" - ").pop()?.trim();
-      if (city) return `${city}, ${parts[index]}`;
-    }
-  }
-  return null;
-}
-
-/**
- * "Arena Campinas, SP" → "Campinas, SP" when the trailing words match a city already parsed from another address
- * (venue names often precede " - UF"). Unknown multi-word names are kept as they are.
- */
-export function resolveCity(name: string | null, known: ReadonlySet<string>): string | null {
-  if (!name) return null;
-  const comma = name.lastIndexOf(", ");
-  const words = name.slice(0, comma).split(/\s+/);
-  const uf = name.slice(comma + 2);
-  for (let start = 1; start < words.length; start++) {
-    const candidate = `${words.slice(start).join(" ")}, ${uf}`;
-    if (known.has(candidate)) return candidate;
-  }
-  return name;
-}
+export { eventCity, resolveCity } from "@/lib/eventCity";
 
 const monthFormat = new Intl.DateTimeFormat("pt-BR", { month: "short" });
 const fullFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full" });

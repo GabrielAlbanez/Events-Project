@@ -15,6 +15,11 @@ function schemaUpToDate(status) {
   return Boolean(status && !status.error && status.status === 0 && /Database schema is up to date/i.test(`${status.stdout || ""}\n${status.stderr || ""}`));
 }
 
+/** The migration role when configured, otherwise the runtime URL (previous behavior). Never logged. */
+function migrationUrl(env) {
+  return env.EVENTMAP_MIGRATION_DATABASE_URL || env.EVENTMAP_PRODUCTION_DATABASE_URL || "";
+}
+
 function main() {
   if (process.env.VERCEL_ENV !== "production") {
     console.log("[migrate] skipped (VERCEL_ENV is not production)");
@@ -23,11 +28,15 @@ function main() {
 
   // The production runtime connects with EVENTMAP_PRODUCTION_DATABASE_URL (lib/prisma.ts), so migrate that same database.
   // Without it, `prisma migrate deploy` would use DATABASE_URL, a different database the site never reads.
-  if (!process.env.EVENTMAP_PRODUCTION_DATABASE_URL) {
+  // EVENTMAP_MIGRATION_DATABASE_URL (optional): the schema owner, used only here, so the runtime URL can be a
+  // role without DDL rights (docs/database-roles.md). Both must point to the same database.
+  const url = migrationUrl(process.env);
+  if (!url) {
     console.error("[migrate] EVENTMAP_PRODUCTION_DATABASE_URL is not set; aborting build so the current deployment stays live.");
     return 1;
   }
-  const env = { ...process.env, DATABASE_URL: process.env.EVENTMAP_PRODUCTION_DATABASE_URL };
+  console.log(`[migrate] using the ${process.env.EVENTMAP_MIGRATION_DATABASE_URL ? "migration" : "runtime"} database role`);
+  const env = { ...process.env, DATABASE_URL: url };
 
   const status = spawnSync("npx", ["prisma", "migrate", "status"], { encoding: "utf8", shell: true, timeout: 60000, env });
   if (schemaUpToDate(status)) {
@@ -48,5 +57,5 @@ function main() {
   return 0;
 }
 
-module.exports = { schemaUpToDate, safe };
+module.exports = { schemaUpToDate, safe, migrationUrl };
 if (require.main === module) process.exit(main());

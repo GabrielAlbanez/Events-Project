@@ -16,6 +16,7 @@ import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHom
 import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
+import { catalogOptions } from "@/lib/eventCity";
 import { prioritizeFeatured } from "@/lib/promotions";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
 import { EventMapAiSearch } from "@/components/MyComponents/ai/EventMapAiSearch";
@@ -248,17 +249,11 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   }, [mapsLoaded, discovery.origin, userPlace, shortAddress]);
   const hasFeatured = listedEvents.some((event) => event.featured);
   /** Cities parsed from the published addresses, most frequent first (a display/filter hint, never geocoded). */
-  const cities = useMemo(() => {
-    const counts = new Map<string, number>();
-    events.forEach((event) => { const name = cityOf(event.endereco); if (name) counts.set(name, (counts.get(name) ?? 0) + 1); });
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([name]) => name);
-  }, [events, cityOf]);
+  /** Same builder as the AI search on the server (lib/eventCity), so both see the same lists. */
+  const options = useMemo(() => catalogOptions(events), [events]);
+  const cities = options.cities;
   /** Real categories present in the catalog, most frequent first. */
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    events.forEach((event) => { if (event.category) counts.set(event.category, (counts.get(event.category) ?? 0) + 1); });
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([name]) => name);
-  }, [events]);
+  const categories = options.categories;
   /** "Buscar com IA" asked for "perto de mim": only then does clearing it also drop the location. */
   const aiNearMe = useRef(false);
   /** City picked by an AI search: a new search or clearing drops only that one. */

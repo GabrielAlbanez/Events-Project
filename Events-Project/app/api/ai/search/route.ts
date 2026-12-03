@@ -7,6 +7,7 @@ import { getAuthenticatedUser } from "@/lib/adminAuth";
 import { CommunityError } from "@/lib/community/common";
 import { readCommunityBody } from "@/lib/community/http";
 import { AI_BUSY, searchWithAi } from "@/lib/ai/service";
+import { loadSearchOptions } from "@/lib/ai/searchOptions";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,9 @@ export async function POST(request: NextRequest) {
     const value = body && typeof body === "object" ? body as Record<string, unknown> : {};
     const user = await getAuthenticatedUser(request).catch(() => null);
     const key = user ? "user:" + user.id : "client:" + client;
-    const result = await searchWithAi(key, value.q, value.categories, { db: prisma }, value.cities);
+    // Categories and cities come from the published catalog, never from the request body.
+    const options = await loadSearchOptions();
+    const result = await searchWithAi(key, value.q, options.categories, { db: prisma }, options.cities);
     return NextResponse.json(result, { status: result.ok ? 200 : 422, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof CommunityError) return NextResponse.json({ ok: false, error: error.message }, { status: error.status, headers: { "Cache-Control": "no-store" } });
