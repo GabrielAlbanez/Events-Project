@@ -82,7 +82,8 @@ export function startNotificationWorker(prisma:PrismaClient, emit:(userId:string
        if(status===404||status===410)await prisma.pushSubscription.deleteMany({where:{id:subscription.id}});else retry=true;
       }
      }
-     if(!retry)await prisma.notification.updateMany({where:{id:notice.id,pushedAt:null},data:{pushedAt:new Date()}});
+     // A chat notice rewritten with a newer message during this send keeps pushedAt null and goes out again.
+     if(!retry)await prisma.notification.updateMany({where:{id:notice.id,pushedAt:null,createdAt:notice.createdAt},data:{pushedAt:new Date()}});
     }
    }
   }catch{console.error("Scheduled event updates temporarily unavailable.");}

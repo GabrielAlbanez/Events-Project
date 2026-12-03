@@ -24,6 +24,25 @@ async function harness(fetch){const handlers={},shown=[],opened=[];const self={l
  }
  for(const href of ['//evil.example','/\\evil.example','/%2fevil.example','javascript:alert(1)']){await h.click(href);assert.equal(h.opened.at(-1),'https://eventmap.example/notificacoes');}
  let attempt=0;h.self.clients.openWindow=async url=>{if(++attempt===1)throw Error('blocked');h.opened.push(url);return {};};await h.click('/eventos/test');assert.equal(h.opened.at(-1),'https://eventmap.example/notificacoes');
+ // Match chat messages: sender name, photo and text, only to the signed-in recipient.
+ const media='0f3c2a1e-5b6d-4c7e-8f90-a1b2c3d4e5f6';
+ const chat={id:'chat1',userId:'owner',type:'CONNECTION',groupKey:'party-message:m1',title:'Isa',message:'Vai cola hj no rolê? Kk',href:'/conversas/m1',image:'/v1/media/profile/'+media};
+ const cp=notificationPushPayload(chat);
+ assert.equal(cp.title,'Isa');assert.equal(cp.message,'Vai cola hj no rolê? Kk');assert.equal(cp.chat,true);assert.equal(cp.image,'/api/profile-media/'+media);
+ assert.equal(notificationPushPayload({...chat,image:'https://lh3.googleusercontent.com/a/x'}).image,'https://lh3.googleusercontent.com/a/x');
+ for(const image of ['javascript:alert(1)','http://evil.example/a.png','//evil.example/a.png',null,undefined])assert.equal(notificationPushPayload({...chat,image}).image,undefined,'unsafe or missing image: '+image);
+ const other=notificationPushPayload({...chat,groupKey:'party-match:m1'});assert.equal(other.title,'EventMap');assert.equal(other.message,'Você tem uma atualização');assert.equal(other.chat,undefined);assert.equal(other.image,undefined);
+ assert.equal(notificationPushPayload({...chat,type:'COMMUNITY'}).title,'EventMap','only CONNECTION chat notices carry details');
+ await h.push(cp);await h.push({...cp,id:'chat2',message:'Outra'});
+ const [c1,c2]=h.shown.slice(-2);
+ assert.equal(c1.title,'Isa');assert.equal(c1.body,'Vai cola hj no rolê? Kk');assert.equal(c1.icon,'/api/profile-media/'+media);assert.equal(c2.body,'Outra');
+ assert.equal(c1.tag,c2.tag,'one notification per conversation is replaced');assert.equal(c2.renotify,false,'replacements stay silent');
+ await h.push({...cp,id:'chat3',href:'/conversas/m2'});assert.notEqual(h.shown.at(-1).tag,c1.tag,'different conversations stack');
+ for(const image of ['javascript:alert(1)','http://evil.example/a.png','//evil.example/a.png']){await h.push({...cp,image});assert.equal(h.shown.at(-1).icon,'/branding/notification-icon.png');}
+ await h.push({...cp,type:'COMMUNITY'});assert.equal(h.shown.at(-1).title,'EventMap','a forged chat flag on another type stays generic');
+ for(const fetch of [async()=>{throw Error('offline')},async()=>({ok:true,json:async()=>({user:{id:'other'}})})]){const g=await harness(fetch);await g.push(cp);assert.equal(g.shown[0].title,'EventMap');assert.equal(g.shown[0].body,'Você tem uma atualização');assert.equal(g.shown[0].icon,'/branding/notification-icon.png');}
  assert.ok(!fs.readFileSync('public/sw.js','utf8').includes('addEventListener("fetch"'));
+ assert.ok(fs.readFileSync('server/notificationWorker.mts','utf8').includes('updateMany({where:{id:notice.id,pushedAt:null,createdAt:notice.createdAt}'),'a notice rewritten during a send is pushed again');
+ console.log('PASS push chat: sender name, photo and text for the signed-in recipient only, safe icons, one silent notification per conversation.');
  console.log('PASS push: seven type policies, bounds, generic fallback on offline/wrong session, navigation without session, safe destinations, fallback window and stable tags.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
