@@ -54,6 +54,11 @@ assert.match(banners, /line-clamp-2 break-words/, "banner message clamps to 2 li
 const bell = read("components/MyComponents/NotificationBell.tsx");
 assert.match(bell, /<NotificationList compact items=\{items\}/);
 assert.match(bell, /<NotificationBanners items=/);
+// A chat notice is rewritten in place (same id, newer createdAt): dedupe banners by id + createdAt so each new message is announced.
+assert.match(bell, /const fresh = recent\.filter\(item => !item\.readAt && !seen\.has\(`\$\{item\.id\}:\$\{item\.createdAt\}`\)\);/, "bell checks seen by id + createdAt");
+assert.match(bell, /recent\.forEach\(item => seen\.add\(`\$\{item\.id\}:\$\{item\.createdAt\}`\)\);/, "bell records id + createdAt");
+assert.doesNotMatch(bell, /seen\.(has|add)\(item\.id\)/, "bell no longer dedupes by id alone");
+assert.match(bell, /if \(seen\.size > 500\) \{ const keep = Array\.from\(seen\)\.slice\(-250\);/, "seen trimming kept");
 
 // 5) Service selects image and maps it to a displayable URL.
 const service = read("lib/services/notifications.ts");
