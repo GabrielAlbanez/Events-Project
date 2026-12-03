@@ -55,7 +55,7 @@ function findAll(node, predicate, found = []) {
   let rows = [];
   const prisma = { events: { findMany: async query => { calls.push(query); return typeof rows === "function" ? rows(query) : rows; }, findFirst: async query => { calls.push(query); return rows[0] ?? null; } } };
   const queries = load("lib/eventQueries.ts", { react: { cache: fn => fn }, "@/lib/prisma": { __esModule: true, default: prisma }, "@/lib/eventImageUrl": images, "@/types": {}, "@/lib/promotions": load("lib/promotions.ts", { "@/lib/eventTime": load("lib/eventTime.ts") }) });
-  const historicFields = ["id", "nome", "banner", "carrossel", "descricao", "organizerName", "dataInicio", "dataFim", "linkParaCompra", "endereco", "userId", "validate", "status", "category", "priceCents", "isFree", "lat", "lng", "startTime", "endTime", "timezone", "capacity", "ageRating", "accessibilityInfo", "participationInfo", "validatedAt", "aiImport", "user"];
+  const historicFields = ["id", "nome", "banner", "carrossel", "descricao", "organizerName", "dataInicio", "dataFim", "linkParaCompra", "endereco", "userId", "validate", "status", "category", "priceCents", "isFree", "lat", "lng", "startTime", "endTime", "timezone", "capacity", "ageRating", "accessibilityInfo", "participationInfo", "validatedAt", "recurrenceSeriesId", "aiImport", "user"];
   assert.deepEqual(Object.keys(queries.publicEventSelect).sort(), [...historicFields].sort(), "default /api/AllEvents fields kept for existing consumers");
   assert.deepEqual(Object.keys(queries.publicEventSelect.user.select).sort(), ["id", "image", "name"], "user exposes only public fields");
   assert.equal(Object.hasOwn(queries.publicEventSelect, "validator"), false, "reviewer identity is not part of the public catalog");

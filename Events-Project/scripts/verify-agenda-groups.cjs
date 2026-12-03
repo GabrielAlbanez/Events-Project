@@ -127,3 +127,11 @@ console.log("PASS agenda groups: recurring merge by series or name+address, next
   assert.equal(order[0].to, "2026-12-04");
   assert.equal(order[2].from, "2026-12-07");
 }
+
+// The public API sends the series id, so recurring dates merge by series instead of by name.
+{
+  const queries = require("node:fs").readFileSync(require("node:path").join(__dirname, "../lib/eventQueries.ts"), "utf8");
+  const select = name => queries.slice(queries.indexOf(`export const ${name} = {`), queries.indexOf("} satisfies", queries.indexOf(`export const ${name} = {`)));
+  assert.match(select("publicEventSelect"), /recurrenceSeriesId: true/, "full public select sends the series id");
+  assert.match(select("publicEventCardSelect"), /recurrenceSeriesId: true/, "card select sends the series id");
+}

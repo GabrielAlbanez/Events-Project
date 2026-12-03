@@ -65,6 +65,8 @@ export type Evento = {
   favoriteCount?: number;
   /** Running paid highlight, computed on the server. Absent means not featured. */
   featured?: boolean;
+  /** Same id on every date of a recurring event; the agenda merges them into one card. */
+  recurrenceSeriesId?: string | null;
 };
 
 /** Result of the automatic event triage shown to admins: GREEN published, YELLOW sent back, RED needs a person. */
