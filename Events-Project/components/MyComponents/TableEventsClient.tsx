@@ -1,5 +1,5 @@
 "use client";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type SyntheticEvent } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Clock, LayoutGrid, MapPin, Tag } from "lucide-react";
 import { Evento } from "@/types";
@@ -29,14 +29,34 @@ const longDay = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeri
 const dayFromKey = (key: string) => { const [year, month, day] = key.split("-").map(Number); return new Date(year, month - 1, day); };
 const compactDay = (key: string) => shortDay.format(dayFromKey(key)).replace(/\./g, "").replace(" de ", " ");
 
+/** Banner usable as a CSS background (same rule as HomeEventImage); null falls back to the sharp image only. */
+function backdropUrl(banner: string | null | undefined): string | null {
+  const value = typeof banner === "string" ? banner.trim() : "";
+  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return value;
+  if (/^https?:\/\//i.test(value)) { try { const url = new URL(value); return url.hostname && !url.username && !url.password ? url.href : null; } catch { return null; } }
+  return null;
+}
+
+const backdropFilter = "blur(22px) brightness(.72) saturate(1.25)";
+
 /**
- * Whole cover without cropping text posters: the image is contained over a blurred, darkened copy of itself,
- * so the box is always filled (no empty band in either theme). Falls back to the branded photos via HomeEventImage.
+ * Cover that never crops text posters: artwork with about the box's shape fills it (light crop at most);
+ * posters (portrait, square, very wide) are contained over a blurred copy of themselves.
+ * The blur is a CSS background on a plain span: Safari on iOS skipped `filter` on the absolutely positioned <img>,
+ * which left a dark band around contained covers.
  */
 function EventCover({ event, sizes, className = "", priority = false, zoom = true }: { event: Evento; sizes: string; className?: string; priority?: boolean; zoom?: boolean }) {
-  return <span className={"relative block overflow-hidden bg-[#0d1120] " + className}>
-    <span aria-hidden="true" className="absolute inset-0"><HomeEventImage banner={event.banner} category={event.category} index={0} sizes="96px" className="scale-125 object-cover blur-2xl brightness-[.7] saturate-[1.3]" /></span>
-    <HomeEventImage banner={event.banner} category={event.category} index={0} sizes={sizes} priority={priority} className={"object-contain" + (zoom ? " motion-safe:transition-transform motion-safe:duration-500 [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:scale-[1.03]" : "")} />
+  const [fill, setFill] = useState(false);
+  const backdrop = backdropUrl(event.banner);
+  const onLoad = (load: SyntheticEvent<HTMLImageElement>) => {
+    const image = load.currentTarget, box = image.parentElement;
+    if (!image.naturalWidth || !image.naturalHeight || !box?.clientWidth || !box.clientHeight) return;
+    const shape = (image.naturalWidth / image.naturalHeight) / (box.clientWidth / box.clientHeight);
+    setFill(shape > 0.78 && shape < 1.32);
+  };
+  return <span className={"relative block overflow-hidden bg-[#1a1f33] " + className}>
+    {backdrop && !fill && <span aria-hidden="true" className="absolute -inset-6 bg-cover bg-center opacity-80" style={{ backgroundImage: `url(${JSON.stringify(backdrop)})`, filter: backdropFilter, WebkitFilter: backdropFilter, transform: "translateZ(0)" }} />}
+    <HomeEventImage banner={event.banner} category={event.category} index={0} sizes={sizes} priority={priority} onLoad={onLoad} className={(fill ? "object-cover" : "object-contain") + (zoom ? " motion-safe:transition-transform motion-safe:duration-500 [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:scale-[1.03]" : "")} />
   </span>;
 }
 
@@ -102,7 +122,8 @@ export function EventCards({ events }: { events: Evento[] }) {
 }
 
 /** Sticky heading under the site header and the agenda toolbar (`--agenda-sticky-top`, set by the page). */
-const stickyHeading = "sticky top-[var(--agenda-sticky-top,var(--site-header-height,76px))] z-20 -mx-4 bg-background px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10";
+/** Sticky from md up only: on phones two stacked sticky layers left seams on iOS Safari and covered too much of the screen. */
+const stickyHeading = "-mx-4 bg-background px-4 py-3 sm:-mx-6 sm:px-6 md:sticky md:top-[var(--agenda-sticky-top,var(--site-header-height,76px))] md:z-20 lg:-mx-10 lg:px-10";
 function sectionHint(section: AgendaSection<Evento>): string | null {
   if (!section.from) return null;
   if (section.id === "hoje") return longDay.format(dayFromKey(section.from));

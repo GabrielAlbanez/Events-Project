@@ -17,7 +17,9 @@
 @media (min-width:640px) { .toolbarWrap { margin-inline:-24px; padding-inline:24px; } }
 @media (min-width:1024px) { .toolbarWrap { margin-inline:-40px; padding-inline:40px; } }
 .toolbar { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid hsl(var(--border)/.85); border-radius:20px; background:hsl(var(--card)); box-shadow:var(--em-shadow-card); transition:box-shadow .2s ease; }
-.toolbarWrap[data-stuck="true"] .toolbar { box-shadow:var(--em-shadow-elevated); }
+/* While stuck: no soft shadow (iOS Safari clipped it into a hard dark line at the strip edge); a hairline under the strip instead. */
+.toolbarWrap[data-stuck="true"] { box-shadow:0 1px 0 hsl(var(--border)); }
+.toolbarWrap[data-stuck="true"] .toolbar { box-shadow:none; }
 @media (min-width:1024px) { .toolbar { flex-wrap:nowrap; } }
 .toolbarSkeleton { flex-wrap:nowrap; }
 
