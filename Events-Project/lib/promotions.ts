@@ -17,6 +17,12 @@ export const OPEN_PROMOTION_STATUSES: PromotionStatusValue[] = ["PENDING_PAYMENT
 export const MAX_FEATURED_ON_TOP = 3;
 export const PROMOTION_NOTE_MAX = 200;
 export const PROMOTION_REASON_MAX = 300;
+/** Courtesy highlight granted by an admin: free, never sold, recorded under this package id. */
+export const ADMIN_PROMOTION_PACKAGE_ID = "admin";
+export const ADMIN_PROMOTION_MAX_DAYS = 30;
+export function isCourtesyPromotion(packageId: string): boolean {
+  return packageId === ADMIN_PROMOTION_PACKAGE_ID;
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DISPLAY_TIMEZONE = "America/Sao_Paulo";
 
@@ -85,6 +91,12 @@ type PromotableEvent = { userId?: string | null; status?: string | null; dataFim
 export function promotionEligibility(event: PromotableEvent | null, userId: string, now: Date): string | null {
   if (!event) return "Evento não encontrado.";
   if (!event.userId || event.userId !== userId) return "Somente o organizador do evento pode destacá-lo.";
+  return eventPromotionBlock(event, now);
+}
+
+/** Why this event cannot be highlighted by anyone right now (not published or already ended), or null. */
+export function eventPromotionBlock(event: PromotableEvent | null, now: Date): string | null {
+  if (!event) return "Evento não encontrado.";
   if (event.status !== "PUBLISHED") return "Somente eventos publicados podem ser destacados.";
   const end = eventInstant(event.dataFim.slice(0, 10), event.endTime, event.timezone || DISPLAY_TIMEZONE, "23:59");
   if (end && end.getTime() <= now.getTime()) return "Este evento já foi encerrado.";

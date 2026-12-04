@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { ADMIN_PROMOTION_PACKAGE_ID } from "@/lib/promotions";
 import type { GrowthRange } from "@/lib/growth/marketing";
 
 export type GrowthFunnel = {
@@ -24,7 +25,7 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
     prisma.marketingMetric.findMany({ where: { day: { gte: fromDay, lte: toDay } }, select: { day: true, key: true, count: true } }),
     prisma.eventHistory.findMany({ where: { action: "CREATED", createdAt: { gte: from } }, select: { promoterId: true } }),
     prisma.ticketOrder.findMany({ where: { status: "PAID", paidAt: { gte: from } }, select: { unitCents: true, quantity: true, discountCents: true, feeCents: true } }),
-    prisma.eventPromotion.findMany({ where: { status: "ACTIVE", reviewedAt: { gte: from } }, select: { amountCents: true } }),
+    prisma.eventPromotion.findMany({ where: { status: "ACTIVE", reviewedAt: { gte: from }, packageId: { not: ADMIN_PROMOTION_PACKAGE_ID } }, select: { amountCents: true } }),
   ]);
   const promoters = [...new Set(created.map((row) => row.promoterId).filter((id): id is string => !!id))];
   const earlier = promoters.length

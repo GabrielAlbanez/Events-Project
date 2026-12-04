@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { toast } from "react-toastify";
-import { AlertCircle, CheckCircle2, Inbox, Loader2, Sparkles } from "lucide-react";
-import { listPromotionReview, reviewPromotion } from "@/app/(actions)/promotions/action";
+import { AlertCircle, CheckCircle2, Gift, Inbox, Loader2, Sparkles } from "lucide-react";
+import { endCourtesyPromotion, listPromotionReview, reviewPromotion } from "@/app/(actions)/promotions/action";
 import type { PromotionActiveItem, PromotionQueueItem } from "@/lib/services/promotions";
 import { PROMOTION_REASON_MAX, STALE_PROMOTION_ORDER_HOURS, formatPromotionAmount, formatPromotionDate, isStalePromotionOrder } from "@/lib/promotions";
 import { useSocket } from "@/context/SocketContext";
@@ -27,6 +27,7 @@ export default function AdminPromotions() {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [actionError, setActionError] = useState("");
+  const [endingId, setEndingId] = useState<string | null>(null);
   const request = useRef(0);
 
   const load = useCallback(async () => {
@@ -61,6 +62,25 @@ export default function AdminPromotions() {
       await load();
     } catch {
       fail("Não foi possível registrar a decisão. Tente novamente.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Only courtesy highlights can be ended here; paid ones never show the button.
+  const endCourtesy = async (item: PromotionActiveItem) => {
+    if (busyId || !item.courtesy) return;
+    setBusyId(item.id);
+    try {
+      const result = await endCourtesyPromotion({ promotionId: item.id });
+      if (!result.success) { toast.error(result.message, { toastId: `promotion-end:${result.message}` }); return; }
+      toast.success(result.message, { role: "status" });
+      setEndingId(null);
+      // Catalog, home and map drop the highlight in real time.
+      socket.emit("create-event");
+      await load();
+    } catch {
+      toast.error("Não foi possível encerrar a cortesia. Tente novamente.", { toastId: "promotion-end" });
     } finally {
       setBusyId(null);
     }
@@ -123,7 +143,10 @@ export default function AdminPromotions() {
             <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Destaques pagos</h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Confira o Pix pelo identificador do pedido antes de confirmar. A decisão fica registrada com seu usuário e horário.</p>
           </div>
-          <Button type="button" variant="outline" className="min-h-11" disabled={loading} onClick={() => void load()}>Atualizar</Button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button asChild variant="cta" className="min-h-11"><Link href="/admin/destaques/destacar"><Gift aria-hidden="true" />Destacar um evento</Link></Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={loading} onClick={() => void load()}>Atualizar</Button>
+          </div>
         </header>
 
 
@@ -169,12 +192,28 @@ export default function AdminPromotions() {
                   {active.map((item) => {
                     const scheduled = item.startsAt != null && new Date(item.startsAt).getTime() > Date.now();
                     return (
-                      <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                        <div className="min-w-0"><Link href={`/eventos/${encodeURIComponent(item.event.id)}`} className="break-words font-medium hover:text-brand hover:underline">{item.event.nome}</Link><p className="text-xs text-muted-foreground"><span className="font-mono">{item.code}</span> · {item.days} dias</p></div>
-                        <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold " + (scheduled ? "bg-primary/10 text-brand" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200")}>
-                          {!scheduled && <CheckCircle2 className="size-3.5" aria-hidden="true" />}
-                          {scheduled && item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}{item.endsAt ? `até ${formatPromotionDate(item.endsAt)}` : ""}
-                        </span>
+                      <li key={item.id} className="py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0"><Link href={`/eventos/${encodeURIComponent(item.event.id)}`} className="break-words font-medium hover:text-brand hover:underline">{item.event.nome}</Link><p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><span><span className="font-mono">{item.code}</span> · {item.days} dias</span>{item.courtesy && <span className="inline-flex items-center gap-1 rounded-full bg-cta px-2 py-0.5 text-[11px] font-semibold text-cta-foreground"><Gift className="size-3" aria-hidden="true" />Cortesia</span>}</p></div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold " + (scheduled ? "bg-primary/10 text-brand" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200")}>
+                              {!scheduled && <CheckCircle2 className="size-3.5" aria-hidden="true" />}
+                              {scheduled && item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}{item.endsAt ? `até ${formatPromotionDate(item.endsAt)}` : ""}
+                            </span>
+                            {item.courtesy && endingId !== item.id && (
+                              <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={Boolean(busyId)} aria-label={`Encerrar cortesia de ${item.event.nome}`} onClick={() => setEndingId(item.id)}>Encerrar</Button>
+                            )}
+                          </div>
+                        </div>
+                        {item.courtesy && endingId === item.id && (
+                          <div role="group" aria-label={`Confirmar encerramento da cortesia de ${item.event.nome}`} className="mt-3 flex flex-col gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm">{scheduled ? "Cancelar esta cortesia agendada? Ela não vai começar." : "Encerrar este destaque agora? O evento sai do destaque na hora."}</p>
+                            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                              <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={busyId === item.id} autoFocus onClick={() => setEndingId(null)}>Voltar</Button>
+                              <Button type="button" variant="destructive" size="sm" className="min-h-11" disabled={Boolean(busyId)} onClick={() => void endCourtesy(item)}>{busyId === item.id ? <><Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />Encerrando...</> : scheduled ? "Confirmar cancelamento" : "Confirmar encerramento"}</Button>
+                            </div>
+                          </div>
+                        )}
                       </li>
                     );
                   })}
