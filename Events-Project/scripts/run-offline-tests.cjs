@@ -36,6 +36,7 @@ const OFFLINE_EXTRA = [
   "verify-ai-features.cjs", "verify-ai-search-funnel.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
   "verify-ai-ui.cjs", "verify-ai-review.cjs", "verify-ai-extras.cjs",
   "verify-agenda-groups.cjs",
+  "verify-admin-highlight-ui.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.

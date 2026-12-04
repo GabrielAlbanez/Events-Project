@@ -4,11 +4,13 @@ import { createNotification, createNotifications } from "@/lib/notifications/cre
 import { notificationCopy } from "@/lib/notifications/catalog";
 import type { ResolveAdminId, ResolveCurrentUser } from "@/lib/services/authContext";
 import {
-  OPEN_PROMOTION_STATUSES, PROMOTION_PACKAGES, computeActivationWindow, formatPromotionAmount, formatPromotionDate,
+  ADMIN_PROMOTION_PACKAGE_ID, OPEN_PROMOTION_STATUSES, PROMOTION_PACKAGES, computeActivationWindow, eventPromotionBlock, isCourtesyPromotion, formatPromotionAmount, formatPromotionDate,
   getPromotionPackage, isPromotionActive, promotionComparisonRange, promotionEligibility, shortPromotionCode, summarizePromotionResult,
   type PromotionPackage, type PromotionResultSummary, type PromotionStatusValue,
 } from "@/lib/promotions";
-import { cancelPromotionSchema, createPromotionSchema, markPromotionPaidSchema, reviewPromotionSchema } from "@/schemas/promotions";
+import {
+  cancelPromotionSchema, createPromotionSchema, endCourtesyPromotionSchema, grantPromotionSchema, markPromotionPaidSchema, promotableSearchSchema, reviewPromotionSchema,
+} from "@/schemas/promotions";
 
 type Clock = () => Date;
 const systemClock: Clock = () => new Date();
@@ -42,7 +44,21 @@ export type PromotionQueueItem = PromotionView & {
 /** Organizer reminder: own unpaid orders only, without contact data. */
 export type PromotionPendingItem = { id: string; code: string; days: number; amountCents: number; createdAt: string; event: { id: string; nome: string } };
 export type PromotionReviewList = { queue: PromotionQueueItem[]; unpaid: PromotionQueueItem[]; active: PromotionActiveItem[] };
-export type PromotionActiveItem = { id: string; code: string; days: number; startsAt: string | null; endsAt: string | null; event: { id: string; nome: string } };
+export type PromotionActiveItem = {
+  id: string; code: string; days: number; startsAt: string | null; endsAt: string | null; event: { id: string; nome: string };
+  packageId: string;
+  /** Granted for free by an admin (can be ended early); paid highlights cannot. */
+  courtesy: boolean;
+};
+/** Event an admin can highlight: published and not ended. No contact data. */
+export type PromotableEventItem = {
+  id: string; nome: string; dataInicio: string;
+  organizer: { id: string; name: string | null } | null;
+  /** End of the running or scheduled highlight chain; null when nothing is booked. */
+  featuredUntil: string | null;
+  featuredNow: boolean;
+};
+export type GrantedPromotion = { id: string; startsAt: string; endsAt: string; notified: boolean };
 
 const viewSelect = {
   id: true, packageId: true, days: true, amountCents: true, status: true, payerNote: true, reviewNote: true,
@@ -244,7 +260,7 @@ export async function listPromotionReview(resolveAdminId: ResolveAdminId, now: C
       prisma.eventPromotion.findMany({ where: { status: "PENDING_PAYMENT" }, orderBy: { createdAt: "desc" }, take: 100, select: queueSelect }),
       prisma.eventPromotion.findMany({
         where: { status: "ACTIVE", endsAt: { gt: current } }, orderBy: { endsAt: "asc" }, take: 100,
-        select: { id: true, days: true, startsAt: true, endsAt: true, event: { select: { id: true, nome: true } } },
+        select: { id: true, days: true, packageId: true, startsAt: true, endsAt: true, event: { select: { id: true, nome: true } } },
       }),
     ]);
     return {
@@ -252,7 +268,10 @@ export async function listPromotionReview(resolveAdminId: ResolveAdminId, now: C
       data: {
         queue: queue.map(toQueueItem),
         unpaid: unpaid.map(toQueueItem),
-        active: active.map((row) => ({ id: row.id, code: shortPromotionCode(row.id), days: row.days, startsAt: iso(row.startsAt), endsAt: iso(row.endsAt), event: row.event })),
+        active: active.map((row) => ({
+          id: row.id, code: shortPromotionCode(row.id), days: row.days, startsAt: iso(row.startsAt), endsAt: iso(row.endsAt), event: row.event,
+          packageId: row.packageId, courtesy: isCourtesyPromotion(row.packageId),
+        })),
       },
     };
   } catch {
@@ -313,6 +332,123 @@ export async function reviewPromotion(rawInput: unknown, resolveAdminId: Resolve
     }, { isolationLevel: "Serializable" });
   } catch {
     console.warn("promotion-review-failed");
+    return genericError;
+  }
+}
+
+const DISPLAY_TIMEZONE = "America/Sao_Paulo";
+const todayKey = (current: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: DISPLAY_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(current);
+
+/** Admin search for events that can get a courtesy highlight: published, not ended, matched by name. */
+export async function searchPromotableEvents(rawQuery: unknown, resolveAdminId: ResolveAdminId, now: Clock = systemClock): Promise<PromotionResult<PromotableEventItem[]>> {
+  if (!await resolveAdminId()) return denied;
+  const parsed = promotableSearchSchema.safeParse(typeof rawQuery === "string" ? rawQuery : "");
+  if (!parsed.success) return { success: false, message: "Busca inválida." };
+  const query = parsed.data;
+  try {
+    const current = now();
+    const rows = await prisma.events.findMany({
+      where: { status: "PUBLISHED", dataFim: { gte: todayKey(current) }, ...(query ? { nome: { contains: query, mode: "insensitive" as const } } : {}) },
+      orderBy: { dataInicio: "asc" }, take: 40,
+      select: { ...eventSelect, dataInicio: true },
+    });
+    const events = rows.filter((row) => !eventPromotionBlock(row, current)).slice(0, 20);
+    const ids = events.map((row) => row.id);
+    const ownerIds = [...new Set(events.map((row) => row.userId).filter((id): id is string => !!id))];
+    const [owners, booked] = ids.length ? await Promise.all([
+      ownerIds.length ? prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+      prisma.eventPromotion.findMany({ where: { eventId: { in: ids }, status: "ACTIVE", endsAt: { gt: current } }, select: { eventId: true, status: true, startsAt: true, endsAt: true } }),
+    ]) : [[], []];
+    return {
+      success: true, message: "",
+      data: events.map((row) => {
+        const chain = booked.filter((item) => item.eventId === row.id);
+        const owner = owners.find((item) => item.id === row.userId);
+        return {
+          id: row.id, nome: row.nome, dataInicio: row.dataInicio,
+          organizer: owner ? { id: owner.id, name: owner.name } : null,
+          featuredUntil: chain.length ? computeActivationWindow(0, current, chain).endsAt.toISOString() : null,
+          featuredNow: chain.some((item) => isPromotionActive(item, current)),
+        };
+      }),
+    };
+  } catch {
+    console.warn("promotion-search-failed");
+    return genericError;
+  }
+}
+
+/** Admin courtesy highlight: free, active at once (or right after the running chain), audited by reviewer and time, and the organizer is told. */
+export async function grantPromotion(rawInput: unknown, resolveAdminId: ResolveAdminId, now: Clock = systemClock): Promise<PromotionResult<GrantedPromotion>> {
+  const adminId = await resolveAdminId();
+  if (!adminId) return denied;
+  const parsed = grantPromotionSchema.safeParse(rawInput);
+  if (!parsed.success) return { success: false, message: "Escolha um evento e de 1 a 30 dias." };
+  const input = parsed.data;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const current = now();
+      const event = await tx.events.findFirst({ where: { id: input.eventId }, select: eventSelect });
+      const block = eventPromotionBlock(event, current);
+      if (block || !event) return { success: false as const, message: block ?? "Evento não encontrado." };
+      const running = await tx.eventPromotion.findMany({ where: { eventId: event.id, status: "ACTIVE", endsAt: { gt: current } }, select: { endsAt: true } });
+      const window = computeActivationWindow(input.days, current, running);
+      const created = await tx.eventPromotion.create({
+        data: {
+          eventId: event.id, userId: event.userId ?? adminId, packageId: ADMIN_PROMOTION_PACKAGE_ID, days: input.days, amountCents: 0,
+          status: "ACTIVE", startsAt: window.startsAt, endsAt: window.endsAt, reviewedBy: adminId, reviewedAt: current,
+        },
+        select: { id: true },
+      });
+      const scheduled = window.startsAt.getTime() > current.getTime();
+      if (event.userId) {
+        await createNotification(tx, notificationCopy({
+          userId: event.userId, type: "SYSTEM" as const, href: ownerHref(event.id), groupKey: `promotion-grant:${created.id}`,
+          title: scheduled ? "Seu evento vai ficar em destaque" : "Seu evento está em destaque",
+          message: scheduled
+            ? `${event.nome} fica em destaque de ${formatPromotionDate(window.startsAt)} até ${formatPromotionDate(window.endsAt)}, cortesia da equipe EventMap.`
+            : `${event.nome} ganhou destaque da equipe EventMap até ${formatPromotionDate(window.endsAt)}.`,
+        }));
+        await tx.communitySignal.create({ data: { room: `user:${event.userId}` } });
+      }
+      return {
+        success: true as const,
+        message: scheduled
+          ? `Destaque agendado de ${formatPromotionDate(window.startsAt)} até ${formatPromotionDate(window.endsAt)}.`
+          : `${event.nome} está em destaque até ${formatPromotionDate(window.endsAt)}.`,
+        data: { id: created.id, startsAt: window.startsAt.toISOString(), endsAt: window.endsAt.toISOString(), notified: Boolean(event.userId) },
+      };
+    }, { isolationLevel: "Serializable" });
+  } catch {
+    console.warn("promotion-grant-failed");
+    return genericError;
+  }
+}
+
+/** Ends a courtesy highlight now (or cancels it if it has not started). Paid highlights are never ended here. */
+export async function endCourtesyPromotion(rawInput: unknown, resolveAdminId: ResolveAdminId, now: Clock = systemClock): Promise<PromotionResult> {
+  if (!await resolveAdminId()) return denied;
+  const parsed = endCourtesyPromotionSchema.safeParse(rawInput);
+  if (!parsed.success) return { success: false, message: "Destaque inválido." };
+  const notEndable = { success: false as const, message: "Esta cortesia já terminou ou não pode ser encerrada aqui." };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const current = now();
+      const row = await tx.eventPromotion.findFirst({
+        where: { id: parsed.data.promotionId, status: "ACTIVE", packageId: ADMIN_PROMOTION_PACKAGE_ID, endsAt: { gt: current } },
+        select: { id: true, startsAt: true },
+      });
+      if (!row) return notEndable;
+      const notStarted = row.startsAt != null && row.startsAt.getTime() > current.getTime();
+      const changed = await tx.eventPromotion.updateMany({
+        where: { id: row.id, status: "ACTIVE", packageId: ADMIN_PROMOTION_PACKAGE_ID },
+        data: notStarted ? { status: "CANCELLED", updatedAt: current } : { endsAt: current, updatedAt: current },
+      });
+      if (!changed.count) return notEndable;
+      return { success: true as const, message: notStarted ? "Cortesia agendada cancelada." : "Destaque encerrado.", data: undefined };
+    }, { isolationLevel: "Serializable" });
+  } catch {
+    console.warn("promotion-end-failed");
     return genericError;
   }
 }

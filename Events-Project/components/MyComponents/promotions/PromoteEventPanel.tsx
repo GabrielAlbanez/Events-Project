@@ -6,7 +6,7 @@ import { toast } from "react-toastify";
 import { AlertCircle, BarChart3, CheckCircle2, Clock3, Copy, Loader2, MapPin, Minus, Sparkles, TrendingDown, TrendingUp, XCircle } from "lucide-react";
 import { cancelPromotionOrder, createPromotionOrder, getPromotionOverview, markPromotionPaid } from "@/app/(actions)/promotions/action";
 import type { PromotionHighlightResult, PromotionOverview, PromotionView } from "@/lib/services/promotions";
-import { PROMOTION_NOTE_MAX, formatPromotionAmount, formatPromotionDate, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
+import { PROMOTION_NOTE_MAX, formatPromotionAmount, formatPromotionDate, isCourtesyPromotion, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FeaturedComparison, type FeaturedPreviewEvent } from "@/components/MyComponents/featured/FeaturedPreview";
@@ -289,7 +289,7 @@ export default function PromoteEventPanel({ eventId, preview }: { eventId: strin
                 <ul className="mt-3 divide-y">
                   {overview.history.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                      <div className="min-w-0"><p className="text-sm font-medium"><span className="font-mono">{item.code}</span> · {item.days} dias · {formatPromotionAmount(item.amountCents)}</p><p className="text-xs text-muted-foreground">{item.status === "ACTIVE" && item.endsAt ? `${item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}até ${formatPromotionDate(item.endsAt)}` : `Criado em ${formatPromotionDate(item.createdAt)}`}</p></div>
+                      <div className="min-w-0"><p className="text-sm font-medium"><span className="font-mono">{item.code}</span> · {item.days} dias · {isCourtesyPromotion(item.packageId) ? "Cortesia do EventMap" : formatPromotionAmount(item.amountCents)}</p><p className="text-xs text-muted-foreground">{item.status === "ACTIVE" && item.endsAt ? `${item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}até ${formatPromotionDate(item.endsAt)}` : `Criado em ${formatPromotionDate(item.createdAt)}`}</p></div>
                       <StatusPill item={item} />
                     </li>
                   ))}
