@@ -26,6 +26,7 @@ import {
   Download,
   Ticket,
   Receipt,
+  TrendingUp,
   UserCog,
   UserRound,
   UsersRound,
@@ -80,6 +81,7 @@ const navigation: NavItem[] = [
   { label: "Importar eventos", href: "/admin/eventos-ia", icon: Sparkles, roles: ["ADMIN"] },
   { label: "Uso da IA", href: "/admin/uso-ia", icon: Gauge, roles: ["ADMIN"] },
   { label: "Destaques pagos", href: "/admin/destaques", icon: BadgeDollarSign, roles: ["ADMIN"] },
+  { label: "Crescimento", href: "/admin/crescimento", icon: TrendingUp, roles: ["ADMIN"] },
   { label: "Ingressos vendidos", href: "/admin/ingressos", icon: Receipt, roles: ["ADMIN"] },
   { label: "Denúncias de eventos", href: "/admin/reports", icon: ShieldAlert, roles: ["ADMIN"] },
   { label: "Denúncias de conexões", href: "/admin/conexoes-denuncias", icon: Flag, roles: ["ADMIN"] },
@@ -117,7 +119,7 @@ export function AppSidebar() {
     { label: "Descobrir", paths: ["/", "/EventsCreated", "/#home-discovery", "/conheca"] },
     { label: "Participar", paths: ["/salvos", "/ingressos", "/atividade", "/salas", "/conversas", "/notificacoes", "/perfil-conexoes", "/Profile"] },
     { label: "Organizar", paths: ["/para-organizadores", "/CriarEvento", "/myEvents", "/myEvents/pagamentos", "/resultados"] },
-    { label: "Administrar", paths: ["/admin", "/admin/eventos-ia", "/admin/uso-ia", "/admin/destaques", "/admin/ingressos", "/admin/reports", "/admin/conexoes-denuncias", "/admin/sinalizacoes", "/admin/auditoria"] },
+    { label: "Administrar", paths: ["/admin", "/admin/eventos-ia", "/admin/uso-ia", "/admin/destaques", "/admin/crescimento", "/admin/ingressos", "/admin/reports", "/admin/conexoes-denuncias", "/admin/sinalizacoes", "/admin/auditoria"] },
     { label: "Privacidade", paths: ["/privacidade", "/privacidade/solicitacoes"] },
   ];
   const avatar = authenticatedUser?.image || null;

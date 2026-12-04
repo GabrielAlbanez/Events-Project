@@ -1,0 +1,16 @@
+// Shared by the sales pages, their API and the admin funnel. Client-safe: no server imports.
+export const MARKETING_METRIC_KEYS = ["organizer_page_view", "organizer_cta_click", "calculator_used", "pitch_view"] as const;
+export type MarketingMetricKey = (typeof MARKETING_METRIC_KEYS)[number];
+export const isMarketingMetricKey = (value: unknown): value is MarketingMetricKey =>
+  typeof value === "string" && (MARKETING_METRIC_KEYS as readonly string[]).includes(value);
+/** Views count once per hour per browser; clicks once per minute. */
+export const MARKETING_THROTTLE_MS: Record<MarketingMetricKey, number> = {
+  organizer_page_view: 3_600_000, pitch_view: 3_600_000, organizer_cta_click: 60_000, calculator_used: 3_600_000,
+};
+/** A public counter below this is hidden: a small number persuades less than no number. */
+export const PUBLIC_STAT_MIN = 20;
+export const TESTIMONIAL_QUOTE_MIN = 20;
+export const TESTIMONIAL_QUOTE_MAX = 280;
+export const TESTIMONIAL_EVENT_MAX = 80;
+export const GROWTH_RANGES = [7, 30, 90] as const;
+export type GrowthRange = (typeof GROWTH_RANGES)[number];

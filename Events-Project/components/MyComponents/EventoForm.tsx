@@ -33,6 +33,7 @@ import { eventTipsAction } from "@/app/(actions)/ai/action";
 import type { EventDraftSuggestion } from "@/types/ai";
 import { EventAiDraftDialog, type DraftField } from "./ai/EventAiDraftDialog";
 import { EventAiTipsDialog } from "./ai/EventAiTipsDialog";
+import { markPromoKitNextStep } from "@/lib/promoKitNextStep";
 
 type EventoFormData = {
   nome: string;
@@ -431,6 +432,8 @@ export function EventoForm({ className, initialEvent, ...props }: EventoFormProp
           // Automatic triage published it: show the public page right away.
           toast.success(result.message || "Evento publicado!");
           socket.emit("create-event");
+          // The event page then offers the promo kit as the next step (EventPromoKit).
+          markPromoKitNextStep(result.evento.id);
           router.push(`/eventos/${encodeURIComponent(result.evento.id)}`);
           return;
         } else if (!draft && result.triage?.applied === "changes" && result.evento?.id) {

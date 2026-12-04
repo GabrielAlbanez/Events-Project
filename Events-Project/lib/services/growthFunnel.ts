@@ -1,0 +1,59 @@
+import prisma from "@/lib/prisma";
+import type { GrowthRange } from "@/lib/growth/marketing";
+
+export type GrowthFunnel = {
+  days: GrowthRange;
+  from: string;
+  to: string;
+  visits: { organizerPage: number; ctaClicks: number; calculator: number; pitch: number };
+  organizers: { active: number; firstEvent: number };
+  events: { created: number };
+  revenue: { paidOrders: number; ticketsSold: number; grossCents: number; feeCents: number; promotionsSold: number; promotionCents: number };
+  daily: Array<{ day: string; organizerPage: number; ctaClicks: number }>;
+};
+
+const DAY_MS = 86_400_000;
+const dayKey = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/** Sales funnel for the admin: sales-page visits, organizers creating events, ticket and highlight revenue. */
+export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Promise<GrowthFunnel> {
+  const toDay = dayKey(now.getTime());
+  const fromDay = dayKey(now.getTime() - (days - 1) * DAY_MS);
+  const from = new Date(`${fromDay}T00:00:00.000Z`);
+  const [metrics, created, orders, promotions] = await Promise.all([
+    prisma.marketingMetric.findMany({ where: { day: { gte: fromDay, lte: toDay } }, select: { day: true, key: true, count: true } }),
+    prisma.eventHistory.findMany({ where: { action: "CREATED", createdAt: { gte: from } }, select: { promoterId: true } }),
+    prisma.ticketOrder.findMany({ where: { status: "PAID", paidAt: { gte: from } }, select: { unitCents: true, quantity: true, discountCents: true, feeCents: true } }),
+    prisma.eventPromotion.findMany({ where: { status: "ACTIVE", reviewedAt: { gte: from } }, select: { amountCents: true } }),
+  ]);
+  const promoters = [...new Set(created.map((row) => row.promoterId).filter((id): id is string => !!id))];
+  const earlier = promoters.length
+    ? await prisma.eventHistory.findMany({ where: { action: "CREATED", promoterId: { in: promoters }, createdAt: { lt: from } }, distinct: ["promoterId"], select: { promoterId: true } })
+    : [];
+
+  const visits = { organizerPage: 0, ctaClicks: 0, calculator: 0, pitch: 0 };
+  const byDay = new Map<string, { organizerPage: number; ctaClicks: number }>();
+  for (let time = from.getTime(); dayKey(time) <= toDay; time += DAY_MS) byDay.set(dayKey(time), { organizerPage: 0, ctaClicks: 0 });
+  for (const row of metrics) {
+    const slot = byDay.get(row.day);
+    if (row.key === "organizer_page_view") { visits.organizerPage += row.count; if (slot) slot.organizerPage += row.count; }
+    else if (row.key === "organizer_cta_click") { visits.ctaClicks += row.count; if (slot) slot.ctaClicks += row.count; }
+    else if (row.key === "calculator_used") visits.calculator += row.count;
+    else if (row.key === "pitch_view") visits.pitch += row.count;
+  }
+
+  return {
+    days, from: fromDay, to: toDay, visits,
+    organizers: { active: promoters.length, firstEvent: promoters.length - earlier.length },
+    events: { created: created.length },
+    revenue: {
+      paidOrders: orders.length,
+      ticketsSold: orders.reduce((sum, order) => sum + order.quantity, 0),
+      grossCents: orders.reduce((sum, order) => sum + order.unitCents * order.quantity - order.discountCents, 0),
+      feeCents: orders.reduce((sum, order) => sum + order.feeCents, 0),
+      promotionsSold: promotions.length,
+      promotionCents: promotions.reduce((sum, item) => sum + item.amountCents, 0),
+    },
+    daily: [...byDay].map(([day, value]) => ({ day, ...value })),
+  };
+}
