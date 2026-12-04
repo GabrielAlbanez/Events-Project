@@ -28,3 +28,7 @@ events-project-mobile/ios/
 **/.claude/handoff-archive/
 **/.codex/HANDOFF.md
 **/.codex/handoff-archive/
+
+# Local agent and tool state
+.superpowers/
+**/.claude/settings.local.json

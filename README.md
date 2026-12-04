@@ -1,142 +1,275 @@
-# EventMap
+<div align="center">
 
-**Descubra eventos, encontre pessoas e acompanhe sua próxima experiência.**
+# 📍 EventMap
 
-Aplicação full stack para descoberta de eventos por mapa e agenda, organização de inscrições e colaboração em tempo real. Interface responsiva com temas claro e escuro, azul cobalto e verde-lima.
+**Descubra o que acontece perto de você. Publique, venda e faça o check-in do seu evento em um só lugar.**
 
-[Explorar o site](https://events-project-lake.vercel.app/) · [Experimentar sem conta](https://events-project-lake.vercel.app/demonstracao) · [Código do site](Events-Project/) · [Auditoria](AUDITORIA.md)
+[![Site no ar](https://img.shields.io/badge/site-no%20ar-c7f34a?style=for-the-badge&labelColor=0b0f19)](https://events-project-lake.vercel.app/)
+[![Demonstração](https://img.shields.io/badge/demonstração-sem%20cadastro-2f5bff?style=for-the-badge&labelColor=0b0f19)](https://events-project-lake.vercel.app/demonstracao)
+[![Web CI](https://img.shields.io/github/actions/workflow/status/GabrielAlbanez/Events-Project/ci.yml?branch=main&label=web%20ci&style=for-the-badge&labelColor=0b0f19)](https://github.com/GabrielAlbanez/Events-Project/actions/workflows/ci.yml)
 
-![EventMap no desktop, com tema escuro](Events-Project/docs/portfolio/home-dark.png)
+![Next.js](https://img.shields.io/badge/Next.js-15.5-000?logo=nextdotjs)
+![React](https://img.shields.io/badge/React-19-149eca?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-6-2d3748?logo=prisma)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169e1?logo=postgresql&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio)
+![Tailwind](https://img.shields.io/badge/Tailwind-3-06b6d4?logo=tailwindcss&logoColor=white)
 
-## O que o projeto resolve
+[Ver o site](https://events-project-lake.vercel.app/) · [Para organizadores](https://events-project-lake.vercel.app/para-organizadores) · [Como o Git é organizado](docs/git-workflow.md) · [Documentação técnica](Events-Project/docs/README.md)
 
-O EventMap reúne descoberta, participação e organização em uma mesma aplicação: visitantes encontram experiências próximas; participantes acompanham inscrições e conversas; organizadores gerenciam eventos e presença; administradores revisam publicações e denúncias.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Events-Project/docs/portfolio/home-desktop-dark.jpg">
+  <img alt="Página inicial do EventMap com a busca assistida por IA e o carrossel de destaques" src="Events-Project/docs/portfolio/home-desktop-light.jpg" width="900">
+</picture>
 
-| Jornada | Recursos implementados |
+</div>
+
+---
+
+## Sumário
+
+- [O que é](#-o-que-é)
+- [Telas](#-telas)
+- [Funcionalidades](#-funcionalidades)
+- [Arquitetura](#-arquitetura)
+- [Estrutura do repositório](#-estrutura-do-repositório)
+- [Rodar localmente](#-rodar-localmente)
+- [Qualidade e testes](#-qualidade-e-testes)
+- [Como trabalhamos com Git](#-como-trabalhamos-com-git)
+- [Limites conhecidos](#️-limites-conhecidos)
+
+## 💡 O que é
+
+O EventMap junta, em um só produto, quem procura o que fazer e quem organiza eventos:
+
+| Para quem | O que encontra |
 | --- | --- |
-| Descobrir | Mapa, agenda, filtros por categoria, período, preço e localização; páginas compartilháveis de eventos e promotores |
-| Participar | Favoritos, inscrição, lista de espera, calendário ICS, lembretes e check-in por QR |
-| Conectar | Chat por evento, salas de amigos, comunidade, notificações e conexões opcionais com matches privados |
-| Organizar | Rascunhos, edição, recorrência, inscrições, check-in e indicadores de interesse |
-| Administrar | Revisão de eventos, denúncias e importação de fontes públicas com aprovação individual antes de publicar |
+| **Visitante** | Mapa e agenda com filtros, busca em linguagem natural ("algo grátis perto de mim"), página de cada evento com local, horário, preço e fonte oficial |
+| **Participante** | Inscrição, lista de espera, ingresso por Pix, QR Code de entrada, lembretes, chat, comunidade e conexões opcionais |
+| **Organizador** | Publicação grátis, venda de ingressos com o Pix caindo na própria conta, cupons, check-in pela câmera do celular, kit de divulgação e destaque pago |
+| **Administração** | Moderação, triagem de eventos importados por IA, denúncias, destaques (pagos e cortesia), painel de crescimento e depoimentos |
 
-## Veja em funcionamento
+## 🖼 Telas
 
-A [demonstração guiada](https://events-project-lake.vercel.app/demonstracao) usa eventos fictícios e não exige cadastro:
+Capturas reais da produção, feitas em sessão anônima em 04/12/2026 ([como atualizar](Events-Project/docs/portfolio/README.md)).
 
-1. Escolha a perspectiva de visitante ou organizador.
-2. Filtre por categoria e selecione um evento.
-3. Percorra descoberta, favorito, lista de espera, liberação de vaga e check-in.
-4. Reinicie ou recarregue para limpar a simulação.
+<table>
+  <tr>
+    <td width="50%"><img src="Events-Project/docs/portfolio/agenda-desktop-light.jpg" alt="Agenda de eventos com filtros rápidos e o próximo evento em destaque"><br><sub><b>Agenda</b>: filtros por período e categoria, visão em lista ou calendário</sub></td>
+    <td width="50%"><img src="Events-Project/docs/portfolio/evento-desktop-dark.jpg" alt="Página de um evento em destaque com borda verde-lima e selo Destaque"><br><sub><b>Página do evento</b>: um destaque ativo ganha a borda e o selo verde-lima</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="Events-Project/docs/portfolio/organizadores-desktop-dark.jpg" alt="Página para organizadores: encha seu próximo evento e receba o Pix direto na sua conta"><br><sub><b>Para organizadores</b>: página de vendas com calculadora de receita</sub></td>
+    <td width="50%"><img src="Events-Project/docs/portfolio/demonstracao-desktop-light.jpg" alt="Demonstração guiada com eventos fictícios"><br><sub><b>Demonstração</b>: jornada completa sem cadastro e sem gravar nada</sub></td>
+  </tr>
+</table>
 
-Essa experiência é local à página: não cria inscrições, não envia notificações e não comprova entrega WebSocket. Os recursos conectados exigem contas e permissões reais; não há credenciais administrativas públicas.
+<table>
+  <tr>
+    <td align="center"><img src="Events-Project/docs/portfolio/home-mobile-dark.jpg" alt="Página inicial no celular, tema escuro" width="200"><br><sub>Início</sub></td>
+    <td align="center"><img src="Events-Project/docs/portfolio/agenda-mobile-light.jpg" alt="Agenda no celular, tema claro" width="200"><br><sub>Agenda</sub></td>
+    <td align="center"><img src="Events-Project/docs/portfolio/evento-mobile-light.jpg" alt="Página do evento no celular" width="200"><br><sub>Evento</sub></td>
+    <td align="center"><img src="Events-Project/docs/portfolio/login-mobile-dark.jpg" alt="Login no celular, tema escuro" width="200"><br><sub>Login</sub></td>
+  </tr>
+</table>
 
-![Demonstração guiada no tema claro](Events-Project/docs/portfolio/demo-light.png)
+## ✨ Funcionalidades
 
-<details>
-<summary>Veja também o login no celular</summary>
+<details open>
+<summary><b>Descobrir</b></summary>
 
-<img src="Events-Project/docs/portfolio/login-mobile.png" alt="Login do EventMap em viewport de 390 pixels no tema escuro" width="390" />
+- Mapa com pins por data e prévia flutuante, agenda por período, calendário e filtros por categoria, preço e local.
+- Busca assistida por IA em linguagem natural, que responde sem IA quando a pergunta é simples.
+- Alertas de busca, páginas públicas de promotores e widget incorporável.
+- Eventos importados de fontes públicas por IA, sempre revisados um a um antes de publicar.
 
 </details>
 
-Capturas reais de páginas públicas em 05/11/2026, em sessões anônimas. A agenda e o conteúdo público podem mudar. [Detalhes das capturas](Events-Project/docs/portfolio/README.md).
+<details>
+<summary><b>Participar</b></summary>
 
-## Arquitetura
+- Inscrição com lista de espera e liberação de vaga.
+- Ingressos pagos por Pix (Mercado Pago), cupons de desconto e QR Code assinado para a entrada.
+- Calendário ICS, lembretes e notificações push, com central de notificações no estilo iOS.
+- Instalação como app (PWA) no Android e no iPhone.
+
+</details>
+
+<details>
+<summary><b>Conectar</b></summary>
+
+- Chat por evento, comunidade (perguntas, enquetes, programação, achados e perdidos) e salas de amigos.
+- Conexões opcionais (amizade, companhia ou paquera): a conversa só abre com interesse mútuo, e todas ficam numa caixa de entrada.
+- Tempo real via Socket.IO: presença, mensagens e atualizações da agenda sem recarregar.
+
+</details>
+
+<details>
+<summary><b>Organizar</b></summary>
+
+- Publicação grátis, rascunhos, recorrência, edição e triagem com passo a passo.
+- Check-in pela câmera do celular, inclusive no Safari do iPhone (leitura de QR com jsQR quando o navegador não tem `BarcodeDetector`).
+- Kit de divulgação, métricas de visualização, dicas automáticas e depoimentos revisados.
+- Destaque pago (Pix com aprovação) que coloca o evento no topo, no carrossel e no mapa.
+
+</details>
+
+<details>
+<summary><b>Administrar</b></summary>
+
+- Fila de moderação, denúncias de conteúdo e de conexões, auditoria e personificação segura para suporte.
+- Destaques: aprovação dos pedidos pagos e **cortesia**, em que o admin destaca qualquer evento publicado (inclusive pelo botão na página do evento) e o organizador é notificado.
+- Painel de crescimento (visitas, conversão e receita), depoimentos e uso da IA.
+
+</details>
+
+<details>
+<summary><b>Privacidade e segurança</b></summary>
+
+- Controles de privacidade (LGPD): consentimento para métricas, exclusão de conta e revogação de sessões.
+- Autorização sempre no servidor, validação com Zod, mídia em Blob privado e segredos só em variáveis de ambiente.
+
+</details>
+
+## 🏗 Arquitetura
 
 ```mermaid
 flowchart LR
-  Browser[Navegador: React e Next.js] -->|HTTPS: páginas, APIs e sessão| Web[Vercel: Next.js App Router]
-  Browser <-->|WSS: Socket.IO| Realtime[Render: servidor persistente e workers]
-  Web -->|Prisma| DB[(Neon PostgreSQL)]
-  Realtime -->|Sinais, notificações e consultas| DB
-  Web --> Media[Vercel Blob privado]
-  Web --> Auth[Google OAuth e SMTP]
-  Browser --> Maps[Google Maps]
-  Realtime --> Push[Web Push opcional]
+  B["Navegador / PWA<br/>React 19 + Next.js 15"]
+  subgraph Vercel
+    W["Next.js App Router<br/>páginas, APIs e server actions"]
+  end
+  subgraph Render
+    R["Servidor Socket.IO<br/>workers de notificação e lembretes"]
+  end
+  DB[("PostgreSQL<br/>Neon + Prisma")]
+  B -->|HTTPS| W
+  B <-->|WSS + ticket curto| R
+  W --> DB
+  R -->|LISTEN/NOTIFY e consultas| DB
+  W --> BL[Vercel Blob privado]
+  W --> MP[Mercado Pago / Pix]
+  W --> AI[IA: Gemini e Groq]
+  W --> AU[Google OAuth e SMTP]
+  B --> GM[Google Maps]
+  R --> WP[Web Push]
 ```
 
-As escritas passam pelas APIs/actions e pela autorização no servidor. Na comunidade, a alteração e seu sinal são persistidos na mesma transação; o worker avisa os clientes autorizados, que buscam novamente os dados. A reconexão recupera o estado pela API. Em produção, tickets curtos autenticam a conexão entre o site e o serviço Socket.IO separado.
+- **Escritas** passam por APIs ou server actions com autorização no servidor. A alteração e o sinal de tempo real são gravados na mesma transação; o worker avisa os clientes autorizados, que buscam os dados de novo.
+- **Tempo real** roda num processo separado (Render), porque a Vercel não mantém WebSocket aberto. Tickets curtos autenticam a conexão.
+- **Migrações** do Prisma rodam no build da Vercel. Por isso toda migração é aditiva e compatível com a versão anterior (veja [Migrações de banco](docs/git-workflow.md#-migrações-de-banco)).
+- **App mobile** (Expo) fica em `events-project-mobile/`, com backend próprio.
 
-O processo persistente também executa lembretes, notificações e busca de eventos. A Vercel atende o frontend e as APIs; não hospeda o servidor WebSocket. A entrega atual pressupõe uma instância Socket.IO: escalar horizontalmente exige adapter/pubsub e coordenação dos consumidores.
+Mais detalhes em [Events-Project/docs/architecture.md](Events-Project/docs/architecture.md).
 
-**Stack:** Next.js 14, React 18, TypeScript, Tailwind CSS, HeroUI/Radix, Framer Motion, Prisma, PostgreSQL, NextAuth, Socket.IO e Zod.
+## 📁 Estrutura do repositório
 
-## Executar localmente
+Monorepositório com o site e o app mobile:
 
-Requisitos: Node.js 24 (versão usada na produção), npm e PostgreSQL de desenvolvimento. Para uma instalação nova:
+```text
+.
+├── Events-Project/            → aplicação web (Next.js): rode os comandos npm aqui
+│   ├── app/                   → páginas, rotas de API e server actions
+│   │   ├── (publicRoutes)/ (private)/ (adminRoutes)/ (auth)/
+│   │   ├── (actions)/         → server actions por domínio
+│   │   └── api/               → handlers HTTP (eventos, ingressos, push, webhooks…)
+│   ├── components/
+│   │   ├── MyComponents/      → componentes de produto (mapa, eventos, destaques, vendas…)
+│   │   └── ui/                → componentes de interface compartilhados
+│   ├── lib/                   → serviços, autorização, consultas e integrações
+│   ├── prisma/                → schema.prisma e migrações
+│   ├── schemas/               → validação Zod
+│   ├── server/ + server.mts   → servidor Socket.IO e workers
+│   ├── scripts/               → testes offline (verify-*.cjs) e utilitários
+│   └── docs/                  → documentação técnica e capturas
+├── events-project-mobile/     → app Expo/React Native
+├── docs/git-workflow.md       → branches, commits, deploy e limpeza
+├── .github/workflows/         → Web CI e keepalive do Render
+└── .trail/learnings/          → decisões registradas entre sessões
+```
+
+## 🚀 Rodar localmente
+
+Requisitos: Node.js 20 ou mais novo (a produção usa 24), npm e um PostgreSQL **de desenvolvimento**.
 
 ```bash
 git clone https://github.com/GabrielAlbanez/Events-Project.git
 cd Events-Project/Events-Project
-npm ci --legacy-peer-deps
-```
-
-O parâmetro preserva a instalação pelo lockfile diante dos conflitos de peer dependencies existentes entre componentes de UI. Não substitua por atualização indiscriminada de dependências.
-
-Copie `.env.example` para `.env` (`Copy-Item .env.example .env` no PowerShell ou `cp .env.example .env` no Bash). Preencha `DATABASE_URL` com um banco de desenvolvimento e `NEXTAUTH_SECRET` com um segredo próprio. Mantenha as URLs locais em `http://localhost:3000`, `SOCKET_ONLY=false` e `NEXT_PUBLIC_SOCKET_URL` vazio para usar a mesma origem. Nunca reutilize o banco ou os segredos de produção para experimentar.
-
-```bash
+npm ci --legacy-peer-deps        # o lockfile tem conflitos de peer deps conhecidos entre libs de UI
+cp .env.example .env             # PowerShell: Copy-Item .env.example .env
 npm run prisma:generate
-npx prisma migrate deploy
-npm run dev:socket
+npx prisma migrate deploy        # somente no banco de desenvolvimento
+npm run dev:socket               # Next.js + Socket.IO + workers em http://localhost:3000
 ```
 
-Abra [localhost:3000](http://localhost:3000). No Windows, pare o servidor antes de gerar novamente o cliente Prisma para evitar bloqueio da DLL. As migrações criam o esquema; não fornecem contas, eventos reais ou um administrador de demonstração.
+> [!WARNING]
+> Nunca use o banco ou os segredos de produção localmente. Preencha `DATABASE_URL` com um banco de testes e gere um `NEXTAUTH_SECRET` próprio.
 
-`npm run dev:socket` inicia Next.js, Socket.IO e workers juntos. `npm run dev` inicia somente Next.js; serve para trabalhar na interface, mas não valida o tempo real.
+`npm run dev` sobe só o Next.js (bom para a interface, sem tempo real). No Windows, pare o servidor antes de rodar `prisma generate` para não travar a DLL.
 
-| Integração | Variáveis e configuração |
+<details>
+<summary><b>Variáveis de ambiente por integração</b></summary>
+
+| Integração | Variáveis |
 | --- | --- |
 | Banco e sessão | `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `NEXT_PUBLIC_BASE_URL` |
-| Mapa | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`; sem chave, há fallback para descoberta por lista |
-| Login Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; callback local `/api/auth/callback/google` cadastrado no provedor |
-| Confirmação e recuperação por e-mail | `EMAIL_USER`, `EMAIL_PASS`; cadastro por senha exige confirmação de e-mail |
-| Mídia persistente | `BLOB_READ_WRITE_TOKEN`; armazenamento local usado no desenvolvimento sem Blob |
-| Socket separado | `NEXT_PUBLIC_SOCKET_URL`, `SOCKET_TICKET_SECRET`, `SOCKET_IO_ALLOWED_ORIGINS`, `SOCKET_ONLY`; conexão direta `DATABASE_LISTEN_URL` quando o pool não suporta LISTEN/NOTIFY |
+| Mapa | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (sem chave, a descoberta cai para lista) |
+| Login Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| E-mail | `EMAIL_USER`, `EMAIL_PASS` |
+| Mídia | `BLOB_READ_WRITE_TOKEN` (sem ele, armazenamento local em desenvolvimento) |
+| Socket separado | `NEXT_PUBLIC_SOCKET_URL`, `SOCKET_TICKET_SECRET`, `SOCKET_IO_ALLOWED_ORIGINS`, `SOCKET_ONLY`, `DATABASE_LISTEN_URL` |
 | Push e check-in | `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_SUBJECT`, `CHECKIN_SIGNING_SECRET` |
+| Destaque por Pix | `FEATURED_PIX_KEY`, `FEATURED_PIX_NAME` (só no servidor) |
 
-Consulte o [.env.example](Events-Project/.env.example) e o [guia técnico do site](Events-Project/docs/guia-desenvolvimento.md). Chaves privadas ficam no servidor e nunca devem ser versionadas.
+A lista completa está em [Events-Project/.env.example](Events-Project/.env.example). Variáveis `NEXT_PUBLIC_*` ficam visíveis no navegador.
 
-## Qualidade e testes
+</details>
 
-Na pasta `Events-Project/` da aplicação:
+## ✅ Qualidade e testes
 
-```bash
-npx tsc --noEmit --incremental false
-npm run lint
-npm run build
-npm run test:security
-npm run test:site-improvements
-npm run test:event-chat
-npm run test:party-connections
-npm run test:realtime
-npm run test:community
-npm run test:account-removal
-npm run test:password-sessions
+Dentro de `Events-Project/`:
+
+| Comando | O que verifica |
+| --- | --- |
+| `npm run typecheck` | TypeScript estrito do site |
+| `npx tsc --project tsconfig.server.json --noEmit` | Tipos do servidor Socket.IO |
+| `npm run lint` | ESLint (Next) |
+| `npm run test:offline` | Mais de 90 suítes `verify-*.cjs`, sem banco e sem rede |
+| `npx next build` | Build de produção, sem rodar migrações |
+
+O [Web CI](.github/workflows/ci.yml) roda essa mesma sequência em todo push e pull request. Scripts com sufixo `:db` ou `:http` criam registros temporários: use só com banco de testes.
+
+## 🌿 Como trabalhamos com Git
+
+```mermaid
+gitGraph
+  commit id: "main = produção"
+  branch codex/tema-20261204
+  checkout codex/tema-20261204
+  commit id: "feat: nova tela"
+  commit id: "test: cobre a regra"
+  checkout main
+  merge codex/tema-20261204 id: "integra + deploy"
 ```
 
-Os scripts de integração com sufixos `:db` e `:http` podem criar registros temporários: use somente banco de testes e leia os requisitos antes de executá-los. A [auditoria](AUDITORIA.md) distingue verificações realizadas de itens pendentes; os comandos acima são um roteiro, não uma promessa de cobertura total.
+- `main` é a produção: cada push dispara o deploy na Vercel.
+- Uma branch por entrega, criada a partir da `main` mais recente: `tipo/tema-AAAAMMDD`.
+- Commits no padrão [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `style`, `docs`, `chore`, `ci`).
+- Antes de integrar: typecheck, lint, testes offline e build. Depois do deploy: conferir a produção e apagar a branch.
 
-## Decisões e limites conhecidos
+O passo a passo completo, as regras de migração e a rotina de limpeza estão em **[docs/git-workflow.md](docs/git-workflow.md)**.
 
-- Uploads persistem no Blob privado e são entregues pelas rotas da aplicação. Há limite de 4 MiB por imagem e limite agregado para o formulário, compatível com a infraestrutura atual.
-- O Render gratuito pode hibernar; a retomada afeta a primeira conexão e os workers. Não há garantia de disponibilidade contínua.
-- SMTP em produção e entrega nativa de Web Push em dispositivo ainda requerem validação/configuração conforme a auditoria. Notificação in-app e push do sistema são mecanismos diferentes.
-- A CSP permanece em Report-Only. Não representa bloqueio efetivo de todas as origens não previstas.
-- Confirmação de presença e check-in não substituem compra de ingresso externo. Indicadores de clique não são vendas.
+## ⚠️ Limites conhecidos
 
-## Explore o código
+- O servidor de tempo real está no plano gratuito do Render e pode hibernar: a primeira conexão depois de um tempo parado leva de 30 a 60 s.
+- A entrega de tempo real assume uma única instância Socket.IO; escalar exige adapter/pub-sub.
+- Web Push no iPhone só funciona com o site instalado na Tela de Início (iOS 16.4+).
+- A CSP ainda está em modo Report-Only.
+- A [auditoria de 05/11/2026](AUDITORIA.md) é um registro histórico; parte dos itens já foi resolvida desde então.
 
-| Caminho | Responsabilidade |
-| --- | --- |
-| [Events-Project/app](Events-Project/app/) | Páginas, APIs e server actions |
-| [Events-Project/components](Events-Project/components/) | Interface e componentes de domínio |
-| [Events-Project/lib](Events-Project/lib/) | Serviços, autorização, consultas e armazenamento |
-| [Events-Project/prisma](Events-Project/prisma/) | Modelos e migrações |
-| [Events-Project/server](Events-Project/server/) | Workers e gateways de tempo real |
-| [events-project-mobile](events-project-mobile/) | Aplicativo Expo/React Native e backend independente; fora do escopo desta apresentação web |
+---
 
-[Arquitetura detalhada](Events-Project/docs/architecture.md) · [Comunidade](Events-Project/docs/community.md) · [Chat e conexões](Events-Project/docs/event-chat.md) · [Configuração de e-mail](Events-Project/docs/deploy-email.md)
-
-Desenvolvido por [Gabriel Albanez](https://github.com/GabrielAlbanez).
+<div align="center">
+Desenvolvido por <a href="https://github.com/GabrielAlbanez">Gabriel Albanez</a>
+</div>
