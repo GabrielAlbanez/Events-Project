@@ -18,6 +18,7 @@ import {
   Map,
   MessagesSquare, MessageSquareWarning,
   Megaphone,
+  Presentation,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -64,6 +65,8 @@ const navigation: NavItem[] = [
   { label: "Agenda de eventos", href: "/EventsCreated", icon: CalendarDays },
   { label: "Mapa de eventos", href: "/#home-discovery", icon: Map },
   { label: "Como funciona", href: "/conheca", icon: CirclePlay },
+  // The sales page is the owner's pitch: one tap away for every visitor, near the top of the menu.
+  { label: "Para organizadores", href: "/para-organizadores", icon: Megaphone },
   { label: "Minha agenda", href: "/salvos", icon: Bookmark, roles: members },
   { label: "Meus ingressos", href: "/ingressos", icon: Ticket, roles: members },
   { label: "Central de atividades", href: "/atividade", icon: Activity, roles: members },
@@ -72,7 +75,6 @@ const navigation: NavItem[] = [
   { label: "Notificações", href: "/notificacoes", icon: Bell, roles: members },
   { label: "Perfil de conexões", href: "/perfil-conexoes", icon: HeartHandshake, roles: members },
   { label: "Meu perfil", href: "/Profile", icon: UserRound, roles: members },
-  { label: "Para organizadores", href: "/para-organizadores", icon: Megaphone, roles: ["BASIC"], guest: true },
   { label: "Criar evento", href: "/CriarEvento", icon: CalendarPlus, roles: organizers },
   { label: "Meus eventos", href: "/myEvents", icon: ClipboardList, roles: organizers },
   { label: "Pagamentos", href: "/myEvents/pagamentos", icon: Wallet, roles: organizers },
@@ -82,6 +84,7 @@ const navigation: NavItem[] = [
   { label: "Uso da IA", href: "/admin/uso-ia", icon: Gauge, roles: ["ADMIN"] },
   { label: "Destaques pagos", href: "/admin/destaques", icon: BadgeDollarSign, roles: ["ADMIN"] },
   { label: "Crescimento", href: "/admin/crescimento", icon: TrendingUp, roles: ["ADMIN"] },
+  { label: "Apresentação", href: "/apresentacao", icon: Presentation, roles: ["ADMIN"] },
   { label: "Ingressos vendidos", href: "/admin/ingressos", icon: Receipt, roles: ["ADMIN"] },
   { label: "Denúncias de eventos", href: "/admin/reports", icon: ShieldAlert, roles: ["ADMIN"] },
   { label: "Denúncias de conexões", href: "/admin/conexoes-denuncias", icon: Flag, roles: ["ADMIN"] },
@@ -116,10 +119,10 @@ export function AppSidebar() {
     return typeof role === "string" && (item.roles as string[]).includes(role);
   });
   const groups = [
-    { label: "Descobrir", paths: ["/", "/EventsCreated", "/#home-discovery", "/conheca"] },
+    { label: "Descobrir", paths: ["/", "/EventsCreated", "/#home-discovery", "/conheca", "/para-organizadores"] },
     { label: "Participar", paths: ["/salvos", "/ingressos", "/atividade", "/salas", "/conversas", "/notificacoes", "/perfil-conexoes", "/Profile"] },
-    { label: "Organizar", paths: ["/para-organizadores", "/CriarEvento", "/myEvents", "/myEvents/pagamentos", "/resultados"] },
-    { label: "Administrar", paths: ["/admin", "/admin/eventos-ia", "/admin/uso-ia", "/admin/destaques", "/admin/crescimento", "/admin/ingressos", "/admin/reports", "/admin/conexoes-denuncias", "/admin/sinalizacoes", "/admin/auditoria"] },
+    { label: "Organizar", paths: ["/CriarEvento", "/myEvents", "/myEvents/pagamentos", "/resultados"] },
+    { label: "Administrar", paths: ["/admin", "/admin/eventos-ia", "/admin/uso-ia", "/admin/destaques", "/admin/crescimento", "/apresentacao", "/admin/ingressos", "/admin/reports", "/admin/conexoes-denuncias", "/admin/sinalizacoes", "/admin/auditoria"] },
     { label: "Privacidade", paths: ["/privacidade", "/privacidade/solicitacoes"] },
   ];
   const avatar = authenticatedUser?.image || null;
