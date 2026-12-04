@@ -16,7 +16,14 @@ import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHom
 import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
+import { catalogOptions } from "@/lib/eventCity";
 import { prioritizeFeatured } from "@/lib/promotions";
+import { FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
+import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
+import { EventMapAiSearch } from "@/components/MyComponents/ai/EventMapAiSearch";
+import { eventText, matchesMeaning, nearMatches } from "@/lib/ai/searchMatch";
+import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
+import type { SearchIntent } from "@/types/ai";
 
 const filters: { label: string; value: Period }[] = [
   { label: "Todos", value: "todos" },
@@ -50,6 +57,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<Period>("todos");
+  /** Related words of the last AI search. They count only while its keyword is still in the search field. */
+  const [meaning, setMeaning] = useState<{ q: string; terms: string[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [sheetExpanded, setSheetExpanded] = useState(false);
@@ -167,8 +176,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
     return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!city || cityOf(event.endereco) === city) &&
-      (!query || `${event.nome} ${event.descricao} ${event.endereco}`.toLocaleLowerCase("pt-BR").includes(query)));
-  }, [events, period, search, discovery, city, cityOf]);
+      (!query || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
+  }, [events, period, search, discovery, city, cityOf, meaning]);
   // With an origin, nearest first (events without coordinates last); paid highlights still lead.
   const listedEvents = useMemo(() => {
     const origin = discovery.origin;
@@ -241,17 +250,37 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   }, [mapsLoaded, discovery.origin, userPlace, shortAddress]);
   const hasFeatured = listedEvents.some((event) => event.featured);
   /** Cities parsed from the published addresses, most frequent first (a display/filter hint, never geocoded). */
-  const cities = useMemo(() => {
-    const counts = new Map<string, number>();
-    events.forEach((event) => { const name = cityOf(event.endereco); if (name) counts.set(name, (counts.get(name) ?? 0) + 1); });
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([name]) => name);
-  }, [events, cityOf]);
+  /** Same builder as the AI search on the server (lib/eventCity), so both see the same lists. */
+  const options = useMemo(() => catalogOptions(events), [events]);
+  const cities = options.cities;
   /** Real categories present in the catalog, most frequent first. */
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    events.forEach((event) => { if (event.category) counts.set(event.category, (counts.get(event.category) ?? 0) + 1); });
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([name]) => name);
-  }, [events]);
+  const categories = options.categories;
+  /** "Buscar com IA" asked for "perto de mim": only then does clearing it also drop the location. */
+  const aiNearMe = useRef(false);
+  /** City picked by an AI search: a new search or clearing drops only that one. */
+  const aiCity = useRef("");
+  const applyAiSearch = (intent: SearchIntent) => {
+    const price = intent.preco.replace(",", ".").trim();
+    const keyword = intent.q.trim().slice(0, 100);
+    setSearch(intent.q.trim().slice(0, 100));
+    setMeaning(keyword ? { q: keyword, terms: intent.termos } : null);
+    setPeriod(filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
+    setDiscovery((current) => ({ ...current, category: categories.includes(intent.categoria) ? intent.categoria : "", free: intent.gratis,
+      maxPrice: /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? price : "", travelMinutes: null, travelDurations: {} }));
+    if (cities.includes(intent.cidade)) { aiCity.current = intent.cidade; pickCity(intent.cidade); }
+    else { if (aiCity.current === city) setCity(""); aiCity.current = ""; }
+    // Same explicit-click geolocation as the "Sua localização" button (the AI submit is the click).
+    if (intent.nearMe && !discovery.origin) { aiNearMe.current = true; void locateMe(); }
+  };
+  const clearAiSearch = () => {
+    setSearch("");
+    setMeaning(null);
+    setPeriod("todos");
+    setDiscovery((current) => ({ ...current, category: "", free: false, maxPrice: "", travelMinutes: null, travelDurations: {} }));
+    if (aiNearMe.current) { aiNearMe.current = false; clearMyLocation(); }
+    if (aiCity.current === city) setCity("");
+    aiCity.current = "";
+  };
   const pickCategory = (category: string) => setDiscovery((current) => ({ ...current, category: current.category === category ? "" : category, travelMinutes: null, travelDurations: {} }));
   const listActive = compact ? sheetExpanded : view === "lista";
   const chooseView = (next: "mapa" | "lista") => {
@@ -295,13 +324,31 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   ];
   const resultCount = filteredEvents.length;
   const query = search.trim();
-  const resultsTitle = query ? (loading ? "Buscando eventos…" : `${resultCount} evento${resultCount === 1 ? "" : "s"} para “${query}”`) : hasFeatured ? "Eventos em destaque" : "Próximos eventos";
+  const resultsTitle = query ? (loading ? "Buscando eventos…" : `${resultCount} evento${resultCount === 1 ? "" : "s"} para “${query}”`) : hasFeatured ? "Destaques e próximos eventos" : "Próximos eventos";
   const viewSwitch = (className: string) => <div role="group" aria-label="Modo de visualização" className={className}>
     {([["mapa", "Mapa", MapIcon], ["lista", "Lista", List]] as const).map(([value, label, Icon]) => {
       const active = value === "lista" ? listActive : !listActive;
       return <button key={value} type="button" aria-pressed={active} onClick={() => chooseView(value)} className={`inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${active ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/80 hover:bg-muted"}`}><Icon aria-hidden="true" className="h-4 w-4" />{label}</button>;
     })}
   </div>;
+
+  const revealResults = (mobile: boolean) => {
+    const target = scrollToDiscovery();
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    // Mobile: the results list starts right under the compact search row, so show it from the top.
+    if (mobile) window.requestAnimationFrame(() => listScroll.current?.scrollTo({ top: 0 }));
+  };
+  /** Opens the results of an AI search; resolves when the smooth scroll really ends (or after a short limit). */
+  const revealAiResults = () => new Promise<void>((resolve) => {
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    if (mobile) { setSheetExpanded(true); setFiltersOpen(false); }
+    const container = homeScrollContainer.current;
+    const finish = () => { window.clearTimeout(timer); container?.removeEventListener("scrollend", finish); resolve(); };
+    const timer = window.setTimeout(finish, 1500);
+    container?.addEventListener("scrollend", finish);
+    revealResults(mobile);
+  });
 
   const handleQuickSearch = ({ location, period: selectedPeriod, category }: { location: string; period: Period; category: string }) => {
     const query = location.trim().slice(0, 100);
@@ -316,11 +363,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     Object.entries(entries).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); else url.searchParams.delete(key); });
     url.hash = "home-discovery";
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-    const target = scrollToDiscovery();
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    // Mobile: the results list starts right under the compact search row, so show it from the top.
-    if (mobile) window.requestAnimationFrame(() => listScroll.current?.scrollTo({ top: 0 }));
+    revealResults(mobile);
   };
 
   return (
@@ -328,7 +371,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} />
+      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} findNear={(intent) => nearMatches(events, intent, cityOf)} onClear={clearAiSearch} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>
@@ -380,6 +423,11 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
                 {activeFilterCount > 0 && <><span aria-hidden="true" className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-bold leading-none text-primary-foreground">{activeFilterCount}</span><span className="sr-only">, {activeFilterCount} {activeFilterCount === 1 ? "ativo" : "ativos"}</span></>}
               </button>
             </div>
+            {/* Both AI triggers share one row; the search takes the full width once it opens or shows what it understood. */}
+            <div className="order-2 flex flex-wrap items-start gap-x-5 [&>div:has(form,p)]:w-full">
+              <AiSearchBox className="order-2" categories={categories} onApply={applyAiSearch} onClear={clearAiSearch} />
+              <OutingPlanner className="order-3 mt-2" />
+            </div>
             {!filtersOpen && appliedChips.length > 0 && <ul aria-label="Filtros aplicados" className="order-2 -mx-5 mt-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:hidden">
               {appliedChips.map((chip) => <li key={chip.key} className="shrink-0"><button type="button" onClick={chip.clear} aria-label={`Remover filtro ${chip.label}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-cta-foreground/10 bg-cta py-2 pl-4 pr-3 text-xs font-semibold text-cta-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">{chip.label}<X aria-hidden="true" className="h-3.5 w-3.5" /></button></li>)}
             </ul>}
@@ -410,7 +458,9 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
               {loading && <div role="status" className="space-y-2"><span className="sr-only">Carregando eventos…</span>{[0, 1, 2].map((item) => <div key={item} aria-hidden="true" className="relative flex gap-3 overflow-hidden rounded-2xl border border-border bg-card p-2"><div className="h-[72px] w-[104px] shrink-0 rounded-xl bg-muted" /><div className="flex min-w-0 flex-1 flex-col justify-center gap-3"><div className="h-2.5 w-20 rounded bg-muted" /><div className="h-3.5 w-4/5 rounded bg-muted" /><div className="h-3 w-3/5 rounded bg-muted" /></div><LoadingShimmer className="pointer-events-none absolute inset-0 h-full w-full text-muted-foreground/20" /></div>)}</div>}
               {loadError && <div role="alert" className="rounded-2xl border border-border bg-muted/40 p-5 text-sm leading-6 text-muted-foreground"><p>{events.length ? "Não foi possível atualizar. Os eventos exibidos podem estar desatualizados." : "Não foi possível carregar os eventos."}</p><button type="button" onClick={() => { setLoading(true); setRetry(count => count + 1); }} className="mt-3 min-h-11 rounded-xl border px-4 font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Tentar novamente</button></div>}
               {!loading && !loadError && filteredEvents.length === 0 && <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-6 py-8 text-center"><CalendarDays className="mx-auto mb-3 h-6 w-6 text-primary" /><p className="text-sm font-medium">Nenhum evento encontrado</p><p className="mt-1 text-xs text-muted-foreground">Experimente outra busca, cidade ou período.</p></div>}
-              <div className="space-y-2">{listedEvents.map((event, index) => <button key={event.id} type="button" data-event-id={event.id} onMouseEnter={() => setHighlightedId(event.id)} onMouseLeave={() => setHighlightedId(null)} aria-pressed={selectedId === event.id} onFocus={() => setHighlightedId(event.id)} onBlur={() => setHighlightedId(null)} onClick={() => selectFromList(event.id)} className={`${styles.eventCard} group flex w-full items-center gap-3 rounded-2xl border p-2 pr-3 text-left transition-colors hover:shadow-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${selectedId === event.id ? "border-cta bg-card shadow-surface ring-2 ring-cta" : highlightedId === event.id ? "border-primary/40 bg-card shadow-surface ring-1 ring-primary/30" : "border-transparent bg-card hover:border-border"}`}>
+              <div className="space-y-2">{listedEvents.map((event, index) => <button key={event.id} type="button" data-event-id={event.id} onMouseEnter={() => setHighlightedId(event.id)} onMouseLeave={() => setHighlightedId(null)} aria-pressed={selectedId === event.id} onFocus={() => setHighlightedId(event.id)} onBlur={() => setHighlightedId(null)} onClick={() => selectFromList(event.id)} className={`${styles.eventCard} group relative flex w-full items-center gap-3 rounded-2xl border p-2 pr-3 text-left transition-colors hover:shadow-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${selectedId === event.id ? "border-cta bg-card shadow-surface ring-2 ring-cta" : highlightedId === event.id ? "border-primary/40 bg-card shadow-surface ring-1 ring-primary/30" : event.featured ? `border-transparent bg-card ${featuredSurface}` : "border-transparent bg-card hover:border-border"}`}>
+                {/* Paid highlight: gradient ring (selection/hover keep their own ring, so the glow steps aside then). */}
+                {event.featured && <FeaturedRing phase={index * 2.7} />}
                 <div className="relative h-[72px] w-[96px] shrink-0 overflow-hidden rounded-xl bg-primary/10 lg:w-[120px]"><HomeEventImage banner={event.banner} category={event.category} index={index} sizes="120px" className="object-cover" />{event.featured && <FeaturedTag className="absolute left-1.5 top-1.5" />}</div>
                 <DayMonthBlock date={event.dataInicio} />
                 <div className="min-w-0 flex-1 py-0.5"><h3 className="line-clamp-2 text-sm font-semibold leading-5 tracking-tight">{event.nome}</h3><p className="mt-1 flex items-center gap-1.5 text-xs leading-4 text-muted-foreground"><MapPin aria-hidden="true" className="h-3 w-3 shrink-0" /><span className="truncate">{event.endereco || "Local a confirmar"}</span></p></div>
@@ -426,7 +476,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
           {view === "lista" && !compact && <div className="absolute inset-0 z-30 overflow-y-auto bg-background px-6 pb-10 pt-24 md:pl-14">
             <h2 className="sr-only">Lista de eventos</h2>
             {!loading && listedEvents.length === 0 ? <div className="mx-auto max-w-sm rounded-2xl border border-dashed border-border bg-muted/20 px-6 py-8 text-center"><CalendarDays className="mx-auto mb-3 h-6 w-6 text-primary" /><p className="text-sm font-medium">Nenhum evento encontrado</p><p className="mt-1 text-xs text-muted-foreground">Experimente outra busca, cidade ou período.</p></div>
-            : <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">{listedEvents.map((event, index) => <li key={event.id}><button type="button" onClick={() => selectFromList(event.id)} className="group flex h-full w-full flex-col overflow-hidden rounded-3xl border border-border bg-card text-left shadow-surface transition hover:border-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+            : <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">{listedEvents.map((event, index) => <li key={event.id}><button type="button" onClick={() => selectFromList(event.id)} className={`group relative flex h-full w-full flex-col overflow-hidden rounded-3xl border border-border bg-card text-left shadow-surface transition hover:border-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${event.featured ? featuredSurface : ""}`}>
+              {event.featured && <FeaturedRing phase={index * 2.7} />}
               <span className="relative block aspect-[16/9] w-full overflow-hidden bg-primary/10"><HomeEventImage banner={event.banner} category={event.category} index={index} sizes="(min-width: 1280px) 25vw, 40vw" className="object-cover" />{event.featured && <FeaturedTag className="absolute left-3 top-3" />}</span>
               <span className="flex flex-1 items-start gap-3 p-4"><DayMonthBlock date={event.dataInicio} /><span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm font-semibold leading-5">{event.nome}</span><span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><MapPin aria-hidden="true" className="h-3 w-3 shrink-0" /><span className="truncate">{event.endereco || "Local a confirmar"}</span></span><span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand">Ver no mapa <ArrowRight aria-hidden="true" className="h-3 w-3" /></span></span></span>
             </button></li>)}</ul>}

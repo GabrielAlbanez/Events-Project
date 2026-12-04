@@ -15,6 +15,8 @@ export const publicEventSelect = {
   isFree: true, lat: true, lng: true, startTime: true, endTime: true, timezone: true,
   capacity: true, ageRating: true, accessibilityInfo: true, participationInfo: true,
   validatedAt: true,
+  // Groups dates of the same recurring event into one agenda card.
+  recurrenceSeriesId: true,
   aiImport: { select: { sourceUrl: true, sourceVerifiedAt: true } },
   user: { select: { id: true, name: true, image: true } },
 } satisfies Prisma.EventsSelect;
@@ -27,7 +29,7 @@ export const publicEventCardSelect = {
   id: true, nome: true, banner: true, organizerName: true,
   dataInicio: true, dataFim: true, startTime: true, endTime: true, timezone: true,
   endereco: true, lat: true, lng: true, category: true, isFree: true, priceCents: true,
-  status: true, validate: true, userId: true, linkParaCompra: true,
+  status: true, validate: true, userId: true, linkParaCompra: true, recurrenceSeriesId: true,
 } satisfies Prisma.EventsSelect;
 
 export type PublicEventRow = Prisma.EventsGetPayload<{ select: typeof publicEventSelect }>;
@@ -66,6 +68,15 @@ async function withFeatured<T extends { id: string; featured?: boolean }>(events
     return events;
   }
   return featured.size ? events.map((event) => (featured.has(event.id) ? { ...event, featured: true } : event)) : events;
+}
+
+/** True only while a paid highlight is running for this event. Fails safe: any read error means "not featured". */
+export async function isEventFeatured(eventId: string): Promise<boolean> {
+  try {
+    return (await listFeaturedEventIds([eventId])).has(eventId);
+  } catch {
+    return false;
+  }
 }
 
 const catalogOrder: Prisma.EventsOrderByWithRelationInput[] = [{ dataInicio: "asc" }, { id: "asc" }];

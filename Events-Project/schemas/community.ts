@@ -1,5 +1,5 @@
 import { z } from "zod";
-const id = z.string().uuid();
+const id = z.string().guid();
 const text = z.string().trim().min(1).max(1000);
 const title = z.string().trim().min(1).max(160);
 export const communityActionSchema = z.discriminatedUnion("action", [

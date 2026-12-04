@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import Link from "next/link";
 import { AnimatePresence, LayoutGroup, LazyMotion, m, MotionConfig, useReducedMotion } from "framer-motion";
-import { AlertCircle, Check, CheckCircle2, Inbox, RefreshCw, Search, Sparkles, Trash2, WifiOff } from "lucide-react";
+import { Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Button as HeroButton } from "@heroui/react";
+import { AlertCircle, ArrowDownUp, Check, CheckCircle2, ChevronDown, Globe, Inbox, RefreshCw, Search, Sparkles, Trash2, WifiOff } from "lucide-react";
 import { toast } from "react-toastify";
 import { solicitarCorrecao } from "@/app/(actions)/eventos/actions";
 import { deleteEvents } from "@/app/(actions)/deleteEvents/action";
@@ -12,12 +13,17 @@ import { loadLayoutFeatures } from "@/components/animations/config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { countByTab, defaultSort, defaultTab, filterQueue, isPending, nextPendingId, overviewStats, queueProgress, queueSortLabels, queueSummary, queueTabs, sortQueue, type QueueSort, type QueueTab } from "@/lib/adminReviewQueue";
+import { AI_REVIEW_URL, useAiReviewRun, type AiReviewDone } from "@/hooks/useAiReviewRun";
+import { aiReviewTargets, countAiReviews, countByTab, currentAiReview, defaultSort, defaultTab, filterQueue, isPending, nextPendingId, queueProgress, queueSortLabels, queueSummary, queueTabs, reviewProblems, sortQueue, type QueueSort, type QueueTab } from "@/lib/adminReviewQueue";
+import { cn } from "@/lib/utils";
 import type { Evento } from "@/types";
+import type { AiReviewResult } from "@/types/triage";
+import { AiResultsStrip, AiRunHud, aiStepLabel, isRunning } from "./AdminAiReview";
 import { AdminReviewDetail } from "./AdminReviewDetail";
-import { CorrectionDialog, DeleteDialog } from "./AdminReviewDialogs";
-import { CountUp, QueueClearedMark, QueueRow, QueueTabs, queuePanelId, queueTabLabelId } from "./AdminReviewQueue";
-import { flyArtwork, reviewEase, successHoldMs } from "./adminReviewTheme";
+import { AiBulkDialog, CorrectionDialog, DeleteDialog, type AiBulk } from "./AdminReviewDialogs";
+import { CountUp, QueueClearedMark, QueueRow, QueueTabs, queuePanelId, queueTabLabelId, type RowScan } from "./AdminReviewQueue";
+import { flyArtwork, reviewEase, successHoldMs, tabAccent } from "./adminReviewTheme";
+import { useHideGlobalRealtimeNotice } from "@/context/SocketContext";
 
 export type AdminReviewActions = {
   validate: (ids: string[], adminId: string) => Promise<{ status: string; message?: string; validatedEventIds?: string[] }>;
@@ -42,6 +48,15 @@ export type AdminReviewWorkspaceProps = {
 
 type SuccessMoment = { ids: ReadonlySet<string>; order: Evento[]; tab: QueueTab; label: string; nextName: string | null };
 
+/** Small batches keep each request and its notifications inside the server limits. */
+const AI_BATCH = 5;
+async function postAiBulk({ kind, ids }: AiBulk): Promise<string[]> {
+  const response = await fetch(AI_REVIEW_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: kind, ids }) });
+  const data = await response.json().catch(() => null) as { ids?: unknown; message?: unknown } | null;
+  if (!response.ok || !Array.isArray(data?.ids)) throw new Error(typeof data?.message === "string" ? data.message : "Não foi possível concluir. Tente novamente.");
+  return data.ids.filter((id): id is string => typeof id === "string");
+}
+
 const desktopQuery = "(min-width: 1024px)";
 function subscribeDesktop(callback: () => void) {
   const media = window.matchMedia(desktopQuery);
@@ -50,6 +65,20 @@ function subscribeDesktop(callback: () => void) {
 }
 const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, () => window.matchMedia(desktopQuery).matches, () => false);
 const noExitIds: ReadonlySet<string> = new Set();
+
+type LiveState = "live" | "connecting" | "offline";
+/** Reconnecting is normal for a few seconds; only a lasting failure counts as offline (and shows the banner). */
+const OFFLINE_AFTER_MS = 15000;
+function useLiveState(connected: boolean): LiveState {
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    setOffline(false);
+    if (connected) return;
+    const timer = window.setTimeout(() => setOffline(true), OFFLINE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [connected]);
+  return connected ? "live" : offline ? "offline" : "connecting";
+}
 
 const emptyCopy: Record<QueueTab, { title: string; text: string }> = {
   pending: { title: "Fila zerada", text: "Nenhum evento aguarda sua decisão agora." },
@@ -63,14 +92,16 @@ const emptyCopy: Record<QueueTab, { title: string; text: string }> = {
 function QueueSkeleton() {
   return <div role="status" aria-live="polite" aria-busy="true" className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
     <span className="sr-only">Carregando eventos...</span>
-    <div aria-hidden="true" className="divide-y divide-border rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex gap-3 p-3"><div className="h-[76px] w-[76px] shrink-0 animate-pulse rounded-xl bg-muted motion-reduce:animate-none sm:w-[128px]" /><div className="flex-1 space-y-2 py-1"><div className="h-3.5 w-3/5 rounded-full bg-muted" /><div className="h-3 w-4/5 rounded-full bg-muted" /><div className="h-3 w-2/5 rounded-full bg-muted" /></div></div>)}</div>
+    <div aria-hidden="true" className="divide-y divide-border rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex items-center gap-3 py-2.5 pl-14 pr-3 sm:pl-16"><div className="h-14 w-14 shrink-0 animate-pulse rounded-xl bg-muted motion-reduce:animate-none sm:w-[84px]" /><div className="flex-1 space-y-2"><div className="h-3.5 w-3/5 rounded-full bg-muted" /><div className="h-3 w-2/5 rounded-full bg-muted" /></div></div>)}</div>
     <div aria-hidden="true" className="hidden h-96 rounded-[22px] border border-border bg-card lg:block shadow-[var(--em-shadow-card)]" />
   </div>;
 }
 
 export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoading, error, socketConnected, onRefresh, onChanged, actions = serverActions }: AdminReviewWorkspaceProps) {
+  useHideGlobalRealtimeNotice();
   const isDesktop = useIsDesktop();
   const reducedMotion = Boolean(useReducedMotion());
+  const liveState = useLiveState(socketConnected);
   const [now] = useState(() => new Date());
   const [chosenTab, setChosenTab] = useState<QueueTab | null>(null);
   const [chosenSort, setChosenSort] = useState<QueueSort | null>(null);
@@ -90,6 +121,12 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const [confirmedExitIds, setConfirmedExitIds] = useState<ReadonlySet<string>>(noExitIds);
   const [layoutTick, setLayoutTick] = useState(0);
   const [settledTab, setSettledTab] = useState<QueueTab | null>(null);
+  const [aiFilter, setAiFilter] = useState<AiReviewResult | null>(null);
+  const [aiBulk, setAiBulk] = useState<AiBulk | null>(null);
+  const [following, setFollowing] = useState(false);
+  /** Events of the current/last AI run, and those the server already started checking (the rest wait their turn). */
+  const [aiRunIds, setAiRunIds] = useState<ReadonlySet<string>>(noExitIds);
+  const [aiSeenIds, setAiSeenIds] = useState<ReadonlySet<string>>(noExitIds);
   const lock = useRef(false);
   const queueRef = useRef<HTMLDivElement>(null);
   const focusTimer = useRef<number | undefined>(undefined);
@@ -108,7 +145,24 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const sort = chosenSort ?? defaultSort(tab);
   const counts = useMemo(() => countByTab(events, importedOnly), [events, importedOnly]);
   const summary = useMemo(() => queueSummary(events, now), [events, now]);
-  const liveQueue = useMemo(() => sortQueue(filterQueue(events, { tab, importedOnly, query }), sort), [events, tab, importedOnly, query, sort]);
+  const aiCounts = useMemo(() => countAiReviews(events), [events]);
+  const activeAiFilter = tab === "pending" && aiFilter && aiCounts[aiFilter] > 0 ? aiFilter : null;
+  const expiredIds = useMemo(() => events.filter(event => isPending(event) && reviewProblems(event, now).some(problem => problem.id === "past")).map(event => event.id), [events, now]);
+  const liveQueue = useMemo(() => sortQueue(filterQueue(events, { tab, importedOnly, query }).filter(event => !activeAiFilter || currentAiReview(event) === activeAiFilter), sort, now), [events, tab, importedOnly, query, sort, activeAiFilter, now]);
+  const onReviewed = useCallback((id: string, done: AiReviewDone) => {
+    const triage = { verdict: done.result === "approved" ? "GREEN" as const : done.result === "risk" ? "RED" as const : "YELLOW" as const, trust: done.trust, reasons: done.reasons, aiUsed: done.aiUsed, createdAt: done.createdAt, aiReview: { result: done.result, stale: false } };
+    onEventsChange(list => list.map(item => item.id === id ? { ...item, triage } : item));
+  }, [onEventsChange]);
+  const { run: aiRun, start: startAiRun, stop: stopAiRun } = useAiReviewRun(onReviewed);
+  const aiRunning = isRunning(aiRun);
+  const aiActiveId = aiRun.active.keys().next().value as string | undefined;
+  useEffect(() => {
+    if (!aiRun.active.size) return;
+    setAiSeenIds(current => {
+      const started = Array.from(aiRun.active.keys()).filter(id => !current.has(id));
+      return started.length ? new Set([...Array.from(current), ...started]) : current;
+    });
+  }, [aiRun.active]);
   // During the success moment the list holds still; the decided row leaves only when it ends.
   const visible = success && success.tab === tab ? success.order : liveQueue;
   const explicit = selectedId ? visible.find(event => event.id === selectedId) ?? null : null;
@@ -118,7 +172,7 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   const checkedVisible = useMemo(() => visible.filter(event => checkedIds.has(event.id)), [visible, checkedIds]);
   const checkedPending = checkedVisible.filter(isPending);
   const allChecked = visible.length > 0 && checkedVisible.length === visible.length;
-  const hasFilters = importedOnly || Boolean(query.trim());
+  const hasFilters = Boolean(activeAiFilter) || importedOnly || Boolean(query.trim());
   const entrance = !reducedMotion && !isLoading && visible.length > 0 && settledTab !== tab;
   const selectAllRef = useCallback((node: HTMLInputElement | null) => { if (node) node.indeterminate = checkedVisible.length > 0 && !allChecked; }, [checkedVisible.length, allChecked]);
 
@@ -134,6 +188,37 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
     return image && target ? flyArtwork(image, target) : undefined;
   }, [detailId, isDesktop, reducedMotion]);
 
+  // Follows the event being checked until the admin takes over by scrolling, typing or clicking.
+  useEffect(() => {
+    if (!aiRunning || !following) return;
+    const release = () => setFollowing(false);
+    const options = { passive: true } as const;
+    window.addEventListener("wheel", release, options);
+    window.addEventListener("touchmove", release, options);
+    window.addEventListener("pointerdown", release, options);
+    return () => { window.removeEventListener("wheel", release); window.removeEventListener("touchmove", release); window.removeEventListener("pointerdown", release); };
+  }, [aiRunning, following]);
+  useEffect(() => {
+    if (!aiRunning || !following || !isDesktop || !aiActiveId) return;
+    setSelectedId(aiActiveId);
+    document.querySelector(`[data-queue-row="${CSS.escape(aiActiveId)}"]`)?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+  }, [aiRunning, following, isDesktop, aiActiveId, reducedMotion]);
+  const aiStatus = aiRun.status;
+  const bandRef = useRef<HTMLElement>(null);
+  const followingRef = useRef(following);
+  useEffect(() => { followingRef.current = following; }, [following]);
+  useEffect(() => {
+    if (aiStatus !== "finished") return;
+    setAnnouncement("Validação com IA concluída. Veja o resumo no topo.");
+    setChosenSort("risk");
+    // Still watching: bring the summary at the top into view.
+    if (followingRef.current) {
+      setSelectedId(null);
+      bandRef.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    setFollowing(false);
+  }, [aiStatus, reducedMotion]);
+
   const moveFocus = useCallback((target: "detail" | "queue", id?: string | null) => {
     window.clearTimeout(focusTimer.current);
     focusTimer.current = window.setTimeout(() => {
@@ -145,9 +230,9 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
   }, []);
   const onDialogCloseAutoFocus = useCallback((event: Event) => { if (skipFocusRestore.current) event.preventDefault(); }, []);
 
-  const changeTab = useCallback((next: QueueTab) => { releaseHold.current?.(false); setChosenTab(next); setChosenSort(null); setSelectedId(null); setActionError(""); }, []);
-  const openEvent = useCallback((id: string) => { setSelectedId(id); setActionError(""); }, []);
-  const openFromRow = useCallback((id: string) => { flyFrom.current = id; setSelectedId(id); setActionError(""); }, []);
+  const changeTab = useCallback((next: QueueTab) => { releaseHold.current?.(false); setChosenTab(next); setChosenSort(null); setSelectedId(null); setActionError(""); setFollowing(false); }, []);
+  const openEvent = useCallback((id: string) => { setFollowing(false); setSelectedId(id); setActionError(""); }, []);
+  const openFromRow = useCallback((id: string) => { flyFrom.current = id; setFollowing(false); setSelectedId(id); setActionError(""); }, []);
   const toggleChecked = useCallback((id: string) => setCheckedIds(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
   const openCorrection = useCallback((event: Evento) => setCorrectionEvent(event), []);
   const openDelete = useCallback((event: Evento) => setDeleteTargets([event]), []);
@@ -210,6 +295,10 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
       setBusyId(null);
     }
   }
+
+  const publishRef = useRef(publish);
+  publishRef.current = publish;
+  const publishFromRow = useCallback((event: Evento) => void publishRef.current(event), []);
 
   async function publishChecked() {
     const ids = checkedPending.map(event => event.id);
@@ -277,6 +366,54 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
     }
   }
 
+  function startAiReview(targets: Evento[]) {
+    if (aiRunning || !targets.length) return;
+    setChosenTab("pending");
+    setAiFilter(null);
+    setActionError("");
+    setCheckedIds(new Set());
+    setAiRunIds(new Set(targets.map(event => event.id)));
+    setAiSeenIds(noExitIds);
+    // Deferred so this click's own pointer events do not end the follow mode.
+    window.setTimeout(() => setFollowing(true), 0);
+    setAnnouncement(`Validação com IA iniciada para ${targets.length} ${targets.length === 1 ? "evento" : "eventos"}.`);
+    void startAiRun(targets.map(event => event.id));
+  }
+
+  async function confirmAiBulk(bulk: AiBulk) {
+    if (lock.current || releaseHold.current) return "Aguarde a ação em andamento.";
+    lock.current = true;
+    setBulkBusy(true);
+    const order = visible;
+    const publish = bulk.kind === "publish";
+    const changed: string[] = [];
+    let failure: string | null = null;
+    try {
+      for (let start = 0; start < bulk.ids.length; start += AI_BATCH) changed.push(...await postAiBulk({ kind: bulk.kind, ids: bulk.ids.slice(start, start + AI_BATCH) }));
+    } catch (error) {
+      failure = error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
+    }
+    try {
+      if (changed.length) {
+        const ids = new Set(changed);
+        onEventsChange(list => publish ? list.map(item => ids.has(item.id) ? { ...item, validate: true, status: "PUBLISHED", reviewNote: null } : item) : list.filter(item => !ids.has(item.id)));
+        onChanged(publish ? { validatedEventIds: changed } : undefined);
+        const message = publish ? `${changed.length} evento(s) publicado(s).` : `${changed.length} evento(s) vencido(s) retirado(s) da fila.`;
+        if (changed.length === bulk.ids.length) toast.success(message);
+        else toast.warning(`${message} ${bulk.ids.length - changed.length} ficaram na fila.`);
+        setAiFilter(null);
+        advanceFrom(changed, order, message, publish ? "Publicado" : "Retirado");
+        return null;
+      }
+      if (failure) return failure;
+      await onRefresh();
+      return "Nenhum evento foi alterado: eles mudaram depois da validação. A lista foi atualizada.";
+    } finally {
+      lock.current = false;
+      setBulkBusy(false);
+    }
+  }
+
   async function refresh() {
     setRefreshing(true);
     try { await onRefresh(); } finally { setRefreshing(false); }
@@ -303,51 +440,68 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
 
   const holding = Boolean(success);
   const detailSuccess = success && detailEvent && success.ids.has(detailEvent.id) ? { label: success.label, nextName: success.nextName } : null;
-  const detail = detailEvent ? <AdminReviewDetail event={detailEvent} now={now} position={detailIndex + 1} total={visible.length} busy={busyId === detailEvent.id || bulkBusy || holding} error={actionError} success={detailSuccess} onStep={stepDetail} onPublish={item => void publish(item)} onRequestCorrection={openCorrection} onDelete={openDelete} /> : null;
-  const firstPending = sortQueue(events.filter(event => isPending(event) && (!importedOnly || event.aiImport)), "oldest")[0];
+  const detail = detailEvent ? <AdminReviewDetail event={detailEvent} now={now} position={detailIndex + 1} total={visible.length} busy={busyId === detailEvent.id || bulkBusy || holding || aiRun.active.has(detailEvent.id)} aiReview={aiRun.active.has(detailEvent.id) ? { items: aiRun.active.get(detailEvent.id) ?? [], done: aiRun.done, total: aiRun.total } : null} error={actionError} success={detailSuccess} onStep={stepDetail} onPublish={item => void publish(item)} onRequestCorrection={openCorrection} onDelete={openDelete} /> : null;
+  const pendingScope = events.filter(event => isPending(event) && (!importedOnly || event.aiImport));
+  const firstPending = sortQueue(pendingScope, defaultSort("pending"), now)[0];
+  const aiScope = sortQueue(pendingScope, sort, now);
+  const aiTargets = aiReviewTargets(aiScope);
+  const aiRedo = aiTargets.length > 0 && Boolean(currentAiReview(aiTargets[0]));
   const tabLabel = queueTabs.find(item => item.id === tab)?.label ?? "";
-  const stats = overviewStats(summary, decidedCount);
   const progress = queueProgress(decidedCount, summary.pending);
-  const showProgress = !isLoading && decidedCount + summary.pending > 0;
+  const showProgress = !isLoading && decidedCount > 0 && decidedCount + summary.pending > 0;
+  const scanOf = (id: string): RowScan => aiRun.active.has(id) ? "scanning" : !aiRunIds.has(id) ? null : aiSeenIds.has(id) ? "done" : aiRunning ? "queued" : null;
+  const headerStats: ReadonlyArray<{ id: QueueTab; label: string; value: number }> = [
+    { id: "pending", label: summary.pending === 1 ? "pendente" : "pendentes", value: summary.pending },
+    { id: "changes", label: "em correção", value: counts.changes },
+    { id: "published", label: counts.published === 1 ? "publicado" : "publicados", value: counts.published },
+  ];
 
   return <LazyMotion features={loadLayoutFeatures}><MotionConfig reducedMotion="user"><LayoutGroup id="admin-review">
-    <div className="mx-auto w-full max-w-[1440px] px-3 pb-6 pt-11 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1440px] px-3 pb-6 pt-4 sm:px-6 sm:pt-6 lg:px-8">
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
 
-      {/* Actions sit at the bottom edge: the global realtime pill is fixed at the band's top-right corner. */}
-      <header className="relative mb-3 overflow-hidden rounded-[22px] bg-primary text-white shadow-[0_18px_40px_-24px_hsl(var(--primary))] dark:bg-[hsl(226_62%_21%)] dark:shadow-none dark:ring-1 dark:ring-white/10">
-        <div className="flex flex-col gap-3 px-4 pb-5 pt-3.5 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/85">Central de revisão</p>
-            <h1 className="mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl">Revisar eventos</h1>
-            {!isLoading && <div className="mt-2.5 flex items-center gap-3">
-              {summary.pending > 0 ? <CountUp value={summary.pending} className="text-[2.75rem] font-bold leading-none tracking-tight text-cta tabular-nums" /> : <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-cta text-cta-foreground"><Check className="h-5 w-5" strokeWidth={2.75} aria-hidden="true" /></span>}
-              <div className="min-w-0">
-                <p className="text-sm font-semibold sm:text-base">{summary.pending === 0 ? "Nenhum evento aguardando validação" : summary.pending === 1 ? "evento aguarda você" : "eventos aguardam você"}</p>
-                {stats.length > 0 && <ul className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-white/90 sm:text-sm">{stats.map(stat => <li key={stat.id}><span className="font-semibold tabular-nums text-white">{stat.value}</span> {stat.label}</li>)}</ul>}
-              </div>
-            </div>}
+      {/* Slim header: title, the one connection indicator, real counts as shortcuts to their queues, and the next step. */}
+      <header ref={bandRef} className="relative mb-3 scroll-mt-[calc(var(--site-header-height,76px)+1.5rem)] overflow-hidden rounded-[22px] border border-border bg-card px-4 py-3 shadow-[var(--em-shadow-card)] sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <div className="flex min-w-0 items-center gap-3 max-sm:w-full">
+            <h1 className="truncate text-xl font-semibold tracking-tight sm:text-[22px]">Revisão de eventos</h1>
+            <LiveIndicator state={liveState} />
+            <Button type="button" variant="ghost" size="icon" aria-label="Atualizar lista" title="Atualizar lista" disabled={refreshing || isLoading} className="-ml-1 shrink-0 text-muted-foreground max-sm:ml-auto" onClick={() => void refresh()}><RefreshCw className={`h-4 w-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /></Button>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button type="button" variant="ghost" size="icon" aria-label="Atualizar lista" title="Atualizar lista" disabled={refreshing || isLoading} onClick={() => void refresh()} className="border border-white/30 text-white hover:bg-white/15 hover:text-white focus-visible:ring-white"><RefreshCw className={`h-4 w-4 ${refreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /></Button>
-            {firstPending && <Button type="button" variant="cta" disabled={holding} className="flex-1 font-semibold transition-transform hover:bg-cta active:scale-[0.97] focus-visible:ring-white motion-reduce:transform-none motion-reduce:transition-none lg:flex-none" onClick={() => { if (tab !== "pending") changeTab("pending"); setChosenSort(null); openEvent(firstPending.id); moveFocus("detail", firstPending.id); }}>Revisar próximo</Button>}
+          {!isLoading && !(error && !events.length) && <ul aria-label="Resumo das filas" className="order-last flex w-full items-stretch divide-x divide-border overflow-hidden rounded-2xl border border-border xl:order-none xl:w-auto">
+            {headerStats.map(stat => <li key={stat.id} className="min-w-0 flex-1 xl:flex-none">
+              <button type="button" aria-pressed={tab === stat.id} onClick={() => changeTab(stat.id)} className={cn(tabAccent[stat.id], "flex min-h-12 w-full flex-col items-center justify-center px-2 text-sm leading-tight transition-colors hover:bg-muted/60 sm:min-h-11 sm:flex-row sm:justify-start sm:gap-1.5 sm:px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none sm:justify-start", tab === stat.id && "bg-[hsl(var(--status)/0.08)]")}>
+                {stat.id === "pending" ? (summary.pending > 0 ? <CountUp value={summary.pending} className="text-base font-bold tabular-nums text-[hsl(var(--status))]" /> : <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-300" strokeWidth={2.75} aria-hidden="true" />) : <span className="text-base font-bold tabular-nums">{stat.value}</span>}
+                <span className="max-w-full truncate text-xs text-muted-foreground sm:text-sm">{stat.id === "pending" && summary.pending === 0 ? "fila zerada" : stat.label}</span>
+              </button>
+            </li>)}
+          </ul>}
+          <div className="ml-auto flex shrink-0 items-center gap-2 max-sm:w-full">
+            {aiTargets.length > 0 && !aiRunning && <Button type="button" variant="outline" disabled={holding || bulkBusy || isLoading} aria-label={aiRedo ? `Validar de novo com IA ${aiTargets.length} ${aiTargets.length === 1 ? "evento" : "eventos"}` : `Validar com IA ${aiTargets.length} ${aiTargets.length === 1 ? "evento" : "eventos"}`} className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-3 max-sm:text-[13px]" onClick={() => startAiReview(aiTargets)}><Sparkles className="h-4 w-4 text-brand" aria-hidden="true" />{aiRedo ? "Validar de novo" : <>Validar com IA <span className="tabular-nums text-muted-foreground">({aiTargets.length})</span></>}</Button>}
+            {firstPending && <Button type="button" variant="cta" disabled={holding} className="font-semibold transition-transform active:scale-[0.97] motion-reduce:transform-none motion-reduce:transition-none max-sm:min-w-0 max-sm:flex-1 max-sm:px-3 max-sm:text-[13px]" onClick={() => { if (tab !== "pending") changeTab("pending"); setChosenSort(null); openEvent(firstPending.id); moveFocus("detail", firstPending.id); }}>Revisar próximo</Button>}
           </div>
         </div>
-        {showProgress && <div role="progressbar" aria-label="Decisões desta sessão" aria-valuemin={0} aria-valuemax={decidedCount + summary.pending} aria-valuenow={decidedCount} className="absolute inset-x-0 bottom-0 h-1 bg-white/20"><m.div initial={false} animate={{ scaleX: progress }} transition={{ duration: 0.5, ease: reviewEase }} style={{ transformOrigin: "left" }} className="h-full w-full bg-cta" /></div>}
+        {aiRunning && <AiRunHud run={aiRun} onStop={stopAiRun} />}
+        {showProgress && <div role="progressbar" aria-label="Decisões desta sessão" aria-valuemin={0} aria-valuemax={decidedCount + summary.pending} aria-valuenow={decidedCount} className="absolute inset-x-0 bottom-0 h-[3px] bg-muted"><m.div initial={false} animate={{ scaleX: progress }} transition={{ duration: 0.5, ease: reviewEase }} style={{ transformOrigin: "left" }} className="h-full w-full bg-cta" /></div>}
       </header>
 
-      {!socketConnected && <div className="mb-3 flex items-center gap-2 rounded-[18px] border border-amber-300/50 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" /><p role="status">Atualizações automáticas indisponíveis. Atualize a lista para ver mudanças.</p></div>}
+      {liveState === "offline" && <div className="mb-3 flex items-center gap-2 rounded-[16px] border border-amber-300/60 bg-amber-50 py-1 pl-3 pr-1 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" /><p role="status" className="min-w-0 flex-1">Atualizações automáticas indisponíveis. Atualize a lista para ver mudanças.</p><Button type="button" variant="ghost" size="sm" disabled={refreshing || isLoading} className="shrink-0 text-amber-950 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/15" onClick={() => void refresh()}>Atualizar</Button></div>}
+
+      {!isLoading && <AiResultsStrip run={aiRun} counts={aiCounts} expired={expiredIds.length} filter={activeAiFilter} busy={bulkBusy || holding} onFilter={result => { if (tab !== "pending") changeTab("pending"); setAiFilter(result); setSelectedId(null); }} onPublish={() => setAiBulk({ kind: "publish", ids: events.filter(event => currentAiReview(event) === "approved").map(event => event.id) })} onArchive={() => setAiBulk({ kind: "archive", ids: expiredIds })} />}
 
       {isLoading ? <QueueSkeleton /> : error && !events.length ? <div role="alert" className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-[22px] border border-border bg-card p-6 text-center shadow-[var(--em-shadow-card)]"><AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" /><h2 className="text-lg font-semibold">A fila está indisponível</h2><p className="max-w-md text-sm text-muted-foreground">{error}</p><Button type="button" variant="outline" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Tentando..." : "Tentar novamente"}</Button></div> : <>
         {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-sm"><p>Não foi possível atualizar. Exibindo os últimos dados carregados.</p><Button type="button" variant="ghost" disabled={refreshing} onClick={() => void refresh()}>Tentar novamente</Button></div>}
         <QueueTabs active={tab} counts={counts} onChange={changeTab} />
 
-        <div className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <label className="relative block"><span className="sr-only">Buscar na fila</span><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input type="search" value={query} onChange={item => setQuery(item.target.value)} placeholder="Nome, organizador, local ou data" className="pl-9" /></label>
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:contents">
-            <Button type="button" variant={importedOnly ? "secondary" : "outline"} aria-pressed={importedOnly} onClick={() => { if (importedOnly) clearImported(); else setImportedOnly(true); setSelectedId(null); }}><Sparkles className="h-4 w-4" aria-hidden="true" />Importados</Button>
-            <label className="block"><span className="sr-only">Ordenar fila</span><select value={sort} onChange={item => setChosenSort(item.target.value as QueueSort)} className="h-11 w-full rounded-2xl border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{(Object.keys(queueSortLabels) as QueueSort[]).map(key => <option key={key} value={key}>{queueSortLabels[key]}</option>)}</select></label>
-          </div>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <label className="relative col-span-2 block sm:col-span-1"><span className="sr-only">Buscar na fila</span><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input type="search" value={query} onChange={item => setQuery(item.target.value)} placeholder="Nome, organizador, local ou data" className="pl-9" /></label>
+          <Button type="button" variant={importedOnly ? "secondary" : "outline"} aria-pressed={importedOnly} onClick={() => { if (importedOnly) clearImported(); else setImportedOnly(true); setSelectedId(null); }}><Globe className="h-4 w-4" aria-hidden="true" />Importados</Button>
+          <Dropdown placement="bottom-end">
+            <DropdownTrigger><HeroButton variant="bordered" aria-label={`Ordenar fila: ${queueSortLabels[sort]}`} className="h-11 min-w-0 justify-between gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-sm data-[hover=true]:border-primary/50 data-[hover=true]:bg-primary/[0.06]"><ArrowDownUp className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate">{queueSortLabels[sort]}</span><ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /></HeroButton></DropdownTrigger>
+            <DropdownMenu aria-label="Ordenar fila" selectionMode="single" disallowEmptySelection selectedKeys={new Set([sort])} onAction={key => setChosenSort(key as QueueSort)}>
+              {(Object.keys(queueSortLabels) as QueueSort[]).map(key => <DropdownItem key={key} className="min-h-11">{queueSortLabels[key]}</DropdownItem>)}
+            </DropdownMenu>
+          </Dropdown>
         </div>
 
         {importedOnly && tab === "pending" && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-1 text-sm"><p className="font-semibold">Importados aguardando validação <span className="font-normal text-muted-foreground">· {visible.length}</span></p><Link href="/EventsCreated" onClick={() => setImportedOnly(false)} className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline">Ver todos</Link></div>}
@@ -355,30 +509,49 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
         <div className={`grid items-start gap-4 ${visible.length ? "lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_460px]" : ""}`}>
           <div ref={queueRef} id={queuePanelId} role="tabpanel" tabIndex={-1} aria-labelledby={queueTabLabelId(tab)} className="min-w-0 overflow-hidden rounded-[22px] border border-border bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shadow-[var(--em-shadow-card)]">
             {visible.length > 0 && <div className="flex min-h-11 flex-wrap items-center gap-x-2 border-b border-border py-0.5 pl-1 pr-2 sm:pl-2">
-              <label className="flex min-h-11 cursor-pointer items-center gap-1 pr-2 text-xs font-medium text-muted-foreground"><span className="flex size-11 items-center justify-center"><input ref={selectAllRef} type="checkbox" checked={allChecked} disabled={bulkBusy || holding} onChange={() => setCheckedIds(allChecked ? new Set() : new Set(visible.map(event => event.id)))} aria-label={`Selecionar todos os ${visible.length} eventos de ${tabLabel}`} className="size-4 rounded accent-[hsl(var(--primary))]" /></span>{checkedVisible.length ? `${checkedVisible.length} selecionado(s)` : `${visible.length} ${visible.length === 1 ? "evento" : "eventos"}`}</label>
-              {checkedVisible.length > 0 && <div className="ml-auto flex items-center gap-1">
+              <label className="flex min-h-11 cursor-pointer items-center gap-1 pr-2 text-xs font-medium text-muted-foreground"><span className="flex size-11 items-center justify-center"><input ref={selectAllRef} type="checkbox" checked={allChecked} disabled={bulkBusy || holding} onChange={() => setCheckedIds(allChecked ? new Set() : new Set(visible.map(event => event.id)))} aria-label={`Selecionar todos os ${visible.length} eventos de ${tabLabel}`} className="size-4 rounded accent-[hsl(var(--primary))]" /></span>{checkedVisible.length ? `${checkedVisible.length} selecionado(s)` : `${visible.length} ${visible.length === 1 ? "evento" : "eventos"} · ${queueSortLabels[sort].toLocaleLowerCase("pt-BR")}`}</label>
+              {checkedVisible.length > 0 && <div className="ml-auto flex flex-wrap items-center gap-1">
+                {checkedPending.length > 0 && !aiRunning && <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} onClick={() => startAiReview(checkedPending)}><Sparkles className="h-4 w-4" aria-hidden="true" />Validar com IA ({checkedPending.length})</Button>}
                 {checkedPending.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} onClick={() => void publishChecked()}><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Publicar ({checkedPending.length})</Button>}
                 <Button type="button" variant="ghost" size="sm" disabled={bulkBusy || holding} className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeleteTargets(checkedVisible)}><Trash2 className="h-4 w-4" aria-hidden="true" />Excluir ({checkedVisible.length})</Button>
               </div>}
             </div>}
-            {visible.length ? <ul key={tab} aria-label={`Eventos em ${tabLabel}`} onKeyDown={onQueueKeyDown} className="divide-y divide-border"><AnimatePresence custom={confirmedExitIds}>{visible.map((event, index) => <QueueRow key={event.id} event={event} index={index} now={now} selected={detailId === event.id} checked={checkedIds.has(event.id)} disabled={bulkBusy || holding} entrance={entrance} layoutTick={layoutTick} successLabel={success?.ids.has(event.id) ? success.label : undefined} onOpen={openFromRow} onToggle={toggleChecked} onRequestCorrection={openCorrection} onDelete={openDelete} />)}</AnimatePresence></ul>
-              : <div className="flex min-h-72 flex-col items-center justify-center gap-2 p-6 text-center">{tab === "pending" && !hasFilters ? <QueueClearedMark /> : <Inbox className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}<h2 className={tab === "pending" && !hasFilters ? "text-xl font-semibold tracking-tight" : "font-semibold"}>{hasFilters ? "Nada com estes filtros" : emptyCopy[tab].title}</h2><p className="max-w-sm text-sm text-muted-foreground">{hasFilters ? "Ajuste a busca ou remova o filtro de importados." : tab === "pending" && decidedCount > 0 ? `Você decidiu ${decidedCount} ${decidedCount === 1 ? "evento" : "eventos"} nesta sessão.` : emptyCopy[tab].text}</p>{hasFilters ? <Button type="button" variant="outline" onClick={() => { setQuery(""); clearImported(); }}>Limpar filtros</Button> : tab === "pending" ? <Button type="button" variant="outline" onClick={() => changeTab("published")}>Ver publicados</Button> : null}</div>}
+            {visible.length ? <><ul key={tab} aria-label={`Eventos em ${tabLabel}`} onKeyDown={onQueueKeyDown} className="divide-y divide-border"><AnimatePresence custom={confirmedExitIds}>{visible.map((event, index) => { const scan = scanOf(event.id); return <QueueRow key={event.id} event={event} index={index} now={now} showStatus={tab === "all"} selected={detailId === event.id} checked={checkedIds.has(event.id)} disabled={bulkBusy || holding} entrance={entrance} layoutTick={layoutTick} scan={scan} scanStep={scan === "scanning" ? aiStepLabel(aiRun.active.get(event.id) ?? []) : undefined} successLabel={success?.ids.has(event.id) ? success.label : undefined} onOpen={openFromRow} onToggle={toggleChecked} onPublish={publishFromRow} onRequestCorrection={openCorrection} />; })}</AnimatePresence></ul>
+              {isDesktop && visible.length > 0 && <p className="flex items-center gap-1.5 border-t border-border px-4 py-2.5 text-xs text-muted-foreground"><kbd className="rounded-md border border-border bg-muted px-1.5 font-sans">↑</kbd><kbd className="rounded-md border border-border bg-muted px-1.5 font-sans">↓</kbd>percorrem a fila e abrem cada evento ao lado</p>}</>
+              : <div className="flex min-h-72 flex-col items-center justify-center gap-2 p-6 text-center">{tab === "pending" && !hasFilters ? <QueueClearedMark /> : <Inbox className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}<h2 className={tab === "pending" && !hasFilters ? "text-xl font-semibold tracking-tight" : "font-semibold"}>{hasFilters ? "Nada com estes filtros" : emptyCopy[tab].title}</h2><p className="max-w-sm text-sm text-muted-foreground">{hasFilters ? "Ajuste a busca ou remova os filtros." : tab === "pending" && decidedCount > 0 ? `Você decidiu ${decidedCount} ${decidedCount === 1 ? "evento" : "eventos"} nesta sessão.` : emptyCopy[tab].text}</p>{hasFilters ? <Button type="button" variant="outline" onClick={() => { setQuery(""); setAiFilter(null); clearImported(); }}>Limpar filtros</Button> : tab === "pending" ? <Button type="button" variant="outline" onClick={() => changeTab("published")}>Ver publicados</Button> : null}</div>}
           </div>
 
           {isDesktop && detail && <aside aria-label="Revisão do evento" className="sticky top-[calc(var(--site-header-height,76px)+1rem)] h-[calc(100dvh-var(--site-header-height,76px)-2rem)] overflow-hidden rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{detail}</aside>}
         </div>
       </>}
 
+      {/* Phones and tablets: full-height sheet above the bottom navigation, decision bar fixed at its base. */}
       {!isDesktop && <Sheet open={Boolean(detailEvent)} onOpenChange={open => { if (!open) { setSelectedId(null); setActionError(""); } }}>
-        <SheetContent side="bottom" onCloseAutoFocus={onDialogCloseAutoFocus} className="z-[110] flex h-[92dvh] flex-col gap-0 rounded-t-2xl bg-card p-0 [&>button:first-of-type]:right-1 [&>button:first-of-type]:top-0 [&>button:first-of-type]:z-30 [&>button:first-of-type]:flex [&>button:first-of-type]:size-11 [&>button:first-of-type]:items-center [&>button:first-of-type]:justify-center data-[state=open]:duration-200 motion-reduce:!animate-none motion-reduce:!transition-none">
+        <SheetContent side="bottom" onCloseAutoFocus={onDialogCloseAutoFocus} className="z-[110] flex h-[calc(100dvh-0.75rem)] max-h-[100dvh] flex-col gap-0 rounded-t-[22px] bg-card p-0 [&>button:first-of-type]:right-1.5 [&>button:first-of-type]:top-1.5 [&>button:first-of-type]:z-30 [&>button:first-of-type]:flex [&>button:first-of-type]:size-11 [&>button:first-of-type]:items-center [&>button:first-of-type]:justify-center [&>button:first-of-type]:rounded-full data-[state=open]:duration-200 motion-reduce:!animate-none motion-reduce:!transition-none">
           <SheetTitle className="sr-only">Revisão do evento{detailEvent ? `: ${detailEvent.nome}` : ""}</SheetTitle>
           <SheetDescription className="sr-only">Confira os dados e decida sem sair da fila.</SheetDescription>
+          <span aria-hidden="true" className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/25" />
           {detail}
         </SheetContent>
       </Sheet>}
 
       <CorrectionDialog event={correctionEvent} onClose={() => setCorrectionEvent(null)} onSubmit={submitCorrection} onCloseAutoFocus={onDialogCloseAutoFocus} />
+      <AiBulkDialog bulk={aiBulk} onClose={() => setAiBulk(null)} onConfirm={confirmAiBulk} onCloseAutoFocus={onDialogCloseAutoFocus} />
       <DeleteDialog events={deleteTargets} onClose={() => setDeleteTargets([])} onConfirm={confirmDelete} onCloseAutoFocus={onDialogCloseAutoFocus} />
     </div>
   </LayoutGroup></MotionConfig></LazyMotion>;
+}
+
+const liveCopy = {
+  live: { label: "Ao vivo", dot: "bg-emerald-500", sr: "Atualizações em tempo real ativas." },
+  connecting: { label: "Conectando…", dot: "bg-amber-500 motion-safe:animate-pulse", sr: "Conectando as atualizações em tempo real." },
+  offline: { label: "Sem tempo real", dot: "bg-muted-foreground/60", sr: "Atualizações em tempo real indisponíveis." },
+} as const;
+
+/** The workspace's only connection indicator. */
+function LiveIndicator({ state }: { state: LiveState }) {
+  const copy = liveCopy[state];
+  return <p role="status" aria-live="polite" title={copy.label} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-medium text-muted-foreground max-sm:w-7 max-sm:justify-center max-sm:px-0">
+    <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", copy.dot)} /><span aria-hidden="true" className="max-sm:hidden">{copy.label}</span><span className="sr-only">{copy.sr}</span>
+  </p>;
 }

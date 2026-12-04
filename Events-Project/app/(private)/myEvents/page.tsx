@@ -13,6 +13,8 @@ import { FadeInView } from "@/components/animations/FadeInView";
 import { ParallaxCard } from "@/components/animations/ParallaxCard";
 import { StaggerList } from "@/components/animations/StaggerList";
 import PendingPromotionReminder from "@/components/MyComponents/promotions/PendingPromotionReminder";
+import { OrganizerNudges } from "@/components/MyComponents/organizer/OrganizerNudges";
+import { TestimonialCard } from "@/components/MyComponents/organizer/TestimonialCard";
 import { Highlight } from "@/components/ui/highlight";
 
 type StatusFilter = "all" | EventStatus;
@@ -163,6 +165,7 @@ export default function MyEvents() {
         </header>
 
         {user?.id && <PendingPromotionReminder userId={user.id} />}
+        {user?.id && <OrganizerNudges />}
 
         {!isLoading && !error && events.length > 0 && (
           <StaggerList className="grid gap-3 sm:grid-cols-3" itemClassName="h-full">
@@ -222,6 +225,8 @@ export default function MyEvents() {
             {user && <CardEvents events={filteredEvents} adminId={user.id} />}
           </section>
         )}
+
+        {user?.id && <TestimonialCard />}
       </div>
     </div>
   );

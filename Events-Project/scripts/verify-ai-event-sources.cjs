@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const load = require("./ai-events-test-loader.cjs")();
 const { canonicalSourceUrl, isPublicSourceAddress, parseOfficialEvent, parsePublicEvent, publicCatalogUrl, createAiEventProvider } = load("lib/aiEvents/provider.ts");
+const { ticketPrice } = load("lib/aiEvents/price.ts");
 const now = new Date("2030-01-01T00:00:00Z"), url = "https://www.sympla.com.br/evento/teste/123";
 const fixture = () => ({"@type":"MusicEvent",name:"Concerto de teste",url,startDate:"2030-02-02T19:30:00-03:00",endDate:"2030-02-02T22:00:00-03:00",location:{name:"Teatro",address:{streetAddress:"Rua Exemplo, 100",addressLocality:"São Paulo",addressRegion:"SP",addressCountry:"BR"}},offers:{price:"25.50",priceCurrency:"BRL"}});
 const parse = node => parseOfficialEvent(JSON.stringify(node),url,"São Paulo",now);
@@ -25,9 +26,31 @@ async function run() {
   event.detail = "Ingresso: R$ 1.250,50";
   assert.equal(parsePublicEvent(html(), url, "São Paulo", now).event.priceCents, 125050);
   event.detail += " Entrada: R$ 70";
-  assert.throws(() => parsePublicEvent(html(), url, "São Paulo", now), /preço/);
+  const several = parsePublicEvent(html(), url, "São Paulo", now);
+  assert.equal(several.event.priceCents, 7000, "vários preços: o menor");
+  assert.equal(several.priceNote, "Ingressos a partir de R$ 70,00, conforme a página oficial.");
+  assert.ok(several.event.descricao.endsWith(several.priceNote));
   event.detail = "Estacionamento: R$ 50";
-  assert.throws(() => parsePublicEvent(html(), url, "São Paulo", now), /preço/);
+  const unknown = parsePublicEvent(html(), url, "São Paulo", now);
+  assert.equal(unknown.event.priceCents, 0);
+  assert.equal(unknown.event.isFree, false, "sem preço não vira gratuito");
+  assert.equal(unknown.priceNote, undefined);
+  event.paymentEventType = "other";
+  assert.throws(() => parsePublicEvent(html(), url, "São Paulo", now), /pago ou gratuito/);
+  for (const [detail, expected] of [
+    ["Ingressos : R$ 60,00 (inteira) e R$ 30,00 (meia) Promoção: R$ 30,00 - antecipado", { cents: 6000, lowest: false }],
+    ["Ingressos: R$ 60 (inteira) e R$ 40 (antecipado)", { cents: 4000, lowest: true }],
+    ["Ingressos antecipados a partir de R$ 20,00, disponíveis", { cents: 2000, lowest: false }],
+    ["Investimento: R$310", { cents: 31000, lowest: false }],
+    ["1º lote: R$ 1.250,50 2º lote: R$ 1.400", { cents: 125050, lowest: true }],
+    ["O ingresso inclui as duas atividades e R$ 50 em consumação", null],
+    ["Entrada: salada R$ 30. Batatas ao murro R$50", null],
+    ["Ingressos no site. Estacionamento R$ 50", null],
+    ["Ingresso meia: R$ 30", null],
+    ["Ingressos R$ 80 casal", null],
+    ["Entrada gratuita até 22h, depois R$ 20", null],
+    ["Categoria 1 — R$ 118 Categoria 2 — R$ 158", null],
+  ]) assert.deepEqual(ticketPrice(detail), expected, detail);
   event.paymentEventType = "unpaid";
   assert.equal(parsePublicEvent(html(), url, "São Paulo", now).event.isFree, true);
   const catalog = publicCatalogUrl("São Paulo");
@@ -51,6 +74,6 @@ async function run() {
     },
   });
   assert.deepEqual(await paged.discoverEventSources("São Paulo", 1, async source => source === known), [url]);
-  console.log("PASS public event catalog, explicit ticket price, ambiguous price rejection and free admission.");
+  console.log("PASS public event catalog, explicit ticket price, lowest of several prices, unknown price kept for review and free admission.");
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

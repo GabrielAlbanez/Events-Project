@@ -6,10 +6,10 @@ import { toast } from "react-toastify";
 import { AlertCircle, BarChart3, CheckCircle2, Clock3, Copy, Loader2, MapPin, Minus, Sparkles, TrendingDown, TrendingUp, XCircle } from "lucide-react";
 import { cancelPromotionOrder, createPromotionOrder, getPromotionOverview, markPromotionPaid } from "@/app/(actions)/promotions/action";
 import type { PromotionHighlightResult, PromotionOverview, PromotionView } from "@/lib/services/promotions";
-import { PROMOTION_NOTE_MAX, formatPromotionAmount, formatPromotionDate, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
+import { PROMOTION_NOTE_MAX, formatPromotionAmount, formatPromotionDate, isCourtesyPromotion, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedComparison, type FeaturedPreviewEvent } from "@/components/MyComponents/featured/FeaturedPreview";
 
 type Busy = "create" | "paid" | "cancel" | null;
 const loadError = "Não foi possível carregar o destaque deste evento. Tente novamente.";
@@ -115,7 +115,8 @@ function HighlightResult({ result, unavailable }: { result: PromotionHighlightRe
   );
 }
 
-export default function PromoteEventPanel({ eventId }: { eventId: string }) {
+/** `preview`: the event's public card data (loaded by the page), used by the "Normal x Com destaque" preview; falls back to the name only. */
+export default function PromoteEventPanel({ eventId, preview }: { eventId: string; preview?: FeaturedPreviewEvent | null }) {
   const [overview, setOverview] = useState<PromotionOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -203,8 +204,10 @@ export default function PromoteEventPanel({ eventId }: { eventId: string }) {
           </div>
         ) : (
           <>
-            <section aria-label="Onde o destaque aparece" className="rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
-              <div className="flex flex-wrap items-center gap-3"><FeaturedBadge /><p className="text-sm text-muted-foreground">É assim que o selo aparece para o público.</p></div>
+            <section aria-labelledby="featured-preview-title" className="rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
+              <h2 id="featured-preview-title" className="text-lg font-semibold">Como seu evento fica em destaque</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Prévia com os dados do seu evento: borda animada, brilho e o selo “Destaque”, que avisa o público que é um destaque patrocinado.</p>
+              <FeaturedComparison className="mt-4" event={preview ?? { nome: overview.event.nome }} />
               <p className="mt-3 text-sm leading-6 text-muted-foreground">O evento aparece no topo da agenda e em &quot;Mais eventos para descobrir&quot; na página inicial, e ganha um pin maior no mapa <MapPin className="inline size-4 align-text-bottom text-brand" aria-hidden="true" />. Até três destaques ficam no topo ao mesmo tempo, por data.</p>
             </section>
 
@@ -286,7 +289,7 @@ export default function PromoteEventPanel({ eventId }: { eventId: string }) {
                 <ul className="mt-3 divide-y">
                   {overview.history.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                      <div className="min-w-0"><p className="text-sm font-medium"><span className="font-mono">{item.code}</span> · {item.days} dias · {formatPromotionAmount(item.amountCents)}</p><p className="text-xs text-muted-foreground">{item.status === "ACTIVE" && item.endsAt ? `${item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}até ${formatPromotionDate(item.endsAt)}` : `Criado em ${formatPromotionDate(item.createdAt)}`}</p></div>
+                      <div className="min-w-0"><p className="text-sm font-medium"><span className="font-mono">{item.code}</span> · {item.days} dias · {isCourtesyPromotion(item.packageId) ? "Cortesia do EventMap" : formatPromotionAmount(item.amountCents)}</p><p className="text-xs text-muted-foreground">{item.status === "ACTIVE" && item.endsAt ? `${item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}até ${formatPromotionDate(item.endsAt)}` : `Criado em ${formatPromotionDate(item.createdAt)}`}</p></div>
                       <StatusPill item={item} />
                     </li>
                   ))}

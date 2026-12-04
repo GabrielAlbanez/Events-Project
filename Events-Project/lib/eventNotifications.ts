@@ -4,11 +4,11 @@ import type { Prisma, RegistrationStatus } from "@prisma/client";
 type EventAudience = { id: string; nome: string; userId: string | null; status?: string };
 /** Registration statuses that still expect news about the event. */
 export const attentiveRegistrationStatuses: RegistrationStatus[] = ["CONFIRMED", "WAITLISTED", "PENDING", "APPROVED"];
-export async function notifyEventAudience(tx: Prisma.TransactionClient, event: EventAudience, notice: { title: string; message: string; includeFollowers?: boolean; includeAdmins?: boolean; includeFavorites?: boolean; includeRegistrations?: boolean }) {
+export async function notifyEventAudience(tx: Prisma.TransactionClient, event: EventAudience, notice: { title: string; message: string; includeFollowers?: boolean; includeAdmins?: boolean; ownerHref?: string; includeFavorites?: boolean; includeRegistrations?: boolean }) {
   const publicStatus = ["PUBLISHED", "CANCELLED", "ENDED"].includes(event.status ?? "");
   const recipients = new Map<string, string>();
   const publicHref = "/eventos/" + event.id;
-  if (event.userId) recipients.set(event.userId, "/myEvents");
+  if (event.userId) recipients.set(event.userId, notice.ownerHref ?? "/myEvents");
   if (notice.includeFavorites ?? publicStatus) {
     const favorites = await tx.favorite.findMany({where:{eventId:event.id},select:{userId:true}});
     for (const favorite of favorites) recipients.set(favorite.userId, publicHref);

@@ -30,6 +30,32 @@ type Overview = {
 type ApiError = { message?: string };
 type QrDetector = { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> };
 type DetectorConstructor = new (options: { formats: string[] }) => QrDetector;
+type QrReader = (video: HTMLVideoElement) => Promise<string | null>;
+
+// iPhone Safari has no BarcodeDetector: frames are then decoded with jsQR, loaded only when needed.
+async function createQrReader(): Promise<QrReader> {
+  const Detector = (window as Window & { BarcodeDetector?: DetectorConstructor }).BarcodeDetector;
+  if (Detector) {
+    try {
+      const detector = new Detector({ formats: ["qr_code"] });
+      return async (video) => (await detector.detect(video))[0]?.rawValue ?? null;
+    } catch { /* falls back to jsQR */ }
+  }
+  const { default: jsQR } = await import("jsqr");
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("canvas");
+  return async (video) => {
+    const scale = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight, 1));
+    const width = Math.round(video.videoWidth * scale);
+    const height = Math.round(video.videoHeight * scale);
+    if (!width || !height) return null;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    context.drawImage(video, 0, 0, width, height);
+    return jsQR(context.getImageData(0, 0, width, height).data, width, height, { inversionAttempts: "dontInvert" })?.data || null;
+  };
+}
 
 const statusLabel: Record<Attendee["status"], string> = { CHECKED_IN: "Entrada registrada", WAITLISTED: "Espera", CONFIRMED: "Confirmado", CANCELLED: "Cancelado" };
 const errorText = (cause: unknown, fallback: string) => cause instanceof TypeError ? "Sem conexão. Verifique sua internet e tente novamente." : cause instanceof Error && cause.message ? cause.message : fallback;
@@ -72,6 +98,7 @@ export default function CheckInPage() {
   const cancelRemovalRef = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const readerRef = useRef<QrReader | null>(null);
   const scannedRef = useRef(false);
 
   const loadAttendees = useCallback(async (): Promise<boolean> => {
@@ -168,18 +195,28 @@ export default function CheckInPage() {
   async function startCamera() {
     if (startingCamera) return;
     setCameraError("");
-    const Detector = (window as Window & { BarcodeDetector?: DetectorConstructor }).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError("Leitura por câmera indisponível neste navegador. Digite ou cole o código abaixo.");
       return;
     }
     setStartingCamera(true);
+    const reader = createQrReader();
+    reader.catch(() => undefined);
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    } catch {
+      setCameraError("Não foi possível abrir a câmera. Verifique a permissão ou digite o código abaixo.");
+      setStartingCamera(false);
+      return;
+    }
+    try {
+      readerRef.current = await reader;
       streamRef.current = stream;
       setScanning(true);
     } catch {
-      setCameraError("Não foi possível abrir a câmera. Verifique a permissão ou digite o código abaixo.");
+      stream.getTracks().forEach((track) => track.stop());
+      setCameraError("Não foi possível carregar o leitor de QR Code. Verifique sua conexão ou digite o código abaixo.");
     } finally {
       setStartingCamera(false);
     }
@@ -190,21 +227,21 @@ export default function CheckInPage() {
     const video = videoRef.current;
     video.srcObject = streamRef.current;
     void video.play().catch(() => setCameraError("Não foi possível iniciar o vídeo."));
-    const Detector = (window as Window & { BarcodeDetector?: DetectorConstructor }).BarcodeDetector;
-    if (!Detector) return;
-    const detector = new Detector({ formats: ["qr_code"] });
+    const reader = readerRef.current;
+    if (!reader) return;
     let active = true;
+    let busy = false;
     const timer = window.setInterval(() => {
-      if (scannedRef.current || video.readyState < 2) return;
-      void detector.detect(video).then((codes) => {
-        const value = codes[0]?.rawValue;
+      if (busy || scannedRef.current || video.readyState < 2) return;
+      busy = true;
+      void reader(video).then((value) => {
         if (active && value && !scannedRef.current) {
           scannedRef.current = true;
           stopCamera();
           void registerCheckIn(value);
         }
-      }).catch(() => undefined);
-    }, 450);
+      }).catch(() => undefined).finally(() => { busy = false; });
+    }, 350);
     return () => { active = false; window.clearInterval(timer); };
   }, [scanning, registerCheckIn, stopCamera]);
 

@@ -15,7 +15,8 @@ async function eventExists(id: string): Promise<boolean | null> {
   }
 }
 
-export default async function EventCommunityPage({ params }: { params: { id: string } }) {
+export default async function EventCommunityPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   if (await eventExists(params.id) === false) notFound();
   return <CommunityEventHub eventId={params.id} />;
 }

@@ -6,7 +6,8 @@ import type { Evento } from "@/types";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { Highlight } from "@/components/ui/highlight";
 
-export default async function EditarEvento({ params }: { params: { id: string } }) {
+export default async function EditarEvento(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const event = await getOwnedEvent(params.id);
   if (!event) notFound();
 

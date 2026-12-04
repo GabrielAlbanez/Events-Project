@@ -11,7 +11,8 @@ const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
 type Media = { mimeType: string; size: number; content: Uint8Array };
 type Reference = { eventId: string; userId: string };
 
-export async function GET(request: NextRequest, { params }: { params: { assetId: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ assetId: string }> }) {
+  const params = await props.params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.assetId)) return new NextResponse(null, { status: 404, headers });
   try {
     const actor = await getAuthenticatedUser(request);

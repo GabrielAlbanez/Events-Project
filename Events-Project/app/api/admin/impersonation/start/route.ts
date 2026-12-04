@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || !("userId" in body) || typeof body.userId !== "string" || body.userId.length > 100 || !("reason" in body) || typeof body.reason !== "string" || body.reason.trim().length < 5 || body.reason.trim().length > 500) return NextResponse.json({ error: "Informe a conta e uma justificativa entre 5 e 500 caracteres." }, { status: 400 });
-    const address = request.ip ?? request.headers.get("x-eventmap-client-ip");
+    const address = request.headers.get("x-eventmap-client-ip");
     const ip = address && isIP(address) ? address : null;
     const record = await startImpersonation(prisma, token, body.userId, ip, body.reason);
     createdSessionId = record.id;

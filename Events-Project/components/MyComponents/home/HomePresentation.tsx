@@ -22,7 +22,7 @@ export type HomePresentationProps = {
   events: Evento[];
   loading: boolean;
   loadError: boolean;
-  scrollContainer: RefObject<HTMLDivElement>;
+  scrollContainer: RefObject<HTMLDivElement | null>;
 };
 
 export function HomePresentation({ events, loading, loadError, scrollContainer }: HomePresentationProps) {

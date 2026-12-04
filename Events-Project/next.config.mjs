@@ -81,9 +81,17 @@ const nextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: 4_450_000 },
     optimizePackageImports: ["@heroui/react"],
-    outputFileTracingIncludes: {
-      "/api/media/**": ["./public/uploads/*"],
-    },
+    // Next 15 stopped reusing visited pages on navigation; keep the previous 30 seconds.
+    staleTimes: { dynamic: 30 },
+  },
+  // Next 15 streams the title and Open Graph tags after the first HTML; keep them in <head> for every client,
+  // since link previews (Telegram and others) are not in its bot list.
+  htmlLimitedBots: /.*/,
+  outputFileTracingIncludes: {
+    "/api/media/**": ["./public/uploads/*"],
+    // bcrypt 6 finds its binary with path.resolve(__dirname), which Next's file tracing cannot follow.
+    // Without this, the functions ship without the binary and login fails only in production.
+    "/**": ["./node_modules/bcrypt/prebuilds/linux-{x64,arm64}/*.glibc.node"],
   },
   async rewrites() {
     return { beforeFiles: [{ source: "/uploads/:filename", destination: "/api/media/:filename" }] };
@@ -92,6 +100,8 @@ const nextConfig = {
     return [
       { source: NON_EMBED_ROUTES, headers: securityHeaders(false) },
       { source: EMBED_ROUTES, headers: securityHeaders(true) },
+      // These URLs carry one-time tokens. Since Next 15 the headers above replace the ones set by the handler.
+      ...["/api/verifyEmail", "/api/mercadopago/callback"].map(source => ({ source, headers: [{ key: "Referrer-Policy", value: "no-referrer" }] })),
     ];
   },
   images: {

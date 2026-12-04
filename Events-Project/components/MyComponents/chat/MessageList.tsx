@@ -6,12 +6,20 @@ import { MessageBubble, chatDate } from "./MessageBubble";
 import { messageWindow } from "./messageWindow";
 
 const WINDOW_THRESHOLD = 200;
-export const MessageList = memo(function MessageList({ messages, viewport, following, privateMode, deliveredThrough, readThrough, failed, retry, onImageLoad, onRangeRendered }: { messages: EventChatMessage[]; viewport: RefObject<HTMLDivElement>; following?: MutableRefObject<boolean>; privateMode: boolean; deliveredThrough: number; readThrough: number; failed: boolean; retry: () => void; onImageLoad: () => void; onRangeRendered?: () => void }) {
+export const MessageList = memo(function MessageList({ messages, viewport, following, privateMode, deliveredThrough, readThrough, failed, retry, onImageLoad, onRangeRendered }: { messages: EventChatMessage[]; viewport: RefObject<HTMLDivElement | null>; following?: MutableRefObject<boolean>; privateMode: boolean; deliveredThrough: number; readThrough: number; failed: boolean; retry: () => void; onImageLoad: () => void; onRangeRendered?: () => void }) {
   const list = useRef<HTMLOListElement>(null);
   const measured = useRef(new Map<string, number>());
   const preserveBottom = useRef(false);
   const [frame, setFrame] = useState({ top: 0, height: 600, revision: 0 });
   const windowed = messages.length > WINDOW_THRESHOLD;
+  // Messages present when the history first appears (and older pages loaded above them) never animate;
+  // only bubbles appended after the newest known one rise in. Re-mounts from windowing stay still.
+  const seen = useRef<Set<string> | null>(null);
+  if (seen.current === null) seen.current = new Set(messages.map(message => message.clientId));
+  const known = seen.current;
+  let lastKnown = -1;
+  for (let index = messages.length - 1; index >= 0; index--) if (known.has(messages[index].clientId)) { lastKnown = index; break; }
+  useEffect(() => { for (const message of messages) known.add(message.clientId); }, [messages, known]);
   useEffect(() => {
     const element = viewport.current;
     if (!element || !windowed) return;
@@ -67,6 +75,8 @@ export const MessageList = memo(function MessageList({ messages, viewport, follo
     const index = range.start + offset, previous = messages[index - 1];
     const dateChanged = !previous || new Date(message.createdAt).toDateString() !== new Date(previous.createdAt).toDateString();
     const first = dateChanged || previous?.author.id !== message.author.id || new Date(message.createdAt).getTime() - new Date(previous.createdAt).getTime() > 5 * 60 * 1000;
-    return <MessageBubble key={message.clientId} message={message} first={first} date={dateChanged ? chatDate(message.createdAt) : undefined} privateMode={privateMode} deliveredThrough={deliveredThrough} readThrough={readThrough} failed={failed && message.id < 0} retry={retry} onImageLoad={onImageLoad} windowKey={message.clientId} />;
+    const next = messages[index + 1];
+    const last = !next || next.author.id !== message.author.id || new Date(next.createdAt).toDateString() !== new Date(message.createdAt).toDateString() || new Date(next.createdAt).getTime() - new Date(message.createdAt).getTime() > 5 * 60 * 1000;
+    return <MessageBubble key={message.clientId} message={message} first={first} last={last} enter={index > lastKnown} date={dateChanged ? chatDate(message.createdAt) : undefined} privateMode={privateMode} deliveredThrough={deliveredThrough} readThrough={readThrough} failed={failed && message.id < 0} retry={retry} onImageLoad={onImageLoad} windowKey={message.clientId} />;
   })}{range.after > 0 && <li aria-hidden="true" style={{ height: range.after }} />}</ol>;
 });

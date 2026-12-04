@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "react-toastify";
-import { Copy, Download, ExternalLink, Image as ImageIcon, Link2, Loader2, Megaphone, MessageCircle, Printer, QrCode, Share2 } from "lucide-react";
+import { CheckCircle2, Copy, Download, ExternalLink, Image as ImageIcon, Link2, Loader2, Megaphone, MessageCircle, Printer, QrCode, Share2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +19,8 @@ import {
   type PromoEvent,
   type PromoVariantId,
 } from "@/lib/promoKit";
+import { EventAiPromoCopy } from "@/components/MyComponents/ai/EventAiPromoCopy";
+import { takePromoKitNextStep } from "@/lib/promoKitNextStep";
 
 type EventPromoKitProps = {
   event: PromoEvent;
@@ -89,6 +91,12 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
   const dateText = promoDateText(event);
   const priceText = promoPriceText(event);
 
+  // Right after the automatic triage publishes the event (EventoForm), offer the kit as the next step, once.
+  const [justPublished, setJustPublished] = useState(false);
+  useEffect(() => {
+    if (event.status === "PUBLISHED" && takePromoKitNextStep(event.id)) setJustPublished(true);
+  }, [event.id, event.status]);
+
   useEffect(() => {
     if (!siteOrigin) setOrigin(window.location.origin);
     setCanShare(typeof navigator.share === "function");
@@ -143,6 +151,11 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
     }
   }
 
+  async function handleCopyAiText(text: string, success: string) {
+    if (await copyText(text)) notify(success);
+    else notify("Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.", "error");
+  }
+
   async function handleShare() {
     if (!url) return;
     try {
@@ -184,7 +197,18 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
   }
 
   const disabled = !url;
-  return <Dialog open={open} onOpenChange={setOpen}>
+  return <>{justPublished && <div role="status" className="rounded-[22px] border border-cta-foreground/10 bg-cta/20 p-4 shadow-[var(--em-shadow-card)]">
+    <div className="flex items-start gap-3">
+      <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">Evento publicado!</p>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">Próximo passo: espalhe o link. O kit tem mensagem pronta, QR Code e imagem para as redes.</p>
+        <button type="button" onClick={() => { setJustPublished(false); setOpen(true); }} className="em-btn em-btn-primary mt-3 min-h-11 px-4 text-sm"><Megaphone className="size-4" aria-hidden="true" />Abrir kit de divulgação</button>
+      </div>
+      <button type="button" onClick={() => setJustPublished(false)} aria-label="Dispensar aviso" className="-mr-1 -mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="size-4" aria-hidden="true" /></button>
+    </div>
+  </div>}
+  <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>
       <button type="button" className={cn("inline-flex min-h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3 text-sm font-semibold text-brand hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", triggerClassName)}>
         <Megaphone className="size-4 shrink-0" aria-hidden="true" />{triggerLabel}
@@ -224,6 +248,8 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
         {url && <p className="break-all text-xs text-muted-foreground">Link do evento: <span className="font-medium text-foreground">{url}</span></p>}
       </section>
 
+      {event.status === "PUBLISHED" && <EventAiPromoCopy eventId={event.id} onCopy={handleCopyAiText} sectionClassName={section} sectionTitleClassName={sectionTitle} actionClassName={action} />}
+
       <div className="grid gap-5 md:grid-cols-2">
         <section aria-labelledby={`${ids}-qr-title`} className={section}>
           <h3 id={`${ids}-qr-title`} className={sectionTitle}><QrCode className="size-4 text-brand" aria-hidden="true" />QR Code para cartazes</h3>
@@ -262,5 +288,5 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
         <p className="em-poster-url">{promoShortUrl(url)}</p>
       </div>, document.body)}
     </DialogContent>
-  </Dialog>;
+  </Dialog></>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedBadge, FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedSpotlight } from "@/components/MyComponents/featured/FeaturedSpotlight";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowRight, BookmarkCheck, Clock, Map as MapIcon, MapPin, QrCode, Tag, Ticket } from "lucide-react";
@@ -44,6 +45,31 @@ function Highlight({ children }: { children: ReactNode }) {
   return <span className={styles.sectionHighlight}>{children}<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" /></svg></span>;
 }
 
+/** Running paid highlights shown in the home spotlight row (the rest still lead "Mais eventos"). */
+const MAX_SPOTLIGHT = 12;
+/** Hero slides: up to 5, while "Mais eventos" keeps at least 3 cards whenever the agenda has enough events. */
+const MAX_HERO_SLIDES = 5;
+const MIN_GALLERY_CARDS = 3;
+
+/**
+ * How many suggestions open the hero. With 4+ suggestions it grows (up to 5) only while at least 3 other upcoming
+ * events remain for "Mais eventos"; running paid highlights do not count, since they go to the spotlight row.
+ * With fewer suggestions it keeps the previous split (one event stays for the gallery when possible).
+ */
+function heroSlideCount(suggestions: { event: Evento }[], upcoming: Evento[]): number {
+  if (suggestions.length < 4) return suggestions.length > 1 ? Math.min(3, suggestions.length - 1) : 1;
+  const pool = new Map<string, Evento>();
+  for (const { event } of suggestions) pool.set(event.id, event);
+  for (const event of upcoming) if (!pool.has(event.id)) pool.set(event.id, event);
+  for (let count = Math.min(MAX_HERO_SLIDES, suggestions.length); count > 1; count--) {
+    const hero = new Set(suggestions.slice(0, count).map(({ event }) => event.id));
+    let left = 0;
+    for (const event of pool.values()) if (!hero.has(event.id) && !event.featured) left++;
+    if (left >= MIN_GALLERY_CARDS) return count;
+  }
+  return Math.max(1, Math.min(MAX_HERO_SLIDES, suggestions.length - MIN_GALLERY_CARDS));
+}
+
 const FEATURES = [
   { key: "map", Icon: MapIcon, tone: "lime", title: "Descubra no mapa", text: "Veja o que acontece perto de você e filtre por data, categoria e preço.", cta: "Abrir o mapa", href: "#home-discovery" },
   { key: "pix", Icon: QrCode, tone: "blue", title: "Ingresso por Pix em segundos", text: "Garanta seu lugar pagando com Pix e entre com o QR Code no celular.", cta: "Como funciona", href: "/conheca#participar" },
@@ -51,7 +77,7 @@ const FEATURES = [
 ] as const;
 
 /** Event links retain native navigation and keyboard behavior. */
-function HeroParallax({ container, target, children }: { container: RefObject<HTMLDivElement>; target: RefObject<HTMLElement>; children: ReactNode }) {
+function HeroParallax({ container, target, children }: { container: RefObject<HTMLDivElement | null>; target: RefObject<HTMLElement | null>; children: ReactNode }) {
   const { scrollYProgress } = useScroll({ container, target, offset: ["start start", "end start"] });
   const offset = useTransform(scrollYProgress, [0, 1], [0, 18]);
   const y = useSpring(offset, { stiffness: 120, damping: 30 });
@@ -62,13 +88,15 @@ function EventCard({ event, reason, index, count }: { event: Evento; reason?: st
   const date = dateParts(event);
   const price = eventPrice(event);
   const sizes = count < 3 ? "(max-width: 639px) 84vw, 46vw" : "(max-width: 639px) 84vw, (max-width: 1099px) 46vw, 31vw";
-  return <article className={styles.eventCard}>
+  // Paid highlight: glow + slowly rotating gradient border (FeaturedRing), plus the sponsored "Destaque" badge.
+  return <article className={event.featured ? `${styles.eventCard} ${featuredSurface}` : styles.eventCard}>
+    {event.featured && <FeaturedRing phase={index * 2.7} />}
     <Link href={`/eventos/${encodeURIComponent(event.id)}`} className={styles.cardLink}>
       <div className={styles.eventImage}>
         <HomeEventImage banner={event.banner} category={event.category} index={index} sizes={sizes} className={styles.banner} />
         {(event.category || event.featured) && <span className={styles.imagePills}>
           {event.category && <span className={styles.categoryPill}><Tag size={13} strokeWidth={2.4} aria-hidden="true" />{event.category}</span>}
-          {event.featured && <FeaturedBadge className={styles.featuredPill} />}
+          {event.featured && <FeaturedBadge tone="ink" className="px-3 py-[7px] text-[11.5px] uppercase tracking-[0.03em] [&_svg]:size-3.5" />}
         </span>}
       </div>
       <div className={styles.eventBody}>
@@ -94,9 +122,11 @@ type LuxuryHomePresentationProps = HomePresentationProps & {
   periodLinks: { label: string; value: DiscoveryPeriod; href: string }[];
   onPeriodChange: (period: DiscoveryPeriod) => void;
   onQuickSearch: (values: HeroSearchValues) => void;
+  /** EventMap AI panel, above the regular search. */
+  aiSearch?: ReactNode;
 };
 
-export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue }: LuxuryHomePresentationProps) {
+export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch }: LuxuryHomePresentationProps) {
   const sectionRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const ticketStack = useRef<HTMLDivElement>(null);
@@ -131,13 +161,25 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
     }).map(event => [event.id, event])).values());
   }, [events]);
   const suggestions = data.suggestions.slice(0, 6);
-  const heroSuggestions = suggestions.slice(0, suggestions.length > 1 ? Math.min(3, suggestions.length - 1) : 1);
+  // Paid highlights open the hero; the selection still follows the recommendation order, so the spotlight row keeps the others.
+  const heroSuggestions = prioritizeFeatured(suggestions.slice(0, heroSlideCount(suggestions, publicUpcoming)).map(item => ({ ...item, featured: item.event.featured })), MAX_HERO_SLIDES);
+  const heroReasons: Partial<Record<string, string>> | undefined = authenticated ? Object.fromEntries(heroSuggestions.map(({ event, reason }) => [event.id, reason])) : undefined;
   const heroEventIds = new Set(heroSuggestions.map(({ event }) => event.id));
+  // Running paid highlights get their own spotlight row right after the hero. Each event appears once in the
+  // presentation (hero, then spotlight, then gallery); the map list below stays the complete, filterable catalog.
+  const spotlightEvents = loading ? [] : publicUpcoming.filter(event => event.featured && !heroEventIds.has(event.id)).slice(0, MAX_SPOTLIGHT);
+  const spotlightIds = new Set(spotlightEvents.map(event => event.id));
   const remainingSuggestions = suggestions.filter(({ event }) => !heroEventIds.has(event.id));
-  // Paid highlights lead "Mais eventos" (up to 3, by date) even when the recommender did not pick them; the list size stays the same.
+  // Paid highlights lead "Mais eventos" (up to 3, by date) when they are not already in the spotlight; the list size stays the same.
   const shownIds = new Set([...heroSuggestions, ...remainingSuggestions].map(({ event }) => event.id));
-  const featuredExtras = publicUpcoming.filter(event => event.featured && !shownIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined }));
-  const rankedGallery = prioritizeFeatured([...remainingSuggestions, ...featuredExtras].map(item => ({ ...item, featured: item.event.featured })));
+  const featuredExtras = publicUpcoming.filter(event => event.featured && !shownIds.has(event.id) && !spotlightIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined }));
+  const rankedAll = prioritizeFeatured([...remainingSuggestions, ...featuredExtras].map(item => ({ ...item, featured: item.event.featured })));
+  const rankedWithoutSpotlight = rankedAll.filter(({ event }) => !spotlightIds.has(event.id));
+  // Events moved to the spotlight leave room in "Mais eventos": refill it with other upcoming events so it keeps its size.
+  const galleryIds = new Set(rankedWithoutSpotlight.map(({ event }) => event.id));
+  const fillers = publicUpcoming.filter(event => !heroEventIds.has(event.id) && !spotlightIds.has(event.id) && !galleryIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined, featured: event.featured }));
+  // Never leave "Mais eventos" empty just to avoid a repeat: with nothing else to show it keeps the spotlight events too.
+  const rankedGallery = rankedWithoutSpotlight.length || fillers.length ? [...rankedWithoutSpotlight, ...fillers] : rankedAll;
   const gallerySuggestions = rankedGallery.slice(0, Math.max(remainingSuggestions.length, Math.min(3, rankedGallery.length)));
   const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -160,19 +202,23 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
     <section ref={heroRef} className={styles.hero} aria-labelledby="luxury-home-title" data-scroll-hero>
       <span className={styles.heroRing} aria-hidden="true" />
       <div className={styles.heroPin} data-scroll-hero-pin>
-      <m.div className={styles.heroCopy} data-scroll-copy initial="rest" animate="visible" variants={stagger}>
-        <m.p variants={reveal} data-home-motion className={styles.greeting}>{authenticated && data.sessionName && <><span className={styles.greetingName}>{data.sessionName.split(" ")[0]}</span>, </>}{greeting}.</m.p>
-        <m.h1 variants={reveal} data-home-motion id="luxury-home-title" className={styles.heroTitle}><span>Descubra o que</span>{" "}<span>acontece <span className={styles.heroHighlight}>perto<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" /></svg></span></span>{" "}<span>de você.</span></m.h1>
-        <m.p variants={reveal} data-home-motion className={styles.heroDescription}>Encontre eventos, conheça novos lugares e escolha como aproveitar a cidade.</m.p>
-        <m.div variants={reveal} data-home-motion><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></m.div>
-        <m.div variants={reveal} data-home-motion><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></m.div>
+      {/* First fold: static markup, animated in CSS only while <html data-home-intro="play"> (see lib/homeIntro.ts). */}
+      <div className={styles.heroCopy} data-scroll-copy>
+        <p className={styles.greeting}>{authenticated && data.sessionName && <><span className={styles.greetingName}>{data.sessionName.split(" ")[0]}</span>, </>}{greeting}.</p>
+        <h1 id="luxury-home-title" className={styles.heroTitle}><span data-intro-step="title-1">Descubra o que</span>{" "}<span data-intro-step="title-2">acontece <span className={styles.heroHighlight}>perto<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" pathLength="1" data-intro-step="underline" /></svg></span></span>{" "}<span data-intro-step="title-3">de você.</span></h1>
+        <p className={styles.heroDescription}>Encontre eventos, conheça novos lugares e escolha como aproveitar a cidade.</p>
+        {aiSearch && <div className={styles.introSearch}>{aiSearch}</div>}
+        <div data-intro-step="search"><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div>
+        <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
+      </div>
+      <m.div className={styles.heroShowcase} aria-busy={loading} data-intro-step="showcase">
+        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} />}
       </m.div>
-      <m.div className={styles.heroShowcase} aria-busy={loading} initial="rest" animate="visible" variants={reveal} data-home-motion>
-        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} loading={loading} loadError={loadError} onExplore={navigate} />}
-      </m.div>
-      <m.div className={styles.heroStats} initial="rest" animate="visible" variants={reveal} data-home-motion><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} /></m.div>
+      <div className={styles.heroStats} data-intro-step="stats"><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} /></div>
       </div>
     </section>
+
+    {spotlightEvents.length > 0 && <FeaturedSpotlight events={spotlightEvents} />}
 
     <section id="luxury-events" tabIndex={-1} className={styles.events} aria-labelledby="luxury-events-title" data-scroll-gallery data-compact={!loading && suggestions.length === 1}>
       <div className={styles.galleryPin} data-scroll-gallery-pin>

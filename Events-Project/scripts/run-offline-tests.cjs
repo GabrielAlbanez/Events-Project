@@ -31,6 +31,14 @@ const OFFLINE_EXTRA = [
   "verify-mercadopago-connect-ui.cjs",
   "verify-profile-photo-viewer.cjs",
   "verify-install-app.cjs",
+  "verify-event-triage.cjs", "verify-bcrypt-deploy.cjs", "verify-home-intro.cjs", "verify-header-avatar.cjs", "verify-chat-notification-ui.cjs", "verify-profile-photo-close.cjs", "verify-checkin-qr-scan.cjs", "verify-sales-growth.cjs", "verify-sales-ui.cjs", "verify-featured-visual.cjs", "verify-triage-timeline.cjs", "verify-triage-timeline-ui.cjs",
+  "verify-ai-events-gemini.cjs",
+  "verify-ai-features.cjs", "verify-ai-search-funnel.cjs", "verify-ai-assistant.cjs", "verify-ai-assistant-ui.cjs",
+  "verify-ai-ui.cjs", "verify-ai-review.cjs", "verify-ai-extras.cjs",
+  "verify-agenda-groups.cjs",
+  "verify-admin-highlight-ui.cjs",
+  "verify-ios-notifications.cjs",
+  "verify-glass-chat.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.

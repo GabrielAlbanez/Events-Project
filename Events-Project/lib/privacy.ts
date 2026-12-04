@@ -6,7 +6,7 @@ const contactEmail = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) && !/[\r\n]/
 export const privacyConfig = {
   controllerName,
   contactEmail,
-  updatedAt: "9 de novembro de 2026",
+  updatedAt: "1º de dezembro de 2026",
 } as const;
 
 export const privacyReady = Boolean(controllerName && contactEmail);

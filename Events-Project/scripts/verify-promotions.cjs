@@ -148,6 +148,8 @@ function matches(row, where) {
   return Object.entries(where).every(([key, value]) => {
     if (value && typeof value === "object" && !(value instanceof Date)) {
       if ("in" in value) return value.in.includes(row[key]);
+      if ("not" in value) return row[key] !== value.not;
+      if ("contains" in value) return String(row[key] ?? "").toLowerCase().includes(String(value.contains).toLowerCase());
       if (row[key] == null && ("gt" in value || "gte" in value || "lte" in value)) return false;
       if ("gt" in value && !(row[key] > value.gt)) return false;
       if ("gte" in value && !(row[key] >= value.gte)) return false;
@@ -417,6 +419,102 @@ function checkUiWiring() {
   assert.doesNotMatch(pinLine, /animate|Animation/, "no continuous pin animation");
 }
 
+// Admin courtesy highlight: any published, upcoming event; free; stacks; tells the organizer; only courtesy can be ended early.
+async function checkAdminGrant() {
+  const service = load("lib/services/promotions.ts");
+  const lib = load("lib/promotions.ts");
+  const admin = async () => "admin";
+  const notAdmin = async () => null;
+  db = freshDb();
+  db.events.rows.push(
+    { id: "event-orphan", nome: "Show sem dono", userId: null, status: "PUBLISHED", dataInicio: "2099-03-12", dataFim: "2099-03-12", endTime: null, timezone: "America/Sao_Paulo" },
+    { id: "event-past", nome: "Já acabou", userId: "owner", status: "PUBLISHED", dataInicio: "2099-03-01", dataFim: "2099-03-02", endTime: null, timezone: "America/Sao_Paulo" },
+  );
+  assert.equal(lib.ADMIN_PROMOTION_PACKAGE_ID, "admin");
+  assert.equal(lib.ADMIN_PROMOTION_MAX_DAYS, 30);
+  assert.equal(lib.isCourtesyPromotion("admin"), true);
+  assert.equal(lib.isCourtesyPromotion("7d"), false);
+
+  assert.equal((await service.grantPromotion({ eventId: "event-1", days: 7 }, notAdmin, clock)).success, false, "admin only");
+  for (const days of [0, 31, 2.5, "7"]) assert.equal((await service.grantPromotion({ eventId: "event-1", days }, admin, clock)).success, false, `days ${days} rejected`);
+  assert.equal((await service.grantPromotion({ eventId: "event-1", days: 7, amountCents: 100 }, admin, clock)).success, false, "strict input");
+  assert.equal((await service.grantPromotion({ eventId: "event-draft", days: 7 }, admin, clock)).success, false, "only published events");
+  assert.equal((await service.grantPromotion({ eventId: "event-past", days: 7 }, admin, clock)).success, false, "not ended events");
+  assert.equal((await service.grantPromotion({ eventId: "nope", days: 7 }, admin, clock)).success, false, "unknown event");
+  assert.equal(db.eventPromotion.rows.length, 0);
+
+  const granted = await service.grantPromotion({ eventId: "event-1", days: 5 }, admin, clock);
+  assert.equal(granted.success, true, granted.message);
+  const row = db.eventPromotion.rows[0];
+  assert.deepEqual([row.status, row.packageId, row.amountCents, row.days, row.userId, row.reviewedBy], ["ACTIVE", "admin", 0, 5, "owner", "admin"], "free, active, owned by the organizer, audited");
+  assert.equal(row.startsAt.getTime(), NOW.getTime(), "starts now");
+  assert.equal(row.endsAt.getTime(), NOW.getTime() + 5 * DAY);
+  const notice = db.notification.rows.find((item) => item.userId === "owner" && item.groupKey === "promotion-grant:" + row.id);
+  assert.ok(notice, "organizer is notified");
+  assert.match(notice.title, /destaque/i);
+  assert.match(notice.message, /Festival de Inverno/);
+  assert.equal(notice.href, "/myEvents/event-1/destaque");
+  assert.ok(db.communitySignal.rows.some((signal) => signal.room === "user:owner"), "organizer bell refreshes live");
+  const { listFeaturedEventIds } = load("lib/eventQueries.ts");
+  assert.deepEqual([...await listFeaturedEventIds(["event-1"], clock)], ["event-1"], "featured right away");
+
+  const stacked = await service.grantPromotion({ eventId: "event-1", days: 2 }, admin, clock);
+  assert.equal(stacked.success, true);
+  const stackedRow = db.eventPromotion.rows[1];
+  assert.equal(stackedRow.startsAt.getTime(), row.endsAt.getTime(), "stacks after the running highlight");
+  assert.ok(db.notification.rows.some((item) => item.groupKey === "promotion-grant:" + stackedRow.id && /vai ficar|a partir/i.test(item.title + item.message)), "scheduled grant says when it starts");
+
+  const orphanNotices = db.notification.rows.length;
+  const orphan = await service.grantPromotion({ eventId: "event-orphan", days: 3 }, admin, clock);
+  assert.equal(orphan.success, true, "events without an organizer can be featured too");
+  assert.equal(db.eventPromotion.rows[2].userId, "admin", "ownerless event: the admin is the requester");
+  assert.equal(db.notification.rows.length, orphanNotices, "nobody to notify");
+
+  // Search: published, not ended, by name; shows the current highlight end.
+  assert.equal((await service.searchPromotableEvents("fest", notAdmin, clock)).success, false, "search is admin only");
+  const found = await service.searchPromotableEvents("fest", admin, clock);
+  assert.equal(found.success, true, found.message);
+  assert.deepEqual(found.data.map((item) => item.id), ["event-1"]);
+  assert.equal(found.data[0].organizer.name, "Org");
+  assert.equal(found.data[0].organizer.email, undefined, "no contact data needed to grant");
+  assert.equal(new Date(found.data[0].featuredUntil).getTime(), stackedRow.endsAt.getTime(), "shows until when it is featured");
+  const all = await service.searchPromotableEvents("", admin, clock);
+  assert.deepEqual(all.data.map((item) => item.id).sort(), ["event-1", "event-orphan"], "drafts and ended events are not offered");
+
+  // Event page shortcut: one event by id, same rules as the search.
+  assert.equal((await service.getPromotableEvent("event-1", notAdmin, clock)).success, false, "lookup is admin only");
+  const one = await service.getPromotableEvent("event-1", admin, clock);
+  assert.equal(one.success, true, one.message);
+  assert.deepEqual([one.data.id, one.data.nome, one.data.organizer.name, one.data.featuredNow], ["event-1", "Festival de Inverno", "Org", true]);
+  assert.equal(new Date(one.data.featuredUntil).getTime(), stackedRow.endsAt.getTime());
+  const draftLookup = await service.getPromotableEvent("event-draft", admin, clock);
+  assert.equal(draftLookup.success, false);
+  assert.match(draftLookup.message, /publicados/, "explains why it cannot be featured");
+  assert.equal((await service.getPromotableEvent("event-past", admin, clock)).success, false, "ended events are refused");
+  assert.equal((await service.getPromotableEvent("bad id!", admin, clock)).success, false, "invalid id");
+  assert.equal((await service.getPromotableEvent("event-orphan", admin, clock)).data.organizer, null, "no organizer");
+
+  // Review list marks courtesy; ending early only for courtesy.
+  const review = await service.listPromotionReview(admin, clock);
+  assert.equal(review.data.active.find((item) => item.id === row.id).courtesy, true);
+  assert.equal((await service.endCourtesyPromotion({ promotionId: row.id }, notAdmin, clock)).success, false, "admin only");
+  const ended = await service.endCourtesyPromotion({ promotionId: row.id }, admin, clock);
+  assert.equal(ended.success, true, ended.message);
+  assert.equal(row.endsAt.getTime(), NOW.getTime(), "running courtesy ends now");
+  assert.equal(lib.isPromotionActive(row, NOW), false);
+  const cancelled = await service.endCourtesyPromotion({ promotionId: stackedRow.id }, admin, clock);
+  assert.equal(cancelled.success, true);
+  assert.equal(stackedRow.status, "CANCELLED", "scheduled courtesy is cancelled");
+  assert.equal((await service.endCourtesyPromotion({ promotionId: row.id }, admin, clock)).success, false, "already ended");
+  db.eventPromotion.rows.push({ id: "paid-1", eventId: "event-1", userId: "owner", packageId: "7d", days: 7, amountCents: 5900, status: "ACTIVE", startsAt: NOW, endsAt: new Date(NOW.getTime() + DAY) });
+  assert.equal((await service.endCourtesyPromotion({ promotionId: "paid-1" }, admin, clock)).success, false, "paid highlights cannot be ended here");
+
+  const funnel = fs.readFileSync("lib/services/growthFunnel.ts", "utf8");
+  assert.match(funnel, /packageId: \{ not: ADMIN_PROMOTION_PACKAGE_ID \}/, "courtesy is not counted as sold");
+  const actions = fs.readFileSync("app/(actions)/promotions/action.ts", "utf8");
+  for (const name of ["grantPromotion", "endCourtesyPromotion", "searchPromotableEvents", "getPromotableEvent"]) assert.match(actions, new RegExp(`${name}\\([^)]*resolveAdmin\\)`), `${name} is admin only`);
+}
+
 (async () => {
   const lib = load("lib/promotions.ts");
   checkPackages(lib);
@@ -426,6 +524,7 @@ function checkUiWiring() {
   checkOrdering(lib);
   checkEligibility(lib);
   await checkService();
+  await checkAdminGrant();
   checkWiring();
   checkUiWiring();
   console.log("PASS promotions: server-side packages, active window, stacking, top-3 ordering, owner/admin guards and notifications.");

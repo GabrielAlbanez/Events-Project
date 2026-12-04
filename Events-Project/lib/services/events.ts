@@ -1,14 +1,22 @@
 import { Evento } from "@/types";
 import prisma from "@/lib/prisma";
+import "@/lib/ai/registerUsage";
 import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import { eventUpdateNotice, sensitiveEventChanges, sensitiveFieldLabels } from "@/lib/eventScheduleChanges";
 import { reconcileEventWaitlist } from "@/lib/services/attendance";
 import { notifyEventAudience } from "@/lib/eventNotifications";
+import { runSearchAlerts } from "@/lib/ai/searchAlerts";
+import { suspiciousChanges } from "@/lib/moderation/changeAlerts";
+import { createNotificationOnce } from "@/lib/notifications/create";
+import { notificationCopy } from "@/lib/notifications/catalog";
 import { publicEventSelect } from "@/lib/eventQueries";
 import { parseEventInput, parseTicketSettings } from "@/schemas/eventInput";
 import { ticketSettingsProblem } from "@/lib/services/tickets";
 import { Prisma, EventHistoryAction } from "@prisma/client";
-import { saveEventImage, removeEventImages } from "@/lib/storage/eventImages";
+import { saveEventImage, removeEventImages, readEventImage } from "@/lib/storage/eventImages";
+import { createHash } from "node:crypto";
+import { runEventTriage, organizerTrust, type TriageOutcome } from "@/lib/moderation/triage";
+import { reviewWithGemini } from "@/lib/moderation/gemini";
 import { uploadMultipartFits, uploadMultipartLimitMessage } from "@/lib/uploadLimits";
 async function actor(resolveCurrentUser: ResolveCurrentUser) {
     const user = await resolveCurrentUser();
@@ -25,6 +33,21 @@ async function record(transaction: Prisma.TransactionClient, event: {
     name: string | null;
 }, action: EventHistoryAction, note?: string) {
     await transaction.eventHistory.create({ data: { eventId: event.id, eventName: event.nome, promoterId: event.userId, actorId: user.id, actorName: user.name, action, note } });
+}
+/** Admins hear about risky edits of a public event, including the ones that stay online. Best effort: never undoes the edit. */
+async function alertSuspiciousChanges(previous: Parameters<typeof suspiciousChanges>[0], event: Parameters<typeof suspiciousChanges>[1] & { id: string; nome: string; updatedAt: Date }) {
+    try {
+        const interested = await prisma.eventRegistration.count({ where: { eventId: event.id, status: { in: ["CONFIRMED", "WAITLISTED", "PENDING", "APPROVED"] } } });
+        const reasons = suspiciousChanges(previous, event, { now: new Date(), interested });
+        if (!reasons.length)
+            return;
+        const admins = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true }, take: 50 });
+        for (const admin of admins)
+            await createNotificationOnce(prisma, { ...notificationCopy({ userId: admin.id, type: "ADMIN" as const, title: "Mudança para conferir", message: `${event.nome.slice(0, 60)}: ${reasons.join("; ")}.`, href: `/eventos/${encodeURIComponent(event.id)}` }), priority: "high", groupKey: `suspicious:${event.id}:${event.updatedAt.getTime()}` });
+    }
+    catch {
+        console.warn("event-change-alert", "status=error");
+    }
 }
 async function save(formData: FormData, userId: string | null, eventId: string | null, submit: boolean, resolveCurrentUser: ResolveCurrentUser) {
     const savedFiles: string[] = [];
@@ -52,14 +75,19 @@ async function save(formData: FormData, userId: string | null, eventId: string |
         const ticketProblem = await ticketSettingsProblem(prisma, existing?.userId ?? user.id, { ticketsEnabled: ticketSettings.ticketsEnabled, isFree: parsed.data.isFree, priceCents: parsed.data.priceCents, alreadyEnabled: Boolean(existing?.ticketsEnabled) });
         if (ticketProblem)
             return { success: false, message: ticketProblem };
+        // Paid sales start after the organizer's first event approved by the team (automatic triage trust above NEW).
+        if (ticketSettings.ticketsEnabled && !parsed.data.isFree && !existing?.ticketsEnabled && await organizerTrust(prisma, existing?.userId ?? user.id) === "NEW")
+            return { success: false, message: "A venda de ingressos é liberada depois que o seu primeiro evento for aprovado pela equipe. Publique este evento sem venda e ative depois." };
         // Approval of registrations: new events start with it on; older clients omit the field and keep the stored value.
         const approvalField = formData.get("requiresApproval");
         const requiresApproval = approvalField === null ? existing?.requiresApproval ?? true : approvalField === "true" || approvalField === "on";
         const bannerFile = formData.get("banner");
         let banner = existing?.banner ?? "";
+        let bannerHash = existing?.bannerHash ?? null;
         if (bannerFile instanceof File && bannerFile.size) {
             banner = await saveEventImage(bannerFile);
             savedFiles.push(banner);
+            bannerHash = createHash("sha256").update(Buffer.from(await bannerFile.arrayBuffer())).digest("hex");
         }
         if (submit && !banner)
             return { success: false, message: "Adicione uma imagem de capa antes de enviar." };
@@ -78,7 +106,7 @@ async function save(formData: FormData, userId: string | null, eventId: string |
         const capacityGrew = liveUpdate && existing !== null && existing.capacity !== null && (parsed.data.capacity === null || parsed.data.capacity > existing.capacity);
         const evento = await prisma.$transaction(async (transaction) => {
             const reviewReset = liveUpdate ? {} : { validate: false, validatedAt: null, validatedBy: null, reviewNote: null };
-            const data = { ...parsed.data, ...ticketSettings, requiresApproval, banner, carrossel, status, ...reviewReset };
+            const data = { ...parsed.data, ...ticketSettings, requiresApproval, banner, bannerHash, carrossel, status, ...reviewReset };
             // Older clients omit these fields: preserve existing information until explicitly edited.
             if (existing) {
                 if (!formData.has("organizerName")) data.organizerName = existing.organizerName;
@@ -99,13 +127,23 @@ async function save(formData: FormData, userId: string | null, eventId: string |
             }
             await record(transaction, event, user, existing ? status === "PENDING" ? "SUBMITTED" : "UPDATED" : "CREATED", sensitive.length ? "Nova revisão por alteração de: " + sensitive.join(", ") + "." : undefined);
             if (status === "PENDING")
-                await notifyEventAudience(transaction, event, { title: "Evento em revisão", message: "O evento foi enviado para análise.", includeAdmins: true });
+                await notifyEventAudience(transaction, event, { title: "Evento em revisão", message: "O evento foi enviado para análise.", includeAdmins: true, ownerHref: "/eventos/" + event.id + "/triagem" });
             if (wasPublished && existing) {
                 await notifyEventAudience(transaction, event, { ...eventUpdateNotice(existing, parsed.data), includeFavorites: true, includeRegistrations: true });
                 await transaction.favorite.updateMany({ where: { eventId: event.id }, data: { reminderSentAt: null } });
             }
             return event;
         });
+        // Automatic triage: publishes, sends back for correction or asks an admin. A failure keeps the event PENDING for the admin.
+        let triage: TriageOutcome | null = null;
+        if (evento.status === "PENDING") {
+            try {
+                triage = await runEventTriage(evento.id, { readImage: readEventImage, review: input => reviewWithGemini(input) });
+            }
+            catch {
+                console.warn("event-triage-failed");
+            }
+        }
         if (capacityGrew) {
             try {
                 await reconcileEventWaitlist(evento.id);
@@ -114,7 +152,14 @@ async function save(formData: FormData, userId: string | null, eventId: string |
                 console.error("Waitlist reconciliation failed after an event update.");
             }
         }
-        return { success: true, message: liveUpdate ? "Alterações publicadas. O evento continua no ar." : status === "DRAFT" ? "Rascunho salvo." : "Evento enviado para revisão.", evento, published: liveUpdate, reviewReasons: sensitive };
+        if (triage?.applied === "published")
+            await runSearchAlerts(prisma, true);
+        if (wasPublished && existing)
+            await alertSuspiciousChanges(existing, evento);
+        const triageMessage = triage?.applied === "published" ? "Evento publicado! Ele passou na triagem automática e já está no mapa."
+            : triage?.applied === "changes" ? "O evento precisa de ajustes antes de publicar: " + triage.reasons.join(" ")
+            : "Evento enviado para revisão.";
+        return { success: true, message: liveUpdate ? "Alterações publicadas. O evento continua no ar." : status === "DRAFT" ? "Rascunho salvo." : triageMessage, evento, published: liveUpdate || triage?.applied === "published", reviewReasons: triage?.applied === "changes" ? triage.reasons : sensitive, triage: triage ? { verdict: triage.verdict, applied: triage.applied } : null };
     }
     catch (error) {
         await removeEventImages(savedFiles);

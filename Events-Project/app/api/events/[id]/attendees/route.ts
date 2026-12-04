@@ -6,7 +6,8 @@ import { attendeesCsv, attendeesCsvFilename } from "@/lib/organizerOps/attendees
 export const dynamic = "force-dynamic";
 
 /** CSV de participantes para dono do evento ou admin (OPP-05). Separador ";" com BOM UTF-8 para o Excel pt-BR. */
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) return NextResponse.json({ message: "Entre na sua conta para exportar participantes." }, { status: 401 });

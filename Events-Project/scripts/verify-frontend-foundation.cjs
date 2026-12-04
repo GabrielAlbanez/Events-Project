@@ -149,7 +149,8 @@ check("sidebar: one distinct icon per destination, every route reachable and gro
     assert.ok(pages.includes(href === "/" ? "/" : href), `${item.href} points to a route without page.tsx`);
   }
   const organizers = items.find(item => item.href === "/para-organizadores");
-  assert.match(organizers.rest, /roles: \["BASIC"\], guest: true/, "Para organizadores only for guests and BASIC");
+  assert.doesNotMatch(organizers.rest, /roles:/, "Para organizadores is in the menu for everyone");
+  assert.match(source, /label: "Descobrir", paths: \[[^\]]*"\/para-organizadores"/, "and near the top, in the Descobrir group");
   assert.match(source, /if \(!authenticatedUser\) return Boolean\(item\.guest\) && status === "unauthenticated";/);
 });
 check("header: bell for logged users, organizers link for guests/BASIC, 44px targets", () => {

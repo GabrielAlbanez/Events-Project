@@ -3,13 +3,14 @@ import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import type { NotificationDTO } from "@/types/features";
 import { runDueRemindersOpportunistically } from "@/lib/services/eventReminders";
 import { z } from "zod";
+import { profileMediaUrl } from "@/lib/profileMediaUrl";
 import { getNotificationType, notificationCatalog, safeNotificationHref, type NotificationCategory } from "@/lib/notifications/catalog";
 
-const cursorSchema = z.object({ id: z.string().uuid(), date: z.string().datetime() });
-const select = { id: true, title: true, message: true, href: true, readAt: true, createdAt: true, type: true, priority: true, groupKey: true } as const;
-type Row = { id: string; title: string; message: string; href: string; readAt: Date | null; createdAt: Date; type?: string | null; priority?: string | null; groupKey?: string | null };
+const cursorSchema = z.object({ id: z.string().guid(), date: z.string().datetime() });
+const select = { id: true, title: true, message: true, href: true, readAt: true, createdAt: true, type: true, priority: true, groupKey: true, image: true } as const;
+type Row = { id: string; title: string; message: string; href: string; readAt: Date | null; createdAt: Date; type?: string | null; priority?: string | null; groupKey?: string | null; image?: string | null };
 export function notificationDTO(item: Row): NotificationDTO {
-    return { id: item.id, title: item.title, message: item.message, href: safeNotificationHref(item.href), type: getNotificationType(item.type), priority: item.priority === "high" ? "high" : "normal", groupKey: item.groupKey ?? null, createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null };
+    return { id: item.id, title: item.title, message: item.message, href: safeNotificationHref(item.href), type: getNotificationType(item.type), priority: item.priority === "high" ? "high" : "normal", groupKey: item.groupKey ?? null, image: profileMediaUrl(item.image), createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null };
 }
 const categories = ["Eventos", "Comunidade", "Conexões", "Sistema"] as const;
 export type NotificationPageInput = { before?: string; unread?: boolean; category?: NotificationCategory; limit?: number };
@@ -61,14 +62,14 @@ export async function getRecentNotifications(resolveCurrentUser: ResolveCurrentU
 export async function markNotificationRead(id: string | null, resolveCurrentUser: ResolveCurrentUser) {
     const user = await resolveCurrentUser();
     if (!user) return { success: false };
-    if (id !== null && !z.string().uuid().safeParse(id).success) return { success: false };
+    if (id !== null && !z.string().guid().safeParse(id).success) return { success: false };
     const readAt = new Date();
     await prisma.notification.updateMany({ where: { userId: user.id, readAt: null, ...(id ? { id } : {}) }, data: { readAt } });
     return { success: true, readAt: readAt.toISOString() };
 }
 export async function undoNotificationRead(id: string, readAt: string, resolveCurrentUser: ResolveCurrentUser) {
     const user = await resolveCurrentUser();
-    if (!user || !z.string().uuid().safeParse(id).success || !z.string().datetime().safeParse(readAt).success) return { success: false };
+    if (!user || !z.string().guid().safeParse(id).success || !z.string().datetime().safeParse(readAt).success) return { success: false };
     const when = new Date(readAt);
     if (Date.now() - when.getTime() > 15000 || when.getTime() > Date.now()) return { success: false };
     const result = await prisma.notification.updateMany({ where: { id, userId: user.id, readAt: when }, data: { readAt: null } });

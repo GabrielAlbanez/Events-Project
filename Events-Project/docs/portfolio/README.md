@@ -1,13 +1,20 @@
 # Capturas do portfólio
 
-Capturadas em 05/11/2026 na produção, em contextos de navegador anônimos, sem cookies de contas existentes. Não são mockups.
+Capturadas em 04/12/2026 na produção (https://events-project-lake.vercel.app), em navegador headless com perfil anônimo, sem cookies de contas. Não são mockups.
 
 | Arquivo | Página | Viewport | Tema |
 | --- | --- | --- | --- |
-| home-dark.png | / | 1440 × 900 | Escuro |
-| demo-light.png | /demonstracao | 1440 × 1000 | Claro |
-| login-mobile.png | /login | 390 × 844 | Escuro |
+| home-desktop-dark.jpg | / | 1440 × 900 | Escuro |
+| home-desktop-light.jpg | / | 1440 × 900 | Claro |
+| agenda-desktop-light.jpg | /EventsCreated | 1440 × 900 | Claro |
+| evento-desktop-dark.jpg | /eventos/[id] (evento em destaque) | 1440 × 900 | Escuro |
+| organizadores-desktop-dark.jpg | /para-organizadores | 1440 × 900 | Escuro |
+| demonstracao-desktop-light.jpg | /demonstracao | 1440 × 900 | Claro |
+| home-mobile-dark.jpg | / | 390 × 844 (2x) | Escuro |
+| agenda-mobile-light.jpg | /EventsCreated | 390 × 844 (2x) | Claro |
+| evento-mobile-light.jpg | /eventos/[id] | 390 × 844 (2x) | Claro |
+| login-mobile-dark.jpg | /login | 390 × 844 (2x) | Escuro |
 
-A demonstração contém eventos fictícios, explicitamente identificados, e não escreve no banco. A home apresenta conteúdo público que pode mudar com o tempo.
+A home, a agenda e a página do evento mostram conteúdo público, que muda com o tempo. A demonstração usa eventos fictícios e não grava nada no banco.
 
-Para atualizar: abra cada rota em uma sessão anônima, selecione o tema e o tamanho indicados, aguarde fontes e imagens e capture somente o viewport. Confira que não há nomes de contas, e-mails, notificações privadas ou ferramentas de desenvolvimento visíveis antes de substituir os PNGs. Preserve avisos e créditos de serviços presentes na página.
+Para atualizar: abra cada rota numa sessão anônima, escolha o tema e o tamanho indicados, espere fontes e imagens carregarem e capture só a área visível (JPEG, qualidade ~80). Antes de substituir, confira que não aparecem nomes de contas, e-mails, notificações privadas ou ferramentas de desenvolvimento.

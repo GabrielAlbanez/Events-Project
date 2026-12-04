@@ -9,8 +9,9 @@ import { z } from "zod";
 import { privateControl } from "@/lib/partyConnections/receipts";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
-type Params = { params: { eventId: string; matchId: string } };
-export async function GET(request: NextRequest, { params }: Params) {
+type Params = { params: Promise<{ eventId: string; matchId: string }> };
+export async function GET(request: NextRequest, props: Params) {
+  const params = await props.params;
   try {
     const actor = await getAuthenticatedUser(request);
     if (!actor) throw new CommunityError(401, "Entre na sua conta.");
@@ -18,7 +19,8 @@ export async function GET(request: NextRequest, { params }: Params) {
     return NextResponse.json(await privateHistory(params.eventId, params.matchId, actor, input), { headers });
   } catch (error) { return communityError(error); }
 }
-export async function POST(request: NextRequest, { params }: Params) {
+export async function POST(request: NextRequest, props: Params) {
+  const params = await props.params;
   try {
     checkOrigin(request);
     const actor = await getAuthenticatedUser(request);
@@ -30,7 +32,8 @@ const controlSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("typing"), active: z.boolean() }).strict(),
   z.object({ action: z.literal("receipt"), messageId: z.number().int().positive().safe(), read: z.boolean() }).strict(),
 ]);
-export async function PATCH(request: NextRequest, { params }: Params) {
+export async function PATCH(request: NextRequest, props: Params) {
+  const params = await props.params;
   try {
     checkOrigin(request);
     const actor = await getAuthenticatedUser(request);

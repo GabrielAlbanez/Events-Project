@@ -5,7 +5,7 @@ import { diffCommunityEvent, type CommunitySection, type EventLiveChanges } from
 import type { CommunityEventSnapshot } from "@/types/community";
 
 type Notice = EventLiveChanges["notices"][number];
-type Options = { data: CommunityEventSnapshot | null; identity: string; revision: number; source: "own" | "remote"; selected: CommunitySection; panel: RefObject<HTMLDivElement> };
+type Options = { data: CommunityEventSnapshot | null; identity: string; revision: number; source: "own" | "remote"; selected: CommunitySection; panel: RefObject<HTMLDivElement | null> };
 
 export function useCommunityChanges({ data, identity, revision, source, selected, panel }: Options) {
   const previous = useRef<{ identity: string; data: CommunityEventSnapshot | null; revision: number }>({ identity, data: null, revision: 0 });

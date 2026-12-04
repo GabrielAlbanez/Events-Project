@@ -41,7 +41,7 @@ export function LoggedHomePresentation({ events, loading, loadError, scrollConta
   const suggestions = data.suggestions.slice(0, 6);
   const selected = suggestions[Math.min(active, Math.max(0, suggestions.length - 1))];
   const cardKey = suggestions.map(item => item.event.id).join("|");
-  const carouselFrame = useRef<number>();
+  const carouselFrame = useRef<number | undefined>(undefined);
   useEffect(() => () => { if (carouselFrame.current !== undefined) cancelAnimationFrame(carouselFrame.current); }, []);
   const syncCarousel = () => {
     if (depth || carouselFrame.current !== undefined) return;

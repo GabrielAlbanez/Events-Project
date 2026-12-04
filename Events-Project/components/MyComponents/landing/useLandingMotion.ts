@@ -49,7 +49,7 @@ export type ProgressMode = "sticky" | "leave" | "through";
 
 type ProgressOptions = { enabled: boolean; mode: ProgressMode };
 
-export function useScrollProgress(target: RefObject<HTMLElement>, onProgress: (progress: number) => void, { enabled, mode }: ProgressOptions) {
+export function useScrollProgress(target: RefObject<HTMLElement | null>, onProgress: (progress: number) => void, { enabled, mode }: ProgressOptions) {
   const callback = useRef(onProgress);
   useEffect(() => {
     callback.current = onProgress;

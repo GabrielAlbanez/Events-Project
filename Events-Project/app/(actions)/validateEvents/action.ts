@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { runSearchAlerts } from "@/lib/ai/searchAlerts";
 import { notifyEventAudience } from "@/lib/eventNotifications";
 import { getAuthenticatedAdminId } from "@/lib/adminAuth";
 import { reconcileEventWaitlist } from "@/lib/services/attendance";
@@ -62,6 +63,7 @@ export async function validateEvents(eventIds: string[], adminId: string) {
     return changedIds;
   });
 
+  if (validatedEventIds.length) await runSearchAlerts(prisma, true);
   const reconciled = await Promise.allSettled(validatedEventIds.map(id => reconcileEventWaitlist(id)));
   const failedReconciliations = reconciled.filter(result => result.status === "rejected").length;
 

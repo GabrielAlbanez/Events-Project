@@ -80,6 +80,16 @@ section("discover.known", async () => {
   const r = await providerWith(fakeWeb()).discoverAllSources("Campinas", 5, { deadline: Date.now() + 10_000, alreadyKnown: async url => url === SYMPLA[0] });
   assert.ok(!r.sources.some(s => s.url === SYMPLA[0]));
 });
+section("discover.stats+summary", async () => {
+  const r = await providerWith(fakeWeb()).discoverAllSources("Campinas", 5, { deadline: Date.now() + 10_000, alreadyKnown: async () => true });
+  assert.equal(r.sources.length, 0);
+  assert.ok(r.stats.found > 0);
+  assert.equal(r.stats.known, r.stats.found);
+  const { emptySearchSummary } = load("lib/aiEvents/summary.ts");
+  assert.match(emptySearchSummary({ items: [], stats: r.stats }), /^Nenhum evento novo em \d+ página/);
+  assert.equal(emptySearchSummary({ items: [{}], stats: r.stats }), "");
+  assert.equal(emptySearchSummary({ items: [], stats: undefined }), "");
+});
 section("discover.max", async () => {
   const extra = Array.from({ length: 8 }, (_, i) => `https://www.sympla.com.br/evento/extra-${i}/${2000 + i}`);
   const r = await providerWith(fakeWeb({ extraSympla: extra })).discoverAllSources("Campinas", 2, { deadline: Date.now() + 10_000 });
@@ -275,6 +285,7 @@ function actionDb(calls, events) {
 }
 const actionDeps = db => ({
   "@/lib/prisma": { __esModule: true, default: db },
+  "@/lib/ai/searchAlerts": { runSearchAlerts: async () => {} },
   "@/lib/adminAuth": { getAuthenticatedAdminId: async () => ADMIN },
   "@/lib/eventNotifications": { notifyEventAudience: async () => {} },
   "@/lib/services/attendance": { reconcileEventWaitlist: async () => {} },

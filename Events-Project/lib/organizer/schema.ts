@@ -8,7 +8,7 @@ export type OrganizerInterest = (typeof organizerInterests)[number];
 export const organizerRequestWindowMs = 24 * 60 * 60 * 1000;
 export const maxDailyEventClaims = 3;
 
-const singleLine = (label: string, min: number, max: number) => z.string({ required_error: `Informe ${label}.`, invalid_type_error: `Informe ${label}.` })
+const singleLine = (label: string, min: number, max: number) => z.string({ error: `Informe ${label}.` })
   .transform(value => value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim())
   .pipe(z.string().min(min, `Informe ${label}.`).max(max, `Use até ${max} caracteres.`));
 const multiLine = (max: number) => z.string().default("")
@@ -34,7 +34,7 @@ export function normalizeOrganizerLink(value: string): string | null {
 const linkField = z.string().default("").transform((value, context) => {
   const normalized = normalizeOrganizerLink(value);
   if (normalized === null || normalized.length > organizerLimits.link) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: "Use um link completo (https://...) ou um @ do Instagram." });
+    context.addIssue({ code: "custom", message: "Use um link completo (https://...) ou um @ do Instagram." });
     return z.NEVER;
   }
   return normalized;
@@ -43,23 +43,30 @@ const linkField = z.string().default("").transform((value, context) => {
 export const organizerRequestSchema = z.object({
   brandName: singleLine("o nome da produtora ou marca", 2, organizerLimits.brandName),
   city: singleLine("a cidade", 2, organizerLimits.city),
-  eventType: z.enum(eventCategories, { errorMap: () => ({ message: "Escolha o tipo de evento." }) }),
+  eventType: z.enum(eventCategories, { error: "Escolha o tipo de evento." }),
   link: linkField,
   message: multiLine(organizerLimits.message),
   interest: z.enum(organizerInterests).default("access"),
 });
+/** Self-service activation: two quick fields for the admin notice plus explicit acceptance of the organizer rules. */
+export const organizerActivationSchema = z.object({
+  acceptTerms: z.literal(true, { error: "Aceite as regras para organizadores para continuar." }),
+  brandName: singleLine("o nome da produtora ou marca", 2, organizerLimits.brandName),
+  city: singleLine("a cidade", 2, organizerLimits.city),
+});
+export type OrganizerActivationInput = z.input<typeof organizerActivationSchema>;
 export type OrganizerRequestInput = z.input<typeof organizerRequestSchema>;
 export type OrganizerRequest = z.output<typeof organizerRequestSchema>;
 
 export const eventClaimSchema = z.object({
-  eventId: z.string().uuid("Evento inválido."),
+  eventId: z.string().guid("Evento inválido."),
   contact: singleLine("um contato (e-mail, telefone ou @)", 3, organizerLimits.contact),
   message: multiLine(organizerLimits.claimMessage),
 });
 export type EventClaimInput = z.input<typeof eventClaimSchema>;
 
 export const transferOwnershipSchema = z.object({
-  eventId: z.string().trim().uuid("Informe o código (ID) do evento."),
+  eventId: z.string().trim().guid("Informe o código (ID) do evento."),
   newOwnerEmail: z.string().trim().toLowerCase().email("Informe um e-mail válido.").max(254, "E-mail muito longo."),
 });
 export type TransferOwnershipInput = z.input<typeof transferOwnershipSchema>;

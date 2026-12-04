@@ -58,9 +58,24 @@ export type Evento = {
   endTime?: string | null;
   timezone?: string;
   reviewNote?: string | null;
+  /** Latest automatic triage (admin listing only). */
+  triage?: EventTriageSummary | null;
   views?: number;
   ticketClicks?: number;
   favoriteCount?: number;
   /** Running paid highlight, computed on the server. Absent means not featured. */
   featured?: boolean;
+  /** Same id on every date of a recurring event; the agenda merges them into one card. */
+  recurrenceSeriesId?: string | null;
 };
+
+/** Result of the automatic event triage shown to admins: GREEN published, YELLOW sent back, RED needs a person. */
+export interface EventTriageSummary {
+  verdict: "GREEN" | "YELLOW" | "RED";
+  trust: "NEW" | "TESTING" | "TRUSTED";
+  reasons: string[];
+  aiUsed: boolean;
+  createdAt: string;
+  /** Set when the latest run was "Validar com IA". stale: the event changed afterwards. */
+  aiReview?: { result: "approved" | "check" | "risk" | "expired"; stale: boolean } | null;
+}

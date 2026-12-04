@@ -1,2 +1,5 @@
 import PartyConversation from "@/components/MyComponents/PartyConversation";
-export default function PartyConversationPage({ params }: { params: { id: string; matchId: string } }) { return <PartyConversation eventId={params.id} matchId={params.matchId} />; }
+export default async function PartyConversationPage(props: { params: Promise<{ id: string; matchId: string }> }) {
+  const params = await props.params;
+  return <PartyConversation eventId={params.id} matchId={params.matchId} />;
+}

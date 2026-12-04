@@ -3,7 +3,8 @@ import { getPublicEvent } from "@/lib/eventQueries";
 import { eventInstant } from "@/lib/eventTime";
 import { createEventCalendar } from "@/lib/eventCalendar";
 import { publicSiteUrl } from "@/lib/publicUrl";
-export async function GET(_request:Request,{params}:{params:{id:string}}){
+export async function GET(_request:Request, props:{params: Promise<{id:string}>}) {
+ const params = await props.params;
  try{
  const event=await getPublicEvent(params.id);
  if(!event)return new NextResponse("Evento indisponível",{status:404});

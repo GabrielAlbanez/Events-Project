@@ -241,7 +241,7 @@ function FallbackCard() {
 }
 
 // Uses the font bundled with next/og (Noto Sans): the app's Geist is a variable font, which Satori cannot parse.
-async function render(element: JSX.Element): Promise<ArrayBuffer> {
+async function render(element: React.ReactElement): Promise<ArrayBuffer> {
   const response = new ImageResponse(element, size);
   // Rendering is lazy: read the body here so Satori failures can still fall back instead of breaking the stream.
   return response.arrayBuffer();

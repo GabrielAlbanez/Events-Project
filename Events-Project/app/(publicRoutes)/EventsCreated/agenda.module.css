@@ -1,33 +1,62 @@
-/* Public agenda: home design language (hand-drawn highlight, search card, pills). */
-.title { position:relative; display:block; width:fit-content; max-width:100%; white-space:nowrap; font-size:clamp(30px,8.4vw,40px); line-height:1.04; }
-@media (min-width:640px) { .title { font-size:clamp(40px,5vw,60px); } }
+/* Public agenda: compact header, one sticky toolbar (search, period, category, filters) and agenda sections. */
+.title { position:relative; display:block; width:fit-content; max-width:100%; white-space:nowrap; font-size:clamp(28px,7.6vw,34px); line-height:1.08; }
+@media (min-width:640px) { .title { font-size:clamp(34px,3.2vw,42px); } }
 /* The asserted heading text stays one text node; the lime stroke sits under its last word ("eventos"). */
 .titleUnderline { position:absolute; right:0; bottom:-.14em; width:42%; height:.24em; overflow:visible; pointer-events:none; }
 .titleUnderline path { fill:none; stroke:hsl(var(--cta)); stroke-width:max(3px,.07em); stroke-linecap:round; vector-effect:non-scaling-stroke; }
 
-.search { display:flex; align-items:center; gap:8px; padding:8px; border:1px solid hsl(var(--border)/.8); border-radius:24px; background:hsl(var(--card)); box-shadow:0 22px 44px -24px hsl(var(--foreground)/.22),0 2px 6px hsl(var(--foreground)/.04); }
-:global(.dark) .search { box-shadow:0 1px 2px rgb(0 0 0/.3),0 18px 40px -24px rgb(0 0 0/.6); }
-.field { position:relative; display:flex; flex:1; align-items:center; gap:12px; min-width:0; min-height:56px; padding:4px 8px 4px 14px; border-radius:16px; cursor:text; }
-.field:focus-within { box-shadow:inset 0 0 0 2px hsl(var(--ring)); }
-.fieldIcon { flex:none; color:hsl(var(--brand)); }
-.fieldStack { display:flex; flex:1; flex-direction:column; min-width:0; gap:1px; }
-.fieldLabel { font-size:12.5px; line-height:1.4; font-weight:650; color:hsl(var(--foreground)); }
-.field input { width:100%; min-height:28px; padding:0; border:0; outline:0; background:transparent; color:hsl(var(--foreground)); font-size:15px; text-overflow:ellipsis; }
-.field input::placeholder { color:hsl(var(--muted-foreground)); opacity:1; }
-.field input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; }
-.clear { display:inline-flex; flex:none; align-items:center; justify-content:center; width:44px; height:44px; border-radius:999px; color:hsl(var(--muted-foreground)); }
-.clear:hover { background:hsl(var(--muted)); color:hsl(var(--foreground)); }
-.clear:focus-visible,.mapButton:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
-.mapButton { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:9px; min-width:56px; min-height:56px; padding:0 22px; border-radius:18px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:15px; font-weight:650; white-space:nowrap; text-decoration:none; transition:transform .2s,filter .2s; }
-.mapButton:hover { transform:translateY(-1px); filter:brightness(1.05); }
+.mapButton { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:8px; min-width:44px; min-height:44px; padding:0 18px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:14px; font-weight:600; white-space:nowrap; text-decoration:none; box-shadow:var(--em-shadow-card); transition:border-color .2s,background-color .2s; }
+.mapButton svg { color:hsl(var(--brand)); }
+.mapButton:hover { border-color:hsl(var(--primary)/.4); background:hsl(var(--primary)/.05); }
+.mapButton:focus-visible,.clear:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 @media (max-width:639px) { .mapButton { padding:0; } .mapButtonLabel { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; } }
 
-/* Horizontal pill rows: scroll-snap on mobile, wrap from sm. */
+/* Sticky under the site header from md up (the page scrolls inside the shell, so `top` is the header height).
+   On phones it scrolls with the page: a second sticky layer holding the horizontal chip scroller jittered
+   against the sticky site header during iOS Safari momentum scrolling, and it covered a fifth of the screen.
+   The solid strip spans the page gutters so cards never peek around the floating toolbar card. */
+.toolbarWrap { position:relative; z-index:30; margin-inline:-16px; padding:8px 16px; background:hsl(var(--background)); }
+@media (min-width:768px) { .toolbarWrap { position:sticky; top:var(--site-header-height,76px); } }
+@media (min-width:640px) { .toolbarWrap { margin-inline:-24px; padding-inline:24px; } }
+@media (min-width:1024px) { .toolbarWrap { margin-inline:-40px; padding-inline:40px; } }
+.toolbar { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid hsl(var(--border)/.85); border-radius:20px; background:hsl(var(--card)); box-shadow:var(--em-shadow-card); transition:box-shadow .2s ease; }
+/* While stuck: no soft shadow (iOS Safari clipped it into a hard dark line at the strip edge); a hairline under the strip instead. */
+@media (min-width:768px) {
+  .toolbarWrap[data-stuck="true"] { box-shadow:0 1px 0 hsl(var(--border)); }
+  .toolbarWrap[data-stuck="true"] .toolbar { box-shadow:none; }
+}
+@media (min-width:1024px) { .toolbar { flex-wrap:nowrap; } }
+.toolbarSkeleton { flex-wrap:nowrap; }
+
+.field { position:relative; display:flex; flex:1 1 200px; align-items:center; gap:10px; min-width:0; min-height:44px; padding:0 4px 0 12px; border-radius:14px; background:hsl(var(--muted)/.6); cursor:text; }
+.field:focus-within { background:hsl(var(--card)); box-shadow:inset 0 0 0 2px hsl(var(--ring)); }
+@media (min-width:1024px) { .field { flex:0 1 240px; } }
+@media (min-width:1280px) { .field { flex-basis:280px; } }
+.fieldIcon { flex:none; color:hsl(var(--brand)); }
+.field input { flex:1; width:100%; min-width:0; min-height:40px; padding:0; border:0; outline:0; background:transparent; color:hsl(var(--foreground)); font-size:15px; text-overflow:ellipsis; }
+.field input::placeholder { color:hsl(var(--muted-foreground)); opacity:1; }
+.field input::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; }
+.clear { display:inline-flex; flex:none; align-items:center; justify-content:center; width:40px; height:40px; border-radius:999px; color:hsl(var(--muted-foreground)); }
+.clear:hover { background:hsl(var(--muted)); color:hsl(var(--foreground)); }
+
+/* Period + category pills: their own row on phones/tablets (horizontal scroll), inline on desktop. */
+.chips { order:3; display:flex; flex:1 1 100%; align-items:center; gap:4px; min-width:0; margin:0 -8px; padding:2px 8px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x proximity; scroll-padding-inline:8px; scrollbar-width:none; }
+.chips::-webkit-scrollbar { display:none; }
+.chips button { scroll-snap-align:start; }
+.chips button { padding-inline:14px; }
+@media (min-width:1024px) { .chips { order:0; flex:1 1 auto; margin:0; padding:2px 4px; } }
+.divider { flex:none; width:1px; height:24px; margin-inline:6px; background:hsl(var(--border)); }
+.filtersButton { margin-left:auto; }
+
+.panel { position:absolute; top:calc(100% + 8px); left:0; right:0; z-index:35; max-height:calc(100dvh - var(--site-header-height,76px) - var(--mobile-nav-space,0px) - 150px); overflow-y:auto; overscroll-behavior:contain; padding:16px; border:1px solid hsl(var(--border)); border-radius:20px; background:hsl(var(--popover)); color:hsl(var(--popover-foreground)); box-shadow:var(--em-shadow-elevated); }
+@media (min-width:640px) { .panel { left:auto; width:min(460px,100%); padding:20px; } }
+
+/* Applied-filter chips: scroll-snap on mobile, wrap from sm. */
 .chipRow { display:flex; gap:8px; margin:0 -16px; padding:2px 16px 4px; overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x proximity; scroll-padding-inline:16px; scrollbar-width:none; list-style:none; }
 .chipRow::-webkit-scrollbar { display:none; }
 .chipRow > * { flex:none; scroll-snap-align:start; }
 @media (min-width:640px) { .chipRow { flex-wrap:wrap; margin:0; padding:2px 0 4px; overflow:visible; } }
 
-.liveDot { width:8px; height:8px; border-radius:999px; background:#22c55e; box-shadow:0 0 0 3px rgb(34 197 94/.18); }
+.liveDot { width:7px; height:7px; border-radius:999px; background:#22c55e; box-shadow:0 0 0 3px rgb(34 197 94/.18); }
 
-@media (prefers-reduced-motion:reduce) { .mapButton { transition:none; } .mapButton:hover { transform:none; } }
+@media (prefers-reduced-motion:reduce) { .mapButton,.toolbar { transition:none; } }

@@ -6,6 +6,10 @@ import { eventStatusLabels, type EventStatus } from "@/types/features";
 import { publicSiteUrl } from "@/lib/publicUrl";
 import { INSIGHTS_PERIODS, buildEmbedSnippet, formatRate, insightsPeriodLabels, parseInsightsPeriod, promoterCalendarUrl, type InsightsPeriod } from "@/lib/organizerInsights";
 import { DailyViewsChart, FunnelChart } from "@/components/MyComponents/insights/InsightsCharts";
+import { FeedbackThemes } from "@/components/MyComponents/insights/FeedbackThemes";
+import { OrganizerTips } from "@/components/MyComponents/insights/OrganizerTips";
+import { feedbackThemes, type FeedbackTheme } from "@/lib/feedbackThemes";
+import prisma from "@/lib/prisma";
 import { EmbedShareBox } from "@/components/MyComponents/insights/EmbedShareBox";
 import type { EventInsight, PromoterInsights } from "@/lib/services/promoters";
 
@@ -28,7 +32,8 @@ function siteOrigin(): string | null {
   try { return publicSiteUrl().origin; } catch { return null; }
 }
 
-export default async function Resultados({ searchParams }: { searchParams: ResultsSearchParams }) {
+export default async function Resultados(props: { searchParams: Promise<ResultsSearchParams> }) {
+  const searchParams = await props.searchParams;
   const period = parseInsightsPeriod(single(searchParams.periodo));
   const requestedPromoter = single(searchParams.promotor)?.trim();
   const promoterId = requestedPromoter && promoterIdPattern.test(requestedPromoter) ? requestedPromoter : undefined;
@@ -68,14 +73,25 @@ export default async function Resultados({ searchParams }: { searchParams: Resul
             </div>
           </section>
         ) : (
-          <ResultsBody data={result.data} period={period} />
+          <ResultsBody data={result.data} period={period} themes={await loadThemes(result.data.promoter.id)} />
         )}
       </div>
     </div>
   );
 }
 
-function ResultsBody({ data, period }: { data: PromoterInsights; period: InsightsPeriod }) {
+/** Called only after getPromoterInsights authorized this organizer. A failure hides the section. */
+async function loadThemes(promoterId: string): Promise<FeedbackTheme[]> {
+  try {
+    const rows = await prisma.communityFeedback.findMany({ where: { event: { userId: promoterId } }, select: { rating: true, comment: true }, take: 1000 });
+    return feedbackThemes(rows) ?? [];
+  } catch {
+    console.warn("feedback-themes", "status=error");
+    return [];
+  }
+}
+
+function ResultsBody({ data, period, themes }: { data: PromoterInsights; period: InsightsPeriod; themes: FeedbackTheme[] }) {
   const origin = siteOrigin();
   const periodText = period === "all" ? "desde o início" : `nos últimos ${insightsPeriodLabels[period]}`;
   const { totals } = data;
@@ -123,6 +139,9 @@ function ResultsBody({ data, period }: { data: PromoterInsights; period: Insight
               <div className="mt-8"><DailyViewsChart points={data.daily} caption={`Visualizações por dia ${period === "all" ? "nos últimos 30 dias" : periodText}`} /></div>
             </section>
           </div>
+
+          {!data.viewer.viewingOther && <OrganizerTips period={period} />}
+          <FeedbackThemes themes={themes} />
 
           {data.top.length > 0 && (
             <section aria-labelledby="top-title" className="rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
