@@ -8,7 +8,7 @@ import { getNotificationPage, getRecentNotifications, getUnreadCount, markNotifi
 import type { NotificationDTO } from "@/types/features";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { NotificationBanners } from "./NotificationBanners";
-import { NotificationCenter } from "./notifications/NotificationCenter";
+import { NotificationCenter, OPEN_CENTER_EVENT, type CenterTab, type OpenCenterDetail } from "./notifications/NotificationCenter";
 
 type BadgeNavigator = Navigator & { setAppBadge?: (count: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
 
@@ -18,6 +18,8 @@ function AccountNotifications({ userId }: { userId: string }) {
   const [count, setCount] = useState(0);
   const [countError, setCountError] = useState(false);
   const [open, setOpen] = useState(false);
+  const [initialTab, setInitialTab] = useState<CenterTab>("notifications");
+  const opener = useRef<HTMLElement | null>(null);
   const [items, setItems] = useState<NotificationDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -91,6 +93,19 @@ function AccountNotifications({ userId }: { userId: string }) {
     if (open) { setLoading(true); void loadPanel(); }
   }, [open, pathname, loadPanel]);
 
+  // The header conversations icon asks to open this same center on the "Conversas" tab (see ConversationsLink).
+  useEffect(() => {
+    const openCenter = (event: Event) => {
+      const detail = (event as CustomEvent<OpenCenterDetail>).detail;
+      event.preventDefault();
+      opener.current = detail?.opener ?? null;
+      setInitialTab(detail?.tab === "conversations" ? "conversations" : "notifications");
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_CENTER_EVENT, openCenter);
+    return () => window.removeEventListener(OPEN_CENTER_EVENT, openCenter);
+  }, []);
+
   useEffect(() => {
     const badge = navigator as BadgeNavigator;
     const title = document.title;
@@ -114,7 +129,7 @@ function AccountNotifications({ userId }: { userId: string }) {
     finally { if (mounted.current) { mutation.current = false; setBusy(false); } }
   }
 
-  return <><Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><button type="button" aria-label={countError ? "Abrir notificações; contagem indisponível" : `Abrir notificações, ${count} não lidas`} title="Notificações" className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"><Bell className="size-5" aria-hidden="true" /><span aria-hidden="true" className={count > 0 ? "absolute right-0.5 top-1 min-w-[18px] rounded-full bg-primary px-1 text-center text-[11px] font-bold leading-[18px] tabular-nums text-primary-foreground ring-2 ring-background" : "hidden"}>{count > 99 ? "99+" : count}</span></button></DialogTrigger><span className="sr-only" aria-live="polite" aria-atomic="true">{countError ? "A contagem de notificações está indisponível." : `${count} ${count === 1 ? "notificação não lida" : "notificações não lidas"}.`}</span><NotificationCenter count={count} items={items} loading={loading} error={error} busy={busy} onClose={() => setOpen(false)} onRetry={() => { setLoading(true); void loadPanel(); }} onRead={id => void mark(id)} /></Dialog><NotificationBanners items={open || pathname === "/notificacoes" ? [] : banners} onDismiss={id => setBanners(current => current.filter(item => item.id !== id))} /></>;
+  return <><Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><button type="button" onClick={() => { opener.current = null; setInitialTab("notifications"); }} aria-label={countError ? "Abrir notificações; contagem indisponível" : `Abrir notificações, ${count} não lidas`} title="Notificações" className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none"><Bell className="size-5" aria-hidden="true" /><span aria-hidden="true" className={count > 0 ? "absolute right-0.5 top-1 min-w-[18px] rounded-full bg-primary px-1 text-center text-[11px] font-bold leading-[18px] tabular-nums text-primary-foreground ring-2 ring-background" : "hidden"}>{count > 99 ? "99+" : count}</span></button></DialogTrigger><span className="sr-only" aria-live="polite" aria-atomic="true">{countError ? "A contagem de notificações está indisponível." : `${count} ${count === 1 ? "notificação não lida" : "notificações não lidas"}.`}</span><NotificationCenter count={count} items={items} loading={loading} error={error} busy={busy} initialTab={initialTab} returnFocus={opener} onClose={() => setOpen(false)} onRetry={() => { setLoading(true); void loadPanel(); }} onRead={id => void mark(id)} /></Dialog><NotificationBanners items={open || pathname === "/notificacoes" ? [] : banners} onDismiss={id => setBanners(current => current.filter(item => item.id !== id))} /></>;
 }
 
 export default function NotificationBell() {

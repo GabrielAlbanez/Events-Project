@@ -99,7 +99,7 @@ assert.match(toasterCss, /animation: toast-drop [^;]*backwards;/, "enter does no
 assert.match(banners, /useReducedMotion\(\)/);
 assert.match(banners, /transition=\{reduced \? \{ duration: 0 \} : SPRING\}/);
 assert.match(center, /if \(!reduced\) content\.current\?\.animate/);
-assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.em-center-panel, \.em-center-backdrop \{ animation: none; \} \}/);
+assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.em-center-panel, \.em-center-backdrop, \.em-center-tab \{ animation: none; \} \}/);
 assert.match(toasterCss, /@media \(prefers-reduced-motion: reduce\)/);
 
 // 9) Style only: no licensed fonts, third-party names or logos.
@@ -107,5 +107,22 @@ for (const [file, source] of Object.entries({ bell, center, conversations, glass
   assert.ok(!/SF Pro|San Francisco|-apple-system/i.test(source), `${file}: no SF Pro`);
   assert.doesNotMatch(source, /\bApple\b|\biOS\b/, `${file}: no third-party name in code or UI`);
 }
+
+// 10) Header conversations icon opens the same center on the "Conversas" tab; focus returns to the icon.
+const conversationsLink = read("components/MyComponents/ConversationsLink.tsx");
+assert.match(conversationsLink, /new CustomEvent<OpenCenterDetail>\(OPEN_CENTER_EVENT, \{ cancelable: true, detail: \{ tab: "conversations", opener: event\.currentTarget \} \}\)/);
+assert.match(conversationsLink, /if \(!window\.dispatchEvent\(request\)\) event\.preventDefault\(\);/, "falls back to /conversas when no center handles it");
+assert.match(conversationsLink, /event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey\) return;/, "modified clicks still open the page");
+assert.match(conversationsLink, /<Link href="\/conversas"/);
+assert.match(bell, /window\.addEventListener\(OPEN_CENTER_EVENT, openCenter\)/);
+assert.match(bell, /window\.removeEventListener\(OPEN_CENTER_EVENT, openCenter\)/, "listener cleaned up");
+assert.match(bell, /initialTab=\{initialTab\} returnFocus=\{opener\}/);
+assert.match(center, /useState<Tab>\(initialTab \?\? "notifications"\)/);
+assert.match(center, /onCloseAutoFocus=\{event => \{ const target = props\.returnFocus\?\.current; if \(target\?\.isConnected\) \{ event\.preventDefault\(\); target\.focus\(\); \} \}\}/);
+
+// 11) Smooth motion: no overshoot curve on the modal; tab panels fade in.
+assert.match(css, /\.em-center-panel\[data-state="open"\] \{ animation: em-center-in 520ms cubic-bezier\(0\.32, 0\.72, 0, 1\) both; \}/);
+assert.doesNotMatch(css, /em-center-in [^;]*cubic-bezier\(0\.22, 1\.25/, "no overshoot");
+assert.match(center, /className="em-center-tab/);
 
 console.log("verify-ios-notifications: ok");

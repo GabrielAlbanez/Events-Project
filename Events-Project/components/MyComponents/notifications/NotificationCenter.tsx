@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, useReducedMotion } from "framer-motion";
@@ -23,9 +23,18 @@ export type NotificationCenterProps = {
   onClose: () => void;
   onRetry: () => void;
   onRead: (id: string | null) => void;
+  /** Tab shown when the center opens (the header conversations icon opens "conversations"). */
+  initialTab?: CenterTab;
+  /** Element that gets focus back on close when the center was not opened by the bell (Radix would focus the bell). */
+  returnFocus?: RefObject<HTMLElement | null>;
 };
 
-type Tab = "notifications" | "conversations";
+export type CenterTab = "notifications" | "conversations";
+type Tab = CenterTab;
+
+/** Window event asking the bell to open the center: detail = { tab, opener }. Cancelled by the listener when handled. */
+export const OPEN_CENTER_EVENT = "eventmap-open-center";
+export type OpenCenterDetail = { tab: CenterTab; opener: HTMLElement | null };
 
 const FULLSCREEN_KEY = "eventmap:notification-center:fullscreen";
 const SPRING = { type: "spring", stiffness: 500, damping: 38 } as const;
@@ -88,10 +97,10 @@ function GroupedNotifications({ items, busy, onRead, onNavigate }: { items: Noti
 }
 
 /** Lives inside Dialog.Content, so the conversation hook only runs while the center is open. */
-function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRead, fullscreen, onToggleFullscreen }: NotificationCenterProps & { fullscreen: boolean; onToggleFullscreen: () => void }) {
+function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRead, initialTab, fullscreen, onToggleFullscreen }: NotificationCenterProps & { fullscreen: boolean; onToggleFullscreen: () => void }) {
   const reduced = useReducedMotion();
   const id = useId();
-  const [tab, setTab] = useState<Tab>("notifications");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "notifications");
   const inbox = usePartyInbox();
   const tabs: { key: Tab; label: string; badge: number; unit: [string, string] }[] = [
     { key: "notifications", label: "Notificações", badge: count, unit: ["não lida", "não lidas"] },
@@ -157,7 +166,7 @@ function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRe
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 sm:px-4">
         <div className="mx-auto w-full max-w-2xl">
           {tab === "notifications" ? (
-            <div role="tabpanel" id={`${id}-panel-notifications`} aria-labelledby={`${id}-tab-notifications`} aria-busy={loading}>
+            <div role="tabpanel" id={`${id}-panel-notifications`} aria-labelledby={`${id}-tab-notifications`} aria-busy={loading} className="em-center-tab">
               <div className="flex min-h-11 items-center justify-between gap-2 pb-1 pl-2">
                 <p className="text-xs text-muted-foreground" aria-hidden="true">{count > 0 ? `${count} ${count === 1 ? "não lida" : "não lidas"}` : "Tudo em dia"}</p>
                 <Button variant="ghost" className="min-h-11 gap-2 rounded-full text-xs font-semibold text-brand" disabled={busy || count === 0} onClick={() => onRead(null)}><CheckCheck className="size-4" aria-hidden="true" />Marcar todas como lidas</Button>
@@ -171,7 +180,7 @@ function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRe
               {loading ? <NotificationSkeleton compact /> : items.length ? <GroupedNotifications items={items} busy={busy} onRead={id => onRead(id)} onNavigate={onClose} /> : <NotificationEmpty />}
             </div>
           ) : (
-            <div role="tabpanel" id={`${id}-panel-conversations`} aria-labelledby={`${id}-tab-conversations`} className="pt-2">
+            <div role="tabpanel" id={`${id}-panel-conversations`} aria-labelledby={`${id}-tab-conversations`} className="em-center-tab pt-2">
               <ConversationsPanel inbox={inbox} onNavigate={onClose} />
             </div>
           )}
@@ -209,7 +218,7 @@ export function NotificationCenter(props: NotificationCenterProps) {
     if (previous.current === fullscreen) return;
     previous.current = fullscreen;
     // A short transform/opacity settle instead of animating the size itself.
-    if (!reduced) content.current?.animate?.([{ opacity: 0.7, transform: "scale(0.97)" }, { opacity: 1, transform: "scale(1)" }], { duration: 280, easing: "cubic-bezier(0.22, 1.2, 0.36, 1)" });
+    if (!reduced) content.current?.animate?.([{ opacity: 0.85, transform: "scale(0.985)" }, { opacity: 1, transform: "scale(1)" }], { duration: 380, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
   }, [fullscreen, reduced]);
 
   function toggleFullscreen() {
@@ -235,6 +244,7 @@ export function NotificationCenter(props: NotificationCenterProps) {
         <DialogPrimitive.Content
           ref={content}
           onKeyDown={onKeyDown}
+          onCloseAutoFocus={event => { const target = props.returnFocus?.current; if (target?.isConnected) { event.preventDefault(); target.focus(); } }}
           data-fullscreen={fullscreen ? "" : undefined}
           className={`em-center-panel pointer-events-auto relative flex w-full flex-col overflow-hidden outline-none ${glassSurface} ${fullscreen ? "h-full max-w-none rounded-none border-0 sm:rounded-[28px] sm:border" : "h-[min(86dvh,700px)] max-w-[560px] rounded-[28px] sm:h-[min(80dvh,700px)]"}`}
         >
