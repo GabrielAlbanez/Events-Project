@@ -127,8 +127,14 @@ Capturas reais da produção, feitas em sessão anônima em 04/12/2026 ([como at
 <details>
 <summary><b>Privacidade e segurança</b></summary>
 
-- Controles de privacidade (LGPD): consentimento para métricas, exclusão de conta e revogação de sessões.
+- A descoberta por lista funciona com o Google Maps desligado: o mapa e as sugestões de endereço só carregam quando a pessoa ativa a integração.
+- A localização só é pedida depois de uma ação explícita. O aviso fica lembrado durante a sessão da aba, sem guardar coordenadas, e a permissão continua sob controle do navegador.
+- As métricas opcionais de visualizações e cliques vêm desligadas por padrão e podem ser revistas na política de privacidade.
+- A importação administrativa registra a fonte pública de cada evento e exige aprovação individual antes de publicar.
+- Exclusão de conta, revogação de sessões e pedidos de privacidade (LGPD).
 - Autorização sempre no servidor, validação com Zod, mídia em Blob privado e segredos só em variáveis de ambiente.
+
+[Política e preferências](https://events-project-lake.vercel.app/privacidade) · [Solicitações de privacidade](https://events-project-lake.vercel.app/privacidade/solicitacoes) · [Procedimento operacional](Events-Project/docs/privacy-operations.md)
 
 </details>
 
@@ -159,9 +165,13 @@ flowchart LR
 - **Escritas** passam por APIs ou server actions com autorização no servidor. A alteração e o sinal de tempo real são gravados na mesma transação; o worker avisa os clientes autorizados, que buscam os dados de novo.
 - **Tempo real** roda num processo separado (Render), porque a Vercel não mantém WebSocket aberto. Tickets curtos autenticam a conexão.
 - **Migrações** do Prisma rodam no build da Vercel. Por isso toda migração é aditiva e compatível com a versão anterior (veja [Migrações de banco](docs/git-workflow.md#-migrações-de-banco)).
-- **App mobile** (Expo) fica em `events-project-mobile/`, com backend próprio.
-
 Mais detalhes em [Events-Project/docs/architecture.md](Events-Project/docs/architecture.md).
+
+### 📱 Aplicativo mobile
+
+O app usa React Native, Expo Router e TypeScript. O frontend e a API mobile são independentes da aplicação web e compartilham o mesmo PostgreSQL. O link de produção no topo abre a versão web.
+
+[Configuração e execução do app](events-project-mobile/README.md) · [API mobile](events-project-mobile/server/README.md)
 
 ## 📁 Estrutura do repositório
 
