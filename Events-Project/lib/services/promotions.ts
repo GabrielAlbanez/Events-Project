@@ -9,7 +9,7 @@ import {
   type PromotionPackage, type PromotionResultSummary, type PromotionStatusValue,
 } from "@/lib/promotions";
 import {
-  cancelPromotionSchema, createPromotionSchema, endCourtesyPromotionSchema, grantPromotionSchema, markPromotionPaidSchema, promotableSearchSchema, reviewPromotionSchema,
+  cancelPromotionSchema, createPromotionSchema, endCourtesyPromotionSchema, grantPromotionSchema, markPromotionPaidSchema, promotableEventIdSchema, promotableSearchSchema, reviewPromotionSchema,
 } from "@/schemas/promotions";
 
 type Clock = () => Date;
@@ -353,27 +353,50 @@ export async function searchPromotableEvents(rawQuery: unknown, resolveAdminId: 
       select: { ...eventSelect, dataInicio: true },
     });
     const events = rows.filter((row) => !eventPromotionBlock(row, current)).slice(0, 20);
-    const ids = events.map((row) => row.id);
-    const ownerIds = [...new Set(events.map((row) => row.userId).filter((id): id is string => !!id))];
-    const [owners, booked] = ids.length ? await Promise.all([
-      ownerIds.length ? prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
-      prisma.eventPromotion.findMany({ where: { eventId: { in: ids }, status: "ACTIVE", endsAt: { gt: current } }, select: { eventId: true, status: true, startsAt: true, endsAt: true } }),
-    ]) : [[], []];
-    return {
-      success: true, message: "",
-      data: events.map((row) => {
-        const chain = booked.filter((item) => item.eventId === row.id);
-        const owner = owners.find((item) => item.id === row.userId);
-        return {
-          id: row.id, nome: row.nome, dataInicio: row.dataInicio,
-          organizer: owner ? { id: owner.id, name: owner.name } : null,
-          featuredUntil: chain.length ? computeActivationWindow(0, current, chain).endsAt.toISOString() : null,
-          featuredNow: chain.some((item) => isPromotionActive(item, current)),
-        };
-      }),
-    };
+    return { success: true, message: "", data: await describePromotable(events, current) };
   } catch {
     console.warn("promotion-search-failed");
+    return genericError;
+  }
+}
+
+type PromotableRow = { id: string; nome: string; dataInicio: string; userId: string | null };
+
+/** Adds the organizer name and the booked highlight chain to events an admin can highlight. */
+async function describePromotable(events: PromotableRow[], current: Date): Promise<PromotableEventItem[]> {
+  const ids = events.map((row) => row.id);
+  if (!ids.length) return [];
+  const ownerIds = [...new Set(events.map((row) => row.userId).filter((id): id is string => !!id))];
+  const [owners, booked] = await Promise.all([
+    ownerIds.length ? prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    prisma.eventPromotion.findMany({ where: { eventId: { in: ids }, status: "ACTIVE", endsAt: { gt: current } }, select: { eventId: true, status: true, startsAt: true, endsAt: true } }),
+  ]);
+  return events.map((row) => {
+    const chain = booked.filter((item) => item.eventId === row.id);
+    const owner = owners.find((item) => item.id === row.userId);
+    return {
+      id: row.id, nome: row.nome, dataInicio: row.dataInicio,
+      organizer: owner ? { id: owner.id, name: owner.name } : null,
+      featuredUntil: chain.length ? computeActivationWindow(0, current, chain).endsAt.toISOString() : null,
+      featuredNow: chain.some((item) => isPromotionActive(item, current)),
+    };
+  });
+}
+
+/** Admin shortcut from the event page: one event by id, refused with the reason when it cannot be highlighted. */
+export async function getPromotableEvent(eventId: unknown, resolveAdminId: ResolveAdminId, now: Clock = systemClock): Promise<PromotionResult<PromotableEventItem>> {
+  if (!await resolveAdminId()) return denied;
+  const parsed = promotableEventIdSchema.safeParse(eventId);
+  if (!parsed.success) return { success: false, message: "Evento não encontrado." };
+  try {
+    const current = now();
+    const row = await prisma.events.findFirst({ where: { id: parsed.data }, select: { ...eventSelect, dataInicio: true } });
+    const block = eventPromotionBlock(row, current);
+    if (block || !row) return { success: false, message: block ?? "Evento não encontrado." };
+    const [item] = await describePromotable([row], current);
+    return { success: true, message: "", data: item };
+  } catch {
+    console.warn("promotion-event-lookup-failed");
     return genericError;
   }
 }

@@ -45,6 +45,11 @@ export async function searchPromotableEvents(query: string) {
   return promotions.searchPromotableEvents(query, resolveAdmin);
 }
 
+/** Admin: one event by id (shortcut from the event page). */
+export async function getPromotableEvent(eventId: string) {
+  return promotions.getPromotableEvent(eventId, resolveAdmin);
+}
+
 /** Admin: free highlight for any published event; the organizer is notified. */
 export async function grantPromotion(input: GrantPromotionInput) {
   return promotions.grantPromotion(input, resolveAdmin);

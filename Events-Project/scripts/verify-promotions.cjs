@@ -481,6 +481,19 @@ async function checkAdminGrant() {
   const all = await service.searchPromotableEvents("", admin, clock);
   assert.deepEqual(all.data.map((item) => item.id).sort(), ["event-1", "event-orphan"], "drafts and ended events are not offered");
 
+  // Event page shortcut: one event by id, same rules as the search.
+  assert.equal((await service.getPromotableEvent("event-1", notAdmin, clock)).success, false, "lookup is admin only");
+  const one = await service.getPromotableEvent("event-1", admin, clock);
+  assert.equal(one.success, true, one.message);
+  assert.deepEqual([one.data.id, one.data.nome, one.data.organizer.name, one.data.featuredNow], ["event-1", "Festival de Inverno", "Org", true]);
+  assert.equal(new Date(one.data.featuredUntil).getTime(), stackedRow.endsAt.getTime());
+  const draftLookup = await service.getPromotableEvent("event-draft", admin, clock);
+  assert.equal(draftLookup.success, false);
+  assert.match(draftLookup.message, /publicados/, "explains why it cannot be featured");
+  assert.equal((await service.getPromotableEvent("event-past", admin, clock)).success, false, "ended events are refused");
+  assert.equal((await service.getPromotableEvent("bad id!", admin, clock)).success, false, "invalid id");
+  assert.equal((await service.getPromotableEvent("event-orphan", admin, clock)).data.organizer, null, "no organizer");
+
   // Review list marks courtesy; ending early only for courtesy.
   const review = await service.listPromotionReview(admin, clock);
   assert.equal(review.data.active.find((item) => item.id === row.id).courtesy, true);
@@ -499,7 +512,7 @@ async function checkAdminGrant() {
   const funnel = fs.readFileSync("lib/services/growthFunnel.ts", "utf8");
   assert.match(funnel, /packageId: \{ not: ADMIN_PROMOTION_PACKAGE_ID \}/, "courtesy is not counted as sold");
   const actions = fs.readFileSync("app/(actions)/promotions/action.ts", "utf8");
-  for (const name of ["grantPromotion", "endCourtesyPromotion", "searchPromotableEvents"]) assert.match(actions, new RegExp(`${name}\\([^)]*resolveAdmin\\)`), `${name} is admin only`);
+  for (const name of ["grantPromotion", "endCourtesyPromotion", "searchPromotableEvents", "getPromotableEvent"]) assert.match(actions, new RegExp(`${name}\\([^)]*resolveAdmin\\)`), `${name} is admin only`);
 }
 
 (async () => {

@@ -16,6 +16,7 @@ export const reviewPromotionSchema = z.discriminatedUnion("decision", [
 export const grantPromotionSchema = z.object({ eventId: id, days: z.number().int().min(1).max(ADMIN_PROMOTION_MAX_DAYS) }).strict();
 export const endCourtesyPromotionSchema = z.object({ promotionId: id }).strict();
 export const promotableSearchSchema = plainText(80);
+export const promotableEventIdSchema = id;
 
 export type CreatePromotionInput = z.infer<typeof createPromotionSchema>;
 export type MarkPromotionPaidInput = z.infer<typeof markPromotionPaidSchema>;

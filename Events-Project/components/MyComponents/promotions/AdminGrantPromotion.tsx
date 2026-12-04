@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AlertCircle, CalendarDays, CheckCircle2, ChevronRight, Clock3, Inbox, Loader2, Search, Sparkles, UserRound } from "lucide-react";
-import { grantPromotion, searchPromotableEvents } from "@/app/(actions)/promotions/action";
+import { getPromotableEvent, grantPromotion, searchPromotableEvents } from "@/app/(actions)/promotions/action";
 import type { PromotableEventItem } from "@/lib/services/promotions";
 import { ADMIN_PROMOTION_MAX_DAYS, formatPromotionDate } from "@/lib/promotions";
 import { useSocket } from "@/context/SocketContext";
@@ -15,9 +15,11 @@ const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LIMIT = 20;
 const searchError = "Não foi possível buscar os eventos. Confira sua conexão e permissões e tente novamente.";
 const grantError = "Não foi possível destacar o evento. Tente novamente.";
+const preselectError = "Não foi possível carregar o evento escolhido.";
 
 type DurationChoice = number | "custom";
 type GrantOutcome = { eventName: string; message: string; notified: boolean };
+type AdminGrantPromotionProps = { initialEventId?: string };
 
 const dayLabel = (days: number) => `${days} ${days === 1 ? "dia" : "dias"}`;
 const notifiedLine = (notified: boolean) => notified ? "O organizador recebeu uma notificação." : "Evento sem organizador: ninguém foi notificado.";
@@ -65,7 +67,7 @@ function EventMeta({ item }: { item: PromotableEventItem }) {
   );
 }
 
-export default function AdminGrantPromotion() {
+export default function AdminGrantPromotion({ initialEventId }: AdminGrantPromotionProps) {
   const socket = useSocket();
   const [query, setQuery] = useState("");
   const [shownQuery, setShownQuery] = useState("");
@@ -79,6 +81,10 @@ export default function AdminGrantPromotion() {
   const [actionError, setActionError] = useState("");
   const [outcome, setOutcome] = useState<GrantOutcome | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // Shortcut from the event page: the event is loaded by id and the search stays hidden meanwhile.
+  const [preselecting, setPreselecting] = useState(Boolean(initialEventId));
+  const [preselectMessage, setPreselectMessage] = useState("");
+  const preselectingRef = useRef(Boolean(initialEventId));
   const request = useRef(0);
   const searchInput = useRef<HTMLInputElement>(null);
   const durationTitle = useRef<HTMLHeadingElement>(null);
@@ -104,9 +110,25 @@ export default function AdminGrantPromotion() {
   // Debounced search; an empty query lists the next published events right away.
   useEffect(() => {
     const value = query.trim();
-    const timer = window.setTimeout(() => { void search(value); }, value ? SEARCH_DEBOUNCE_MS : 0);
+    // While the preselected event loads, the list fills in silently for "Trocar evento".
+    const timer = window.setTimeout(() => { void search(value, !preselectingRef.current); }, value ? SEARCH_DEBOUNCE_MS : 0);
     return () => window.clearTimeout(timer);
   }, [query, search]);
+
+  useEffect(() => {
+    if (!initialEventId) return;
+    let cancelled = false;
+    const finish = () => { preselectingRef.current = false; setPreselecting(false); };
+    getPromotableEvent(initialEventId)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.success) { setSelected(result.data); setChoice(7); setCustomDays(""); setActionError(""); setOutcome(null); }
+        else setPreselectMessage(result.message);
+      })
+      .catch(() => { if (!cancelled) setPreselectMessage(preselectError); })
+      .finally(() => { if (!cancelled) finish(); });
+    return () => { cancelled = true; };
+  }, [initialEventId]);
 
   const selectedId = selected?.id ?? null;
   useEffect(() => {
@@ -121,7 +143,7 @@ export default function AdminGrantPromotion() {
   const customInvalid = choice === "custom" && customDays.trim() !== "" && days === null;
 
   const pick = (item: PromotableEventItem) => {
-    setSelected(item); setChoice(7); setCustomDays(""); setActionError(""); setOutcome(null);
+    setSelected(item); setChoice(7); setCustomDays(""); setActionError(""); setOutcome(null); setPreselectMessage("");
   };
 
   const backToSearch = () => {
@@ -166,9 +188,24 @@ export default function AdminGrantPromotion() {
 
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
 
-        {!selected ? (
+        {preselecting ? (
+          <section role="status" aria-busy="true" aria-labelledby="grant-preselect-title" className="rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Evento escolhido</p>
+            <h2 id="grant-preselect-title" className="mt-2 flex items-center gap-2 text-lg font-semibold"><Loader2 className="size-5 animate-spin text-brand motion-reduce:animate-none" aria-hidden="true" />Carregando o evento...</h2>
+            <div aria-hidden="true" className="mt-4 space-y-2"><div className="h-4 w-2/3 animate-pulse rounded-full bg-muted motion-reduce:animate-none" /><div className="h-4 w-1/3 animate-pulse rounded-full bg-muted motion-reduce:animate-none" /></div>
+          </section>
+        ) : !selected ? (
           <section aria-labelledby="grant-search-title" className="space-y-4">
             <h2 id="grant-search-title" className="sr-only">Escolha o evento</h2>
+            {preselectMessage && (
+              <div role="alert" className="flex items-start gap-3 rounded-[22px] border border-destructive/25 bg-destructive/10 p-4 text-sm">
+                <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-700 dark:text-red-300" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="break-words font-semibold text-red-700 dark:text-red-300">{preselectMessage}</p>
+                  <p className="mt-1 text-muted-foreground">Busque outro evento pelo nome abaixo.</p>
+                </div>
+              </div>
+            )}
             <form role="search" className="rounded-[22px] border bg-card p-4 sm:p-5 shadow-[var(--em-shadow-card)]" onSubmit={(event) => { event.preventDefault(); void search(query.trim()); }}>
               <label htmlFor="grant-search" className="block text-sm font-medium">Buscar evento pelo nome</label>
               <div className="relative mt-2">
