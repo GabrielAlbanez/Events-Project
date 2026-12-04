@@ -39,7 +39,7 @@ export type OpenCenterDetail = { tab: CenterTab; opener: HTMLElement | null };
 const FULLSCREEN_KEY = "eventmap:notification-center:fullscreen";
 const SPRING = { type: "spring", stiffness: 500, damping: 38 } as const;
 const roundButton = "grid size-11 shrink-0 place-items-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary";
-const roundButtonFace = "grid place-items-center rounded-full bg-foreground/[0.07] transition-colors group-hover:bg-foreground/[0.12] motion-reduce:transition-none dark:bg-white/10";
+const roundButtonFace = "grid place-items-center rounded-full bg-primary/[0.09] text-brand transition-colors group-hover:bg-primary/[0.16] motion-reduce:transition-none dark:bg-primary/[0.18] dark:group-hover:bg-primary/[0.28]";
 
 function badgeText(value: number) {
   return value > 99 ? "99+" : String(value);
@@ -63,10 +63,10 @@ function GroupedNotifications({ items, busy, onRead, onNavigate }: { items: Noti
       {groupByDay(items).map((group, index) => (
         <section key={group.label} aria-labelledby={`${baseId}-${index}`}>
           <h3 id={`${baseId}-${index}`} className="px-2 pb-2 text-[15px] font-bold tracking-[-0.01em]">{group.label}</h3>
-          <ol className="divide-y divide-border/60 overflow-hidden rounded-[20px] bg-foreground/[0.035] dark:bg-white/[0.05]">
+          <ol className="divide-y divide-primary/10 overflow-hidden rounded-[20px] bg-primary/[0.05] ring-1 ring-primary/10 dark:bg-primary/[0.1] dark:ring-primary/15">
             {group.items.map(item => (
-              <li key={item.id} className="relative flex items-start gap-3 py-3 pl-4 pr-1 transition-colors hover:bg-foreground/[0.04] motion-reduce:transition-none">
-                {!item.readAt && <span className="absolute left-1.5 top-[26px] size-2 rounded-full bg-primary"><span className="sr-only">Não lida</span></span>}
+              <li key={item.id} className="relative flex items-start gap-3 py-3 pl-4 pr-1 transition-colors hover:bg-primary/[0.06] motion-reduce:transition-none">
+                {!item.readAt && <span className="absolute left-1.5 top-[26px] size-2 rounded-full bg-primary dark:bg-cta"><span className="sr-only">Não lida</span></span>}
                 <NotificationIcon item={item} />
                 <div className="min-w-0 flex-1 pr-1">
                   <div className="flex items-baseline gap-2">
@@ -134,7 +134,7 @@ function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRe
             </button>
           </DialogClose>
         </div>
-        <div role="tablist" aria-label="Seções da central" className="mx-auto mt-3 grid w-full max-w-2xl grid-cols-2 rounded-full bg-foreground/[0.07] p-1 dark:bg-white/[0.08]">
+        <div role="tablist" aria-label="Seções da central" className="mx-auto mt-3 grid w-full max-w-2xl grid-cols-2 rounded-full bg-primary/[0.08] p-1 ring-1 ring-primary/10 dark:bg-primary/[0.14] dark:ring-primary/20">
           {tabs.map(item => {
             const selected = tab === item.key;
             return (
@@ -149,12 +149,12 @@ function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRe
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setTab(item.key)}
                 onKeyDown={onTabKeyDown}
-                className={`relative min-h-11 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary motion-reduce:transition-none ${selected ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                className={`relative min-h-11 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary motion-reduce:transition-none ${selected ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
-                {selected && <motion.span layoutId={`${id}-segment`} aria-hidden="true" className="absolute inset-0 rounded-full bg-card shadow-[0_2px_8px_rgb(15_23_42/0.12)] ring-1 ring-black/5 dark:bg-white/[0.16] dark:ring-white/10" transition={reduced ? { duration: 0 } : SPRING} />}
+                {selected && <motion.span layoutId={`${id}-segment`} aria-hidden="true" className="absolute inset-0 rounded-full bg-primary shadow-[0_6px_18px_-6px_hsl(var(--primary)/0.7)]" transition={reduced ? { duration: 0 } : SPRING} />}
                 <span className="relative inline-flex items-center justify-center gap-1.5">
                   {item.label}
-                  {item.badge > 0 && <span aria-hidden="true" className="min-w-[18px] rounded-full bg-primary px-1.5 text-center text-[11px] font-bold leading-[18px] tabular-nums text-primary-foreground">{badgeText(item.badge)}</span>}
+                  {item.badge > 0 && <span aria-hidden="true" className={`min-w-[18px] rounded-full px-1.5 text-center text-[11px] font-bold leading-[18px] tabular-nums ${selected ? "bg-cta text-cta-foreground" : "bg-primary text-primary-foreground"}`}>{badgeText(item.badge)}</span>}
                   {item.badge > 0 && <span className="sr-only">, {item.badge} {item.badge === 1 ? item.unit[0] : item.unit[1]}</span>}
                 </span>
               </button>
@@ -187,11 +187,11 @@ function CenterBody({ count, items, loading, error, busy, onClose, onRetry, onRe
         </div>
       </div>
 
-      <footer className="shrink-0 border-t border-border/60 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-4">
+      <footer className="shrink-0 border-t border-primary/10 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-4">
         <Link
           href={tab === "notifications" ? "/notificacoes" : "/conversas"}
           onClick={onClose}
-          className="mx-auto flex min-h-11 w-full max-w-2xl items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-brand hover:bg-primary/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="mx-auto flex min-h-11 w-full max-w-2xl items-center justify-center rounded-full bg-cta text-sm font-semibold text-cta-foreground shadow-[0_8px_20px_-10px_hsl(var(--cta)/0.9)] transition-colors hover:bg-cta/90 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           {tab === "notifications" ? "Ver todas as notificações" : "Ver todas as conversas"}
         </Link>

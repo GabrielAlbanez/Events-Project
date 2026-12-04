@@ -23,7 +23,7 @@ export function ConversationsPanel({ inbox, onNavigate }: { inbox: PartyInboxRes
         </div>
       )}
       {inbox.loading ? (
-        <div role="status" className="overflow-hidden rounded-[20px] bg-foreground/[0.035] dark:bg-white/[0.05]">
+        <div role="status" className="overflow-hidden rounded-[20px] bg-primary/[0.05] ring-1 ring-primary/10 dark:bg-primary/[0.1] dark:ring-primary/15">
           <span className="sr-only">Carregando conversas…</span>
           {[0, 1, 2].map(index => (
             <div key={index} aria-hidden="true" className="flex items-center gap-3 px-3 py-3">
@@ -41,13 +41,13 @@ export function ConversationsPanel({ inbox, onNavigate }: { inbox: PartyInboxRes
           </div>
         )
       ) : (
-        <ul aria-label="Conversas recentes" className="divide-y divide-border/60 overflow-hidden rounded-[20px] bg-foreground/[0.035] dark:bg-white/[0.05]">
+        <ul aria-label="Conversas recentes" className="divide-y divide-primary/10 overflow-hidden rounded-[20px] bg-primary/[0.05] ring-1 ring-primary/10 dark:bg-primary/[0.1] dark:ring-primary/15">
           {inbox.items.map(item => {
             const unread = item.unreadCount ?? 0;
             const activity = item.lastMessage?.createdAt ?? item.createdAt;
             return (
               <li key={item.id}>
-                <Link href={conversationHref(item.id)} onClick={onNavigate} className="flex min-h-[68px] items-center gap-3 px-3 py-2.5 transition-colors hover:bg-foreground/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none">
+                <Link href={conversationHref(item.id)} onClick={onNavigate} className="flex min-h-[68px] items-center gap-3 px-3 py-2.5 transition-colors hover:bg-primary/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none">
                   <ChatAvatar name={item.profile.displayName} image={item.profile.photoUrl || null} className="size-11 text-sm" />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
