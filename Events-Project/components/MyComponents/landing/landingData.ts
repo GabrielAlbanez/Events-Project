@@ -54,6 +54,31 @@ export type CatalogSummary = { picks: LandingCatalogSource[]; figures: LandingFi
 
 export const EMPTY_FIGURES: LandingFigures = { today: 0, nextWeek: 0, categories: 0, free: 0 };
 
+export type FigureRule = { key: keyof LandingFigures; label: string; min: number };
+export type VisibleFigure = { key: keyof LandingFigures; value: number; label: string };
+
+/**
+ * Números da faixa "Agora na agenda". Cada um só aparece a partir de `min`: "1 evento hoje" enfraquece a página.
+ * Como todo mínimo é ≥ 3, os rótulos ficam sempre no plural.
+ */
+export const FIGURE_RULES: readonly FigureRule[] = [
+  { key: "today", label: "eventos acontecendo hoje", min: 3 },
+  { key: "nextWeek", label: "eventos nos próximos 7 dias", min: 3 },
+  { key: "categories", label: "categorias na agenda", min: 3 },
+  { key: "free", label: "eventos gratuitos pela frente", min: 3 },
+];
+
+/** Com menos números que isto, a fileira some e entra uma frase qualitativa no lugar. */
+export const MIN_VISIBLE_FIGURES = 2;
+
+/** Números fortes o bastante para mostrar; lista vazia quando sobrariam menos de MIN_VISIBLE_FIGURES. */
+export function visibleFigures(figures: LandingFigures): VisibleFigure[] {
+  const shown = FIGURE_RULES
+    .filter(rule => Number.isFinite(figures[rule.key]) && figures[rule.key] >= rule.min)
+    .map(rule => ({ key: rule.key, value: figures[rule.key], label: rule.label }));
+  return shown.length >= MIN_VISIBLE_FIGURES ? shown : [];
+}
+
 /** Mapa simulado: viewBox 100 × 80 com o visitante no centro e raio máximo (10 km) de 36 unidades. */
 export const MAP_VIEWBOX = { width: 100, height: 80, centerX: 50, centerY: 40, maxRadius: 36, maxKm: 10 } as const;
 

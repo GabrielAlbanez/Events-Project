@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, LazyMotion, MotionConfig, m, type PanInfo } from "framer-motion";
-import { ArrowDown, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, MapPin, Pause, Play } from "lucide-react";
+import { ArrowDown, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, MapPin, Pause, Play, Wallet } from "lucide-react";
 import { loadLayoutFeatures } from "@/components/animations/config";
+import { Highlight } from "@/components/ui/highlight";
 import { cn } from "@/lib/utils";
+import { DemoQr } from "./DemoQr";
 import styles from "./Landing.module.css";
 import { LandingEventImage } from "./LandingEventImage";
 import type { LandingEvent } from "./landingData";
@@ -19,6 +21,8 @@ const CHAPTERS = [
 ] as const;
 
 const ROTATE_MS = 5200;
+/** Fotos do mosaico de fundo: as mesmas imagens da agenda (já em cache), em ordem inversa à dos cartazes. */
+const MOSAIC_TILES = 9;
 const SWIPE_PX = 60;
 const SPRING = { type: "spring", stiffness: 260, damping: 28 } as const;
 
@@ -117,25 +121,27 @@ export function LandingHero({ events, real }: { events: LandingEvent[]; real: bo
   const main = slides[index];
   const left = count > 1 ? slides[(index + 1) % count] : null;
   const right = count > 2 ? slides[(index + 2) % count] : null;
+  const pool = [...events].reverse();
+  const mosaic = pool.length > 0 ? Array.from({ length: MOSAIC_TILES }, (_, tile) => pool[tile % pool.length]) : [];
 
   return (
-    <section ref={sectionRef} className={styles.hero} aria-labelledby="conheca-titulo">
+    <section ref={sectionRef} className={cn(styles.hero, styles.darkBand)} aria-labelledby="conheca-titulo">
+      <span className={styles.heroRing} aria-hidden="true" />
       <div className={cn(styles.container, styles.heroGrid)}>
         <div className={styles.heroCopy}>
           <p className={styles.eyebrowStage}>Como funciona o EventMap</p>
           <h1 id="conheca-titulo" className={styles.h1}>
-            A sua cidade em um mapa.
-            <span className={styles.h1Soft}> Do primeiro clique até a porta do evento.</span>
+            A sua cidade em um <span className="whitespace-nowrap"><Highlight>mapa</Highlight>.</span>
           </h1>
           <p className={styles.leadStage}>
-            Descubra o que acontece perto de você, salve, garanta seu lugar, pague por Pix e entre com QR Code. Experimente cada etapa aqui mesmo, rolando a página.
+            Do primeiro clique até a porta do evento: descubra o que acontece perto de você, salve, garanta seu lugar, pague por Pix e entre com QR Code. Experimente cada etapa rolando a página.
           </p>
           <div className={styles.actions}>
             <Link href="/" className={cn(styles.btn, styles.btnPrimary)}>
               Explorar eventos
               <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <Link href="/para-organizadores" className={cn(styles.btn, styles.btnStage)}>
+            <Link href="/para-organizadores" className={cn(styles.btn, styles.btnGlass)}>
               Sou organizador
             </Link>
           </div>
@@ -155,28 +161,21 @@ export function LandingHero({ events, real }: { events: LandingEvent[]; real: bo
 
         <div className={styles.stageColumn}>
           <div ref={stageRef} className={styles.stage}>
-            {/* Mapa decorativo: o conteúdo equivalente está no capítulo 01. */}
+            {/* Mosaico decorativo com fotos reais da agenda; o conteúdo equivalente está na faixa "Agora na agenda". */}
             <div className={styles.layer} style={depthStyle(0.2)} aria-hidden="true">
-              <div className={cn(styles.layerScroll, styles.mapPlane)}>
-                <svg viewBox="0 0 400 320" className={styles.mapSvg} preserveAspectRatio="xMidYMid slice">
-                  <path className={styles.mapRiver} d="M-20 250 C 80 210, 140 280, 230 236 S 360 180, 430 214" />
-                  <g className={styles.mapStreets}>
-                    <path d="M0 80 H400 M0 160 H400 M0 236 H400 M60 0 V320 M150 0 V320 M250 0 V320 M340 0 V320" />
-                    <path d="M-10 300 L 210 40 M120 330 L 420 120" />
-                  </g>
-                  <rect className={styles.mapPark} x="262" y="92" width="64" height="52" rx="10" />
-                  <rect className={styles.mapPark} x="70" y="176" width="58" height="44" rx="10" />
-                  <path className={styles.mapRoute} d="M196 176 C 210 150, 232 140, 246 118 S 270 96, 286 86" pathLength={1} />
-                  <circle className={styles.mapRing} cx="196" cy="176" r="64" />
-                  <circle className={styles.mapRing} cx="196" cy="176" r="120" />
-                  <circle className={styles.mapUser} cx="196" cy="176" r="7" />
-                </svg>
-                <span className={cn(styles.heroPin, styles.heroPinActive)} style={{ left: "71.5%", top: "26.9%" }}>
+              <div className={cn(styles.layerScroll, styles.mosaicPlane)}>
+                <div className={styles.mosaicGrid}>
+                  {mosaic.map((event, tile) => (
+                    <span key={`${event.id}-${tile}`} className={styles.mosaicTile}>
+                      <LandingEventImage src={event.image} category={event.category} sizes="(max-width: 960px) 30vw, 180px" />
+                    </span>
+                  ))}
+                </div>
+                <span className={cn(styles.heroPin, styles.heroPinActive)} style={{ left: "70%", top: "24%" }}>
                   <MapPin size={18} />
                 </span>
-                <span className={styles.heroPin} style={{ left: "31%", top: "38%" }}><MapPin size={14} /></span>
-                <span className={styles.heroPin} style={{ left: "62%", top: "70%" }}><MapPin size={14} /></span>
-                <span className={styles.heroPin} style={{ left: "18%", top: "64%" }}><MapPin size={14} /></span>
+                <span className={styles.heroPin} style={{ left: "26%", top: "30%" }}><MapPin size={14} /></span>
+                <span className={styles.heroPin} style={{ left: "60%", top: "74%" }}><MapPin size={14} /></span>
               </div>
             </div>
 
@@ -256,13 +255,35 @@ export function LandingHero({ events, real }: { events: LandingEvent[]; real: bo
               </MotionConfig>
             </LazyMotion>
 
-            <div className={cn(styles.layer, styles.ticketChipWrap)} style={depthStyle(1.3)} aria-hidden="true">
-              <div className={cn(styles.layerScroll, styles.ticketChip)}>
-                <CheckCircle2 size={18} />
-                <span>
-                  <strong>Presença confirmada</strong>
-                  <small>QR Code de entrada pronto</small>
-                </span>
+            {/* Cartões de vidro flutuantes: ilustram o caminho (presença, Pix, entrada); decorativos. */}
+            <div className={cn(styles.layer, styles.chipPresence)} style={depthStyle(1.3)} aria-hidden="true">
+              <div className={cn(styles.layerScroll, styles.chipSlot)}>
+                <div className={cn(styles.glassChip, styles.float)}>
+                  <CheckCircle2 size={18} className={styles.chipOk} />
+                  <span>
+                    <strong>Presença confirmada</strong>
+                    <small>QR Code de entrada pronto</small>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className={cn(styles.layer, styles.chipPix)} style={depthStyle(1.1)} aria-hidden="true">
+              <div className={cn(styles.layerScroll, styles.chipSlot)}>
+                <div className={cn(styles.glassChip, styles.float, styles.floatLate)}>
+                  <Wallet size={18} className={styles.chipLime} />
+                  <span>
+                    <strong>Pix aprovado</strong>
+                    <small>Ingresso liberado na hora</small>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className={cn(styles.layer, styles.chipQr)} style={depthStyle(0.9)} aria-hidden="true">
+              <div className={cn(styles.layerScroll, styles.chipSlot)}>
+                <div className={cn(styles.glassQr, styles.float, styles.floatSlow)}>
+                  <DemoQr seed={1204} className={styles.glassQrCode} />
+                  <small>Entrada</small>
+                </div>
               </div>
             </div>
           </div>

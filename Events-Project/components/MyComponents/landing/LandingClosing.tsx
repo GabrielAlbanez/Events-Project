@@ -1,7 +1,14 @@
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { ArrowRight, Plus } from "lucide-react";
+import { Highlight } from "@/components/ui/highlight";
 import { cn } from "@/lib/utils";
 import styles from "./Landing.module.css";
+import { LandingEventImage } from "./LandingEventImage";
+import type { LandingEvent } from "./landingData";
+
+/** Abaixo disso o laço de fotos repetiria demais: o CTA final fica só com o texto. */
+const MIN_MARQUEE_PHOTOS = 4;
 
 export const FAQ_ITEMS = [
   {
@@ -32,7 +39,7 @@ export const FAQ_ITEMS = [
 
 export function FaqSection() {
   return (
-    <section id="perguntas" className={styles.section} aria-labelledby="faq-titulo">
+    <section id="perguntas" className={cn(styles.section, styles.faq)} aria-labelledby="faq-titulo">
       <div className={cn(styles.container, styles.faqGrid)}>
         <h2 id="faq-titulo" className={cn(styles.h2, styles.reveal)}>Perguntas frequentes.</h2>
         <div className={styles.faqList}>
@@ -51,20 +58,45 @@ export function FaqSection() {
   );
 }
 
-export function FinalCta() {
+/** Fotos reais da agenda passando devagar atrás do CTA. Decorativo: fora da árvore de acessibilidade e do Tab. */
+function PhotoMarquee({ photos }: { photos: LandingEvent[] }) {
+  const style = { "--photo-duration": `${Math.max(40, photos.length * 7)}s` } as CSSProperties;
   return (
-    <section className={styles.final} aria-labelledby="cta-final-titulo">
+    <div className={styles.photoMarquee} style={style} aria-hidden="true">
+      <div className={styles.photoTrack}>
+        {[0, 1].map(copy => (
+          <ul key={copy} className={styles.photoList}>
+            {photos.map(photo => (
+              <li key={`${copy}-${photo.id}`} className={styles.photoTile}>
+                <LandingEventImage src={photo.image} category={photo.category} sizes="220px" />
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function FinalCta({ events }: { events: LandingEvent[] }) {
+  const photos = events.filter(event => event.image);
+  return (
+    <section className={cn(styles.final, styles.darkBand)} aria-labelledby="cta-final-titulo">
       <div className={cn(styles.container, styles.finalInner, styles.reveal)}>
-        <h2 id="cta-final-titulo" className={styles.h2Large}>Sua cidade está acontecendo agora.</h2>
+        <h2 id="cta-final-titulo" className={styles.h2Large}>Sua cidade está <Highlight>acontecendo</Highlight> agora.</h2>
         <p className={styles.leadStage}>Abra o mapa e veja o que tem perto de você hoje.</p>
         <div className={styles.actions}>
-          <Link href="/" className={cn(styles.btn, styles.btnPrimary)}>
+          <Link href="/" className={cn(styles.btn, styles.btnPrimary, styles.btnLarge)}>
             Explorar eventos
-            <ArrowRight size={18} aria-hidden="true" />
+            <ArrowRight size={20} aria-hidden="true" />
           </Link>
-          <Link href="/register" className={cn(styles.btn, styles.btnStage)}>Criar conta grátis</Link>
+          <Link href="/para-organizadores" className={cn(styles.btn, styles.btnGlass, styles.btnLarge)}>Sou organizador</Link>
         </div>
+        <p className={styles.finalNote}>
+          Ainda sem conta? <Link href="/register" className={styles.finalLink}>Crie a sua grátis</Link>.
+        </p>
       </div>
+      {photos.length >= MIN_MARQUEE_PHOTOS && <PhotoMarquee photos={photos} />}
     </section>
   );
 }

@@ -6,21 +6,11 @@ import { Pause, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LandingEventImage } from "./LandingEventImage";
 import styles from "./Playground.module.css";
-import type { LandingCatalog, LandingEvent, LandingFigures } from "./landingData";
+import { visibleFigures, type LandingCatalog, type LandingEvent } from "./landingData";
 import { useMotionAllowed } from "./useLandingMotion";
-
-/** `min`: só aparece a partir desse valor (nunca zero; "1 categoria" não diz nada). */
-type Figure = { key: keyof LandingFigures; one: string; many: string; min: number };
 
 /** Abaixo disso a faixa fica parada: com poucos eventos, o laço mostraria repetições demais. */
 const MIN_LOOP = 6;
-
-const FIGURES: Figure[] = [
-  { key: "today", one: "evento acontecendo hoje", many: "eventos acontecendo hoje", min: 1 },
-  { key: "nextWeek", one: "evento nos próximos 7 dias", many: "eventos nos próximos 7 dias", min: 1 },
-  { key: "categories", one: "categoria na agenda", many: "categorias na agenda", min: 2 },
-  { key: "free", one: "evento gratuito pela frente", many: "eventos gratuitos pela frente", min: 1 },
-];
 
 const COUNT_MS = 1000;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
@@ -88,7 +78,8 @@ export function LiveAgenda({ catalog }: { catalog: LandingCatalog }) {
   }, []);
 
   if (!catalog.real) return null;
-  const figures = FIGURES.filter(figure => catalog.figures[figure.key] >= figure.min);
+  // Só números fortes (limites em FIGURE_RULES); com menos de dois, uma frase qualitativa ocupa o lugar.
+  const figures = visibleFigures(catalog.figures);
   const events = catalog.events.filter(event => event.href);
   if (events.length === 0) return null;
   const paused = userPaused || hidden;
@@ -101,20 +92,18 @@ export function LiveAgenda({ catalog }: { catalog: LandingCatalog }) {
           <p className={styles.liveEyebrow}><span className={styles.liveDot} aria-hidden="true" />Agora na agenda</p>
           <h2 id="agora-titulo" className={styles.liveTitle}>Eventos reais, publicados no EventMap.</h2>
         </div>
-        {figures.length > 0 && (
+        {figures.length > 0 ? (
           <ul className={styles.figures}>
-            {figures.map(figure => {
-              const value = catalog.figures[figure.key];
-              const label = value === 1 ? figure.one : figure.many;
-              return (
-                <li key={figure.key}>
-                  <strong><Counter value={value} /></strong>
-                  <span aria-hidden="true">{label}</span>
-                  <span className="sr-only">{value} {label}</span>
-                </li>
-              );
-            })}
+            {figures.map(figure => (
+              <li key={figure.key}>
+                <strong><Counter value={figure.value} /></strong>
+                <span aria-hidden="true">{figure.label}</span>
+                <span className="sr-only">{figure.value} {figure.label}</span>
+              </li>
+            ))}
           </ul>
+        ) : (
+          <p className={styles.liveQuality}>Cada evento é verificado antes de ir ao ar, com data, local e preço na página.</p>
         )}
       </div>
 

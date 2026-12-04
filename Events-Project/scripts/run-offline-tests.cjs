@@ -27,6 +27,7 @@ const OFFLINE_EXTRA = [
   "verify-ticket-coupons-ui.cjs",
   "verify-registration-approval-ui.cjs",
   "verify-conheca-landing.cjs",
+  "verify-conheca-immersive.cjs",
   "verify-admin-review-ui.cjs",
   "verify-mercadopago-connect-ui.cjs",
   "verify-profile-photo-viewer.cjs",

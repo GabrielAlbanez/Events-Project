@@ -1,13 +1,14 @@
 /*
  * /conheca — "Como funciona", contada como uma noite na cidade.
- * Tokens globais (marca azul, CTA lima, Geist). As faixas "palco" (hero, galeria, CTA final) seguem o tema do app:
- * claras no tema claro e noturnas no tema escuro (classe .dark do next-themes).
+ * Tokens globais (marca azul, CTA lima, Geist). Ritmo de cor: faixas escuras (.darkBand: hero, "Por dentro",
+ * depoimentos e CTA final) alternam com faixas claras e claras com tom azul. As faixas escuras são escuras nos dois
+ * temas do app; as demais seguem o tema (classe .dark do next-themes).
  * Movimento: progressivo. Sem JS ou com movimento reduzido, todo o conteúdo fica visível e estático.
  */
 .page {
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --hairline: hsl(var(--border));
-  /* Palco — tema claro: superfícies claras com tinta escura. */
+  /* Palco — tema claro: superfícies claras com tinta escura (sequência do mapa ao QR Code). */
   --stage: 220 45% 97%;
   --stage-deep: 222 50% 94%;
   --stage-raised: 0 0% 100%;
@@ -36,6 +37,35 @@
   --stage-accent: 226 100% 76%;
 }
 
+/*
+ * Faixa escura deliberada, igual nos dois temas: redefine os tokens do palco e os do app (texto, cartão, borda,
+ * foco) dentro da faixa, para que tudo o que vive nela — inclusive componentes compartilhados — fique noturno.
+ */
+.darkBand {
+  --background: 230 38% 6%;
+  --foreground: 0 0% 98%;
+  --card: 229 30% 11%;
+  --card-foreground: 0 0% 98%;
+  --muted: 227 26% 15%;
+  --muted-foreground: 224 26% 78%;
+  --secondary: 227 26% 15%;
+  --border: 226 28% 24%;
+  --brand: 226.88 100% 81.18%;
+  --ring: 226.88 100% 81.18%;
+  --stage: 230 38% 6%;
+  --stage-deep: 232 42% 10%;
+  --stage-raised: 229 32% 13%;
+  --stage-line: 226 28% 24%;
+  --on-stage: 0 0% 98%;
+  --on-stage-muted: 224 26% 80%;
+  --stage-accent: 226 100% 80%;
+  --text-muted: var(--on-stage-muted);
+  --accent-text: var(--stage-accent);
+  --em-highlight-ink: hsl(var(--cta));
+  color-scheme: dark;
+  color: hsl(var(--on-stage));
+}
+
 .container {
   width: 100%;
   max-width: 1200px;
@@ -44,7 +74,7 @@
 }
 
 .section {
-  padding-block: clamp(80px, 10vw, 140px);
+  padding-block: clamp(72px, 8vw, 116px);
   scroll-margin-top: 90px;
 }
 
@@ -75,54 +105,49 @@
 
 /* ---------- Tipografia ---------- */
 .h1 {
-  max-width: 14ch;
+  max-width: 12ch;
   margin: 0;
-  font-size: clamp(2.5rem, 6vw, 5rem);
+  font-size: clamp(2.75rem, 5.6vw, 5rem);
   line-height: 1.02;
-  letter-spacing: -0.05em;
-  font-weight: 650;
+  letter-spacing: -0.035em;
+  font-weight: 700;
   text-wrap: balance;
-}
-
-.h1Soft {
-  color: hsl(var(--on-stage-muted));
 }
 
 .h2 {
   margin: 0;
-  font-size: clamp(1.875rem, 4vw, 3.125rem);
-  line-height: 1.06;
-  letter-spacing: -0.045em;
-  font-weight: 650;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  font-weight: 700;
   text-wrap: balance;
 }
 
 .h2Large {
   margin: 0;
-  font-size: clamp(2.25rem, 5.6vw, 4.5rem);
-  line-height: 1.03;
-  letter-spacing: -0.05em;
-  font-weight: 650;
+  font-size: clamp(2.5rem, 6vw, 5rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-weight: 700;
   text-wrap: balance;
 }
 
 .eyebrowStage {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin: 0 0 22px;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 600;
   color: hsl(var(--stage-accent));
 }
 
 .eyebrowStage::before {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 18px;
+  height: 3px;
   border-radius: 999px;
   background: hsl(var(--cta));
-  box-shadow: 0 0 0 4px hsl(var(--cta) / 0.25);
 }
 
 .leadStage {
@@ -152,7 +177,7 @@
   padding: 0 24px;
   border-radius: 999px;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.01em;
   text-decoration: none;
   transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
@@ -173,21 +198,29 @@
 .btnPrimary {
   background: hsl(var(--cta));
   color: hsl(var(--cta-foreground));
-  box-shadow: inset 0 0 0 1px hsl(var(--cta-foreground) / 0.08);
+  box-shadow: inset 0 0 0 1px hsl(var(--cta-foreground) / 0.08), 0 14px 34px -14px hsl(var(--cta) / 0.55);
 }
 
 .btnPrimary:hover {
-  background: hsl(var(--cta) / 0.88);
+  background: hsl(var(--cta) / 0.9);
 }
 
-.btnStage {
-  border: 1px solid hsl(var(--on-stage) / 0.22);
+/* Botão de vidro para as faixas escuras: contorno claro sobre fundo translúcido. */
+.btnGlass {
+  border: 1px solid hsl(var(--on-stage) / 0.26);
+  background: hsl(var(--on-stage) / 0.07);
   color: hsl(var(--on-stage));
 }
 
-.btnStage:hover {
-  background: hsl(var(--on-stage) / 0.06);
-  border-color: hsl(var(--on-stage) / 0.4);
+.btnGlass:hover {
+  background: hsl(var(--on-stage) / 0.13);
+  border-color: hsl(var(--on-stage) / 0.42);
+}
+
+.btnLarge {
+  min-height: 58px;
+  padding: 0 32px;
+  font-size: 16.5px;
 }
 
 .btn:focus-visible,
@@ -195,12 +228,33 @@
 .scrollCue:focus-visible,
 .posterLink:focus-visible,
 .heroControls button:focus-visible,
-.faqItem summary:focus-visible {
+.faqItem summary:focus-visible,
+.finalLink:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 3px;
 }
 
-/* ---------- Hero ---------- */
+/* Vidro azulado (como os cartões da central de notificações): sólido por padrão, translúcido onde há desfoque. */
+.glassChip,
+.glassQr,
+.voiceCard,
+.showcasePoint {
+  border: 1px solid hsl(var(--on-stage) / 0.14);
+  background-color: hsl(var(--stage-raised));
+  background-image: radial-gradient(120% 90% at 0% 0%, hsl(var(--primary) / 0.24), transparent 64%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 24px 48px -24px rgb(0 0 0 / 0.7), inset 0 1px 0 hsl(var(--on-stage) / 0.08);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glassChip,
+  .glassQr {
+    background-color: hsl(var(--stage-raised) / 0.66);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+  }
+}
+
+/* ---------- Hero (faixa escura) ---------- */
 .hero {
   position: relative;
   isolation: isolate;
@@ -211,15 +265,10 @@
   padding-block: clamp(48px, 7vw, 88px) 72px;
   overflow: hidden;
   background:
-    radial-gradient(60% 50% at 78% 30%, hsl(var(--primary) / 0.14), transparent 70%),
+    radial-gradient(55% 60% at 80% 28%, hsl(var(--primary) / 0.42), transparent 70%),
+    radial-gradient(40% 45% at 0% 100%, hsl(var(--cta) / 0.1), transparent 70%),
     linear-gradient(180deg, hsl(var(--stage)) 0%, hsl(var(--stage-deep)) 100%);
   color: hsl(var(--on-stage));
-}
-
-:global(.dark) .hero {
-  background:
-    radial-gradient(60% 50% at 78% 30%, hsl(var(--primary) / 0.22), transparent 70%),
-    linear-gradient(180deg, hsl(var(--stage)) 0%, hsl(var(--stage-deep)) 100%);
 }
 
 .hero::before {
@@ -228,15 +277,29 @@
   inset: 0;
   z-index: -1;
   background-image:
-    linear-gradient(hsl(var(--on-stage) / 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, hsl(var(--on-stage) / 0.05) 1px, transparent 1px);
+    linear-gradient(hsl(var(--on-stage) / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--on-stage) / 0.045) 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: radial-gradient(80% 70% at 60% 40%, #000 30%, transparent 85%);
 }
 
+/* Anel lima cortado pela borda, como na home (decorativo, opacidade baixa sobre o escuro). */
+.heroRing {
+  position: absolute;
+  z-index: -1;
+  left: -300px;
+  bottom: -340px;
+  width: 560px;
+  aspect-ratio: 1;
+  border: 130px solid hsl(var(--cta));
+  border-radius: 50%;
+  opacity: 0.1;
+  pointer-events: none;
+}
+
 .heroGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   align-items: center;
   gap: clamp(32px, 5vw, 72px);
 }
@@ -249,7 +312,7 @@
 .chapterNav ol {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 8px;
   margin: 36px 0 0;
   padding: 0;
   list-style: none;
@@ -260,27 +323,31 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 14px 0 10px;
+  padding: 0 16px 0 12px;
+  border: 1px solid hsl(var(--on-stage) / 0.12);
   border-radius: 999px;
+  background: hsl(var(--on-stage) / 0.04);
   font-size: 14px;
   font-weight: 550;
   color: hsl(var(--on-stage-muted));
   text-decoration: none;
-  transition: color 160ms var(--ease), background-color 160ms var(--ease);
+  transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease);
 }
 
 .chapterLink span {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 12px;
-  color: hsl(var(--stage-accent));
+  color: hsl(var(--cta));
 }
 
 .chapterLink:hover {
   color: hsl(var(--on-stage));
-  background: hsl(var(--on-stage) / 0.06);
+  border-color: hsl(var(--on-stage) / 0.28);
+  background: hsl(var(--on-stage) / 0.09);
 }
 
 .scrollCue {
+  white-space: nowrap;
   position: absolute;
   left: 50%;
   bottom: 16px;
@@ -308,7 +375,7 @@
   --scroll-lift: 150px;
   position: relative;
   width: 100%;
-  max-width: 600px;
+  max-width: 620px;
   aspect-ratio: 1 / 0.92;
   margin-inline: auto;
 }
@@ -328,75 +395,55 @@
     scale(calc(1 + var(--p, 0) * var(--depth) * 0.06));
 }
 
-.mapPlane {
+/* Mosaico de fotos reais: plano inclinado ao fundo, que some nas bordas e escurece para os cartazes saltarem. */
+.mosaicPlane {
+  --rot: -6deg;
   position: absolute;
-  inset: 8% 0 6%;
+  inset: 0 -6% 0 0;
   overflow: hidden;
-  border: 1px solid hsl(var(--on-stage) / 0.1);
-  border-radius: 28px;
-  background: hsl(var(--stage-raised));
-  box-shadow: 0 40px 80px -44px hsl(var(--foreground) / 0.35);
-  --rot: -4deg;
+  border-radius: 32px;
+  -webkit-mask-image: radial-gradient(70% 66% at 52% 50%, #000 52%, transparent 100%);
+  mask-image: radial-gradient(70% 66% at 52% 50%, #000 52%, transparent 100%);
 }
 
-:global(.dark) .mapPlane {
-  box-shadow: 0 40px 80px -40px hsl(0 0% 0% / 0.8);
+.mosaicPlane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(60% 60% at 50% 45%, transparent, hsl(var(--stage) / 0.55)),
+    linear-gradient(180deg, hsl(var(--primary) / 0.12), hsl(var(--stage) / 0.4));
+  pointer-events: none;
 }
 
-.mapSvg {
-  width: 100%;
-  height: 100%;
+.mosaicGrid {
+  position: absolute;
+  inset: -8% -4%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: center;
+  gap: 14px;
 }
 
-.mapStreets path {
-  fill: none;
-  stroke: hsl(var(--on-stage) / 0.07);
-  stroke-width: 6;
+.mosaicTile {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  border-radius: 18px;
+  background: hsl(var(--muted));
+  opacity: 0.5;
+  box-shadow: inset 0 0 0 1px hsl(var(--on-stage) / 0.08);
 }
 
-.mapStreets path + path {
-  stroke: hsl(var(--on-stage) / 0.11);
-  stroke-width: 10;
-}
-
-.mapRiver {
-  fill: none;
-  stroke: hsl(var(--primary) / 0.22);
-  stroke-width: 18;
-  stroke-linecap: round;
-}
-
-.mapPark {
-  fill: hsl(140 40% 45% / 0.2);
-}
-
-.mapRing {
-  fill: hsl(var(--primary) / 0.05);
-  stroke: hsl(var(--stage-accent) / 0.4);
-  stroke-dasharray: 4 6;
-}
-
-.mapUser {
-  fill: hsl(var(--stage-accent));
-  stroke: hsl(var(--stage-raised));
-  stroke-width: 3;
-}
-
-.mapRoute {
-  fill: none;
-  stroke: hsl(var(--primary));
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-}
-
-:global(.dark) .mapRoute {
-  stroke: hsl(var(--cta));
+.mosaicTile:nth-child(3n + 2) {
+  transform: translateY(-16%);
 }
 
 .heroPin {
   position: absolute;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 28px;
@@ -430,15 +477,11 @@
   display: block;
   margin: 0;
   padding: 8px 8px 12px;
-  border: 1px solid hsl(var(--on-stage) / 0.1);
-  border-radius: 20px;
-  background: hsl(var(--stage-raised) / 0.96);
+  border: 1px solid hsl(var(--on-stage) / 0.16);
+  border-radius: 22px;
+  background: hsl(var(--stage-raised));
   color: hsl(var(--on-stage));
-  box-shadow: 0 30px 60px -32px hsl(var(--foreground) / 0.45);
-}
-
-:global(.dark) .poster {
-  box-shadow: 0 30px 60px -28px hsl(0 0% 0% / 0.85);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 34px 64px -26px rgb(0 0 0 / 0.85);
 }
 
 .posterLead {
@@ -463,7 +506,7 @@
   display: block;
   overflow: hidden;
   aspect-ratio: 4 / 5;
-  border-radius: 13px;
+  border-radius: 14px;
   background: hsl(var(--muted));
 }
 
@@ -497,7 +540,7 @@
 
 .posterMain .posterSlot {
   left: 31%;
-  top: 2%;
+  top: 4%;
   width: 40%;
 }
 
@@ -507,7 +550,7 @@
 
 .posterLeft .posterSlot {
   left: 0;
-  top: 34%;
+  top: 30%;
   width: 31%;
 }
 
@@ -517,49 +560,86 @@
 
 .posterRight .posterSlot {
   right: 0;
-  top: 40%;
+  top: 36%;
   width: 30%;
 }
 
-.ticketChipWrap .ticketChip {
+/* Cartões de vidro flutuantes. */
+.chipSlot {
   position: absolute;
-  left: 22%;
-  bottom: 2%;
 }
 
-.ticketChip {
+.chipPresence .chipSlot {
+  left: 4%;
+  bottom: 1%;
+}
+
+.chipPix .chipSlot {
+  right: -2%;
+  top: 2%;
+}
+
+.chipQr .chipSlot {
+  right: 3%;
+  bottom: 0;
+}
+
+.glassChip {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   padding: 12px 16px 12px 12px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 16px;
-  background: hsl(var(--card));
-  color: hsl(var(--card-foreground));
-  box-shadow: 0 24px 48px -24px hsl(var(--foreground) / 0.45);
+  border-radius: 18px;
+  color: hsl(var(--on-stage));
+  white-space: nowrap;
 }
 
-.ticketChip svg {
+.glassChip svg {
   flex-shrink: 0;
-  color: hsl(142 70% 32%);
 }
 
-:global(.dark) .ticketChip svg {
-  color: hsl(142 60% 60%);
+.chipOk {
+  color: hsl(142 64% 62%);
 }
 
-.ticketChip span {
+.chipLime {
+  color: hsl(var(--cta));
+}
+
+.glassChip span {
   display: grid;
 }
 
-.ticketChip strong {
-  font-size: 13px;
+.glassChip strong {
+  font-size: 13.5px;
   font-weight: 650;
 }
 
-.ticketChip small {
+.glassChip small {
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: hsl(var(--on-stage-muted));
+}
+
+.glassQr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-radius: 18px;
+}
+
+.glassQrCode {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border-radius: 8px;
+}
+
+.glassQr small {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: hsl(var(--on-stage-muted));
 }
 
 .heroControls {
@@ -568,7 +648,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px 8px;
-  margin-top: 12px;
+  margin-top: 16px;
 }
 
 .heroControls button {
@@ -576,20 +656,20 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid hsl(var(--on-stage) / 0.16);
+  border: 1px solid hsl(var(--on-stage) / 0.18);
   border-radius: 999px;
-  background: hsl(var(--stage-raised) / 0.7);
+  background: hsl(var(--on-stage) / 0.06);
   color: hsl(var(--on-stage));
   transition: background-color 160ms var(--ease);
 }
 
 .heroControls button:hover {
-  background: hsl(var(--on-stage) / 0.08);
+  background: hsl(var(--on-stage) / 0.12);
 }
 
 .heroControls button[aria-pressed="true"] {
-  border-color: hsl(var(--stage-accent));
-  color: hsl(var(--stage-accent));
+  border-color: hsl(var(--cta));
+  color: hsl(var(--cta));
 }
 
 .heroCount {
@@ -609,28 +689,30 @@
 
 /* ---------- Capítulos ---------- */
 .chapter {
-  padding-block: clamp(80px, 10vw, 140px);
+  padding-block: clamp(72px, 8vw, 116px);
   scroll-margin-top: 76px;
 }
 
-.chapterMuted {
-  background: hsl(var(--secondary) / 0.7);
+/* Claro com tom azul: respiro entre o branco e as faixas escuras. */
+.chapterTint {
+  background:
+    radial-gradient(55% 45% at 88% 8%, hsl(var(--primary) / 0.11), transparent 70%),
+    radial-gradient(45% 40% at 0% 100%, hsl(var(--cta) / 0.09), transparent 70%),
+    linear-gradient(180deg, hsl(var(--primary) / 0.05), hsl(var(--primary) / 0.015)),
+    hsl(var(--background));
 }
 
-:global(.dark) .chapterMuted {
-  background: hsl(var(--card) / 0.55);
-}
-
-.chapterStage {
-  --text-muted: var(--on-stage-muted);
-  --accent-text: var(--stage-accent);
-  background: hsl(var(--stage));
+.chapterDark {
+  background:
+    radial-gradient(55% 55% at 12% 0%, hsl(var(--primary) / 0.34), transparent 70%),
+    radial-gradient(40% 40% at 100% 100%, hsl(var(--cta) / 0.08), transparent 70%),
+    hsl(var(--stage));
   color: hsl(var(--on-stage));
 }
 
 .chapterHead {
   max-width: 44rem;
-  margin-bottom: clamp(40px, 5vw, 64px);
+  margin-bottom: clamp(36px, 4.5vw, 56px);
 }
 
 .chapterMark {
@@ -639,7 +721,7 @@
   gap: 12px;
   margin: 0 0 20px;
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 600;
   color: hsl(var(--accent-text));
 }
 
@@ -665,7 +747,194 @@
   text-wrap: pretty;
 }
 
+/* ---------- 03 · Por dentro (composição compacta) ---------- */
+.showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 72px);
+}
+
+.showcaseStage {
+  margin: 0;
+  min-width: 0;
+}
+
+.showcaseFrames {
+  position: relative;
+  padding: 0 12% 10% 0;
+}
+
+.showcaseDesktop,
+.showcasePhone {
+  position: relative;
+  overflow: hidden;
+  background: hsl(var(--stage-raised));
+}
+
+.showcaseDesktop {
+  aspect-ratio: 2000 / 1280;
+  border: 1px solid hsl(var(--on-stage) / 0.14);
+  border-radius: 18px;
+  box-shadow: 0 0 0 8px hsl(var(--on-stage) / 0.04), 0 2px 4px rgb(0 0 0 / 0.3), 0 44px 80px -36px rgb(0 0 0 / 0.85);
+}
+
+.showcasePhone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 27%;
+  aspect-ratio: 1170 / 1992;
+  border: 6px solid hsl(var(--background));
+  border-radius: 28px;
+  box-shadow: 0 0 0 1px hsl(var(--on-stage) / 0.18), 0 30px 60px -24px rgb(0 0 0 / 0.85);
+}
+
+.showcaseImage {
+  object-fit: cover;
+  object-position: top center;
+}
+
+.showcaseCaption {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: hsl(var(--on-stage-muted));
+}
+
+.showcasePoints {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.showcasePoint {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px 18px 18px;
+  border-radius: 22px;
+}
+
+.showcaseIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: hsl(var(--cta));
+  color: hsl(var(--cta-foreground));
+}
+
+.showcasePoint > span:last-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.showcasePoint strong {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.showcasePoint > span:last-child > span {
+  font-size: 15px;
+  line-height: 1.55;
+  color: hsl(var(--on-stage-muted));
+}
+
+/* ---------- Depoimentos (faixa escura) ---------- */
+.voices {
+  position: relative;
+  background:
+    radial-gradient(50% 60% at 92% 0%, hsl(var(--primary) / 0.32), transparent 70%),
+    radial-gradient(40% 50% at 0% 100%, hsl(var(--cta) / 0.08), transparent 70%),
+    hsl(var(--stage));
+}
+
+.voicesHead {
+  max-width: 44rem;
+  margin-bottom: clamp(32px, 4vw, 52px);
+}
+
+.voicesList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voiceCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 26px;
+  border-radius: 22px;
+}
+
+.voiceMark {
+  color: hsl(var(--cta));
+}
+
+.voiceQuote {
+  flex: 1;
+  margin: 14px 0 0;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.voiceAuthor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid hsl(var(--on-stage) / 0.12);
+}
+
+.voiceAvatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.voiceAvatarFallback {
+  background: hsl(var(--primary) / 0.3);
+  color: hsl(var(--on-stage));
+  font-weight: 650;
+}
+
+.voiceWho {
+  display: grid;
+  min-width: 0;
+}
+
+.voiceWho strong,
+.voiceWho span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voiceWho span {
+  font-size: 14px;
+  color: hsl(var(--on-stage-muted));
+}
+
 /* ---------- FAQ ---------- */
+.faq {
+  background:
+    radial-gradient(45% 50% at 0% 0%, hsl(var(--primary) / 0.07), transparent 70%),
+    hsl(var(--background));
+}
+
 .faqGrid {
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
@@ -702,7 +971,7 @@
 
 .faqIcon {
   flex-shrink: 0;
-  color: hsl(var(--muted-foreground));
+  color: hsl(var(--brand));
   transition: transform 200ms var(--ease);
 }
 
@@ -720,19 +989,17 @@
   color: hsl(var(--muted-foreground));
 }
 
-/* ---------- CTA final ---------- */
+/* ---------- CTA final (faixa escura) ---------- */
 .final {
-  padding-block: clamp(88px, 11vw, 150px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-block: clamp(88px, 10vw, 140px) clamp(56px, 6vw, 80px);
   background:
-    radial-gradient(50% 60% at 50% 100%, hsl(var(--primary) / 0.16), transparent 70%),
+    radial-gradient(55% 60% at 50% 0%, hsl(var(--primary) / 0.4), transparent 70%),
+    radial-gradient(40% 50% at 100% 100%, hsl(var(--cta) / 0.1), transparent 70%),
     hsl(var(--stage));
   color: hsl(var(--on-stage));
-}
-
-:global(.dark) .final {
-  background:
-    radial-gradient(50% 60% at 50% 100%, hsl(var(--primary) / 0.25), transparent 70%),
-    hsl(var(--stage));
 }
 
 .finalInner {
@@ -742,12 +1009,68 @@
   text-align: center;
 }
 
+.finalInner .h2Large {
+  max-width: 14ch;
+}
+
 .finalInner .leadStage {
   margin-top: 20px;
 }
 
 .finalInner .actions {
   justify-content: center;
+}
+
+.finalNote {
+  margin: 20px 0 0;
+  font-size: 14.5px;
+  color: hsl(var(--on-stage-muted));
+}
+
+.finalLink {
+  border-radius: 4px;
+  color: hsl(var(--on-stage));
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--cta));
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+/* Faixa de fotos reais em laço lento (decorativa): para no hover e fica parada com movimento reduzido. */
+.photoMarquee {
+  overflow: hidden;
+  margin-top: clamp(48px, 6vw, 80px);
+  padding-block: 4px 24px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+.photoTrack {
+  display: flex;
+  width: max-content;
+}
+
+.photoList {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0 16px 0 0;
+  list-style: none;
+}
+
+.photoTile {
+  position: relative;
+  overflow: hidden;
+  width: clamp(150px, 16vw, 220px);
+  aspect-ratio: 4 / 5;
+  border-radius: 20px;
+  background: hsl(var(--muted));
+  box-shadow: inset 0 0 0 1px hsl(var(--on-stage) / 0.1), 0 24px 48px -28px rgb(0 0 0 / 0.8);
+}
+
+.photoTile:nth-child(even) {
+  transform: translateY(18px);
 }
 
 /* ---------- Capturas (DeviceFrames) ---------- */
@@ -809,18 +1132,31 @@
   }
 }
 
-@keyframes landingRoute {
+@keyframes heroFloat {
   from {
-    stroke-dashoffset: 1;
+    transform: translate3d(0, 0, 0);
   }
   to {
-    stroke-dashoffset: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes landingPhotos {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mapRoute {
-    animation: landingRoute 1.6s 0.5s var(--ease) both;
+  .photoTrack {
+    animation: landingPhotos var(--photo-duration, 60s) linear infinite;
+  }
+
+  .final:hover .photoTrack {
+    animation-play-state: paused;
   }
 
   @supports (animation-timeline: view()) {
@@ -838,6 +1174,22 @@
   }
 }
 
+/* Flutuação suave dos cartões de vidro: só no desktop e com movimento permitido (transform apenas). */
+@media (prefers-reduced-motion: no-preference) and (min-width: 960px) {
+  .float {
+    animation: heroFloat 6s ease-in-out infinite alternate;
+  }
+
+  .floatLate {
+    animation-delay: -2s;
+  }
+
+  .floatSlow {
+    animation-duration: 8s;
+    animation-delay: -4s;
+  }
+}
+
 /* ---------- Responsivo ---------- */
 @media (max-width: 959px) {
   .hero {
@@ -851,7 +1203,11 @@
 
   .stage {
     --scroll-lift: 60px;
-    max-width: 480px;
+    max-width: 500px;
+  }
+
+  .showcase {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .faqGrid {
@@ -866,12 +1222,12 @@
   }
 
   .stage {
-    aspect-ratio: 1 / 1.02;
+    aspect-ratio: 1 / 1.04;
   }
 
   .poster {
     padding: 6px 6px 9px;
-    border-radius: 15px;
+    border-radius: 16px;
   }
 
   .posterCaption strong {
@@ -895,8 +1251,37 @@
     width: 31%;
   }
 
-  .ticketChipWrap .ticketChip {
-    left: 8%;
+  .chipPix {
+    display: none;
+  }
+
+  .chipPresence .chipSlot {
+    left: 2%;
+  }
+
+  .glassChip {
+    padding: 10px 12px 10px 10px;
+  }
+
+  .glassQrCode {
+    width: 56px;
+    height: 56px;
+  }
+
+  .heroRing {
+    width: 300px;
+    left: -170px;
+    bottom: -160px;
+    border-width: 70px;
+  }
+
+  .showcasePhone {
+    border-width: 4px;
+    border-radius: 18px;
+  }
+
+  .voiceCard {
+    padding: 22px;
   }
 
   .faqItem p {
@@ -929,5 +1314,20 @@
   .btn:hover svg,
   .btn:active {
     transform: none;
+  }
+
+  .float {
+    animation: none;
+  }
+
+  /* Fotos paradas: sem laço, a cópia sai e a fileira fica centralizada. */
+  .photoTrack {
+    width: auto;
+    justify-content: center;
+    animation: none;
+  }
+
+  .photoList + .photoList {
+    display: none;
   }
 }

@@ -55,7 +55,7 @@ check("FAQ items are complete and the FAQ section renders native details", () =>
 
 check("page renders every chapter and the interactive experiences", () => {
   const page = sources[PAGE];
-  for (const component of ["ScrollProgress", "LandingHero", "LiveAgenda", "ScrollSequence", "MapPlayground", "PhoneJourney", "ShowcaseDepth", "AudienceSwitch", "FaqSection", "FinalCta"]) {
+  for (const component of ["ScrollProgress", "LandingHero", "LiveAgenda", "ScrollSequence", "MapPlayground", "PhoneJourney", "InterfaceShowcase", "AudienceSwitch", "FaqSection", "FinalCta"]) {
     match(page, new RegExp(`<${component}\\b`), `${component} rendered`);
   }
   for (const id of ["descobrir", "participar", "por-dentro", "organizar"]) match(page, new RegExp(`id="${id}"`), `chapter #${id}`);
@@ -73,9 +73,8 @@ check("reduced motion disables parallax and scroll-scrub while content stays vis
   match(hero, /enabled: motionAllowed/, "scroll depth gated by the preference");
   match(hero, /if \(!section \|\| !stage \|\| !motionAllowed \|\| !finePointer\) return;/, "pointer depth gated by preference and fine pointer");
   match(hero, /removeEventListener\("pointermove", onMove\)/);
-  const showcase = landing("ShowcaseDepth.tsx");
-  match(showcase, /const enabled = motionAllowed && wide;/);
-  match(showcase, /removeProperty\("transform"\)/, "inline transforms are cleared when the effect turns off");
+  // "Por dentro" is now a static composition (InterfaceShowcase): no scroll-driven transforms to gate.
+  noMatch(landing("InterfaceShowcase.tsx"), /^\s*["']use client["']/m, "the compact showcase needs no client JS");
   for (const css of ["Landing.module.css", "Playground.module.css"]) {
     match(read(`${LANDING_DIR}/${css}`), /@media \(prefers-reduced-motion: reduce\)/, `${css} has a reduced-motion block`);
   }
@@ -174,9 +173,9 @@ check("images use next/image with alt text and sizes", () => {
       match(image, /\bsizes=/, `${file}: every Image declares sizes`);
     }
   }
-  const showcase = landing("ShowcaseDepth.tsx");
+  const showcase = landing("InterfaceShowcase.tsx");
   match(showcase, /loading="lazy"/, "below-the-fold screenshots are lazy");
-  for (const shot of ["descoberta-mapa.jpg", "evento-detalhes.jpg", "evento-celular.jpg", "painel-resultados.jpg"]) {
+  for (const shot of ["descoberta-mapa.jpg", "evento-celular.jpg"]) {
     match(showcase, new RegExp(shot.replace(".", "\\.")), `uses public/landing/${shot}`);
     assert.ok(fs.existsSync(path.join(root, "public/landing", shot)), `public/landing/${shot} exists`);
   }
@@ -216,7 +215,7 @@ check("page loads the real catalog with cache, timeout and fallback", () => {
   match(page, /const CATALOG_TIMEOUT_MS = 2500;/);
   match(page, /catch \{[^}]*return null;/, "database errors fall back to example content");
   match(page, /clearTimeout\(timer\)/);
-  match(page, /const catalog = buildLandingCatalog\(await loadLandingSummary\(\)\);/);
+  match(page, /const \[summary, voices\] = await Promise\.all\(\[loadLandingSummary\(\), loadLandingTestimonials\(\)\]\); const catalog = buildLandingCatalog\(summary\);/, "catalog and testimonials load in parallel");
   noMatch(sources[PAGE], /^export const revalidate/m, "revalidate export would be ignored on this dynamic route");
   for (const component of ["LandingHero", "MapPlayground", "PhoneJourney"]) match(page, new RegExp(`<${component} events=\\{catalog\\.events\\} real=\\{catalog\\.real\\}`), `${component} receives real events`);
   match(page, /<LiveAgenda catalog=\{catalog\} \/>/);
@@ -253,11 +252,11 @@ check("catalog summary: only upcoming validated events, real figures, fallback h
   assert.equal(buildLandingCatalog({ picks: [], figures: summary.figures }).real, false, "empty catalog falls back");
 });
 
-check("live agenda: figures only above zero, pausable marquee, reduced motion, links to events", () => {
+check("live agenda: figures only above their threshold, pausable marquee, reduced motion, links to events", () => {
   const live = landing("LiveAgenda.tsx");
   match(live, /if \(!catalog\.real\) return null;/, "hidden without the real catalog");
-  match(live, /FIGURES\.filter\(figure => catalog\.figures\[figure\.key\] >= figure\.min\)/, "figures shown only from their minimum");
-  const mins = [...live.matchAll(/min: (\d+) \}/g)].map(found => Number(found[1]));
+  match(live, /const figures = visibleFigures\(catalog\.figures\);/, "figures shown only from their minimum (rules in landingData)");
+  const mins = [...landing("landingData.ts").matchAll(/min: (\d+) \}/g)].map(found => Number(found[1]));
   assert.equal(mins.length, 4, "every figure declares a minimum");
   assert.ok(mins.every(min => min >= 1), "a figure is never shown at zero");
   match(live, /const loop = events\.length >= MIN_LOOP;/, "few events stay static instead of looping repeats");
@@ -293,19 +292,23 @@ check("hero carousel rotates real events with pause, drag and reduced-motion gat
   match(phone, /events\.find\(item => !item\.isFree && item\.priceCents > 0\) \?\? events\[0\]/, "phone uses a real event, preferring a real price");
 });
 
-check("theme: stage surfaces follow light and dark tokens", () => {
+check("theme: themed stage for the sequence, deliberate dark bands painted from tokens", () => {
   const css = read(`${LANDING_DIR}/Landing.module.css`);
   const page = css.match(/\n\.page \{[\s\S]*?\n\}/)[0];
-  match(page, /--stage: 220 45% 97%;/, "light stage by default");
+  match(page, /--stage: 220 45% 97%;/, "light stage by default (scroll sequence follows the theme)");
   match(page, /--on-stage: var\(--foreground\);/);
-  match(css, /:global\(\.dark\) \.page \{[\s\S]*?--stage: 230 35% 7%;/, "night stage only in dark theme");
-  for (const selector of [".hero", ".chapterStage", ".final"]) {
+  match(css, /:global\(\.dark\) \.page \{[\s\S]*?--stage: 230 35% 7%;/, "night stage in dark theme");
+  // Dark bands (hero, "Por dentro", testimonials, final CTA) are dark in both themes by redefining tokens locally.
+  const band = css.match(/\n\.darkBand \{[\s\S]*?\n\}/);
+  assert.ok(band, ".darkBand block");
+  match(band[0], /--on-stage: 0 0% 98%;/);
+  match(band[0], /--foreground: 0 0% 98%;/, "shared components inside the band turn dark too");
+  for (const selector of [".hero", ".chapterDark", ".final"]) {
     const block = css.match(new RegExp(`\\n\\${selector} \\{[\\s\\S]*?\\n\\}`));
     assert.ok(block, `${selector} block`);
-    noMatch(block[0], /hsl\(\d/, `${selector} uses theme tokens, not fixed colors`);
-    match(block[0], /hsl\(var\(--stage\)\)|hsl\(var\(--stage\)\) 0%/, `${selector} paints the themed stage`);
+    noMatch(block[0], /hsl\(\d/, `${selector} uses tokens, not fixed colors`);
+    match(block[0], /hsl\(var\(--stage\)\)/, `${selector} paints the stage`);
   }
-  noMatch(css, /--night|Night\b/, "no leftover always-dark tokens");
 });
 
 check("scroll sequence: frame sets exist, match their manifests and stay under budget", () => {

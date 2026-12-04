@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { AudienceSwitch } from "@/components/MyComponents/landing/AudienceSwitch";
+import { InterfaceShowcase } from "@/components/MyComponents/landing/InterfaceShowcase";
 import { FAQ_ITEMS, FaqSection, FinalCta } from "@/components/MyComponents/landing/LandingClosing";
 import { LandingChapter } from "@/components/MyComponents/landing/LandingChapter";
 import { LandingHero } from "@/components/MyComponents/landing/LandingHero";
+import { LandingVoices } from "@/components/MyComponents/landing/LandingVoices";
 import { LiveAgenda } from "@/components/MyComponents/landing/LiveAgenda";
 import { MapPlayground } from "@/components/MyComponents/landing/MapPlayground";
 import { PhoneJourney } from "@/components/MyComponents/landing/PhoneJourney";
 import { ScrollProgress } from "@/components/MyComponents/landing/ScrollProgress";
 import { ScrollSequence } from "@/components/MyComponents/landing/ScrollSequence";
-import { ShowcaseDepth } from "@/components/MyComponents/landing/ShowcaseDepth";
 import styles from "@/components/MyComponents/landing/Landing.module.css";
 import { buildLandingCatalog, summarizeCatalog, type CatalogSummary, type LandingCatalogSource } from "@/components/MyComponents/landing/landingData";
 import { listPublicCatalog } from "@/lib/eventQueries";
 import { publicSiteUrl } from "@/lib/publicUrl";
+import { listApprovedTestimonials, type PublicTestimonial } from "@/lib/services/testimonials";
 
 const TITLE = "Como funciona o EventMap — descubra, participe e viva cada evento";
 const DESCRIPTION = "Veja como o EventMap funciona: encontre eventos perto de você no mapa, salve, receba lembretes, confirme presença ou compre o ingresso por Pix e entre com seu QR Code.";
@@ -134,10 +136,39 @@ async function loadLandingSummary(): Promise<CatalogSummary | null> {
   }
 }
 
+/*
+ * Depoimentos aprovados: mesmo cache de 10 minutos e mesmo tempo limite do catálogo. Qualquer falha ou lista vazia
+ * apenas esconde a seção (o serviço já devolve [] em erro; aqui também não se registra nada).
+ */
+const TESTIMONIALS_LIMIT = 3;
+
+const loadApprovedTestimonials = unstable_cache(
+  async (): Promise<PublicTestimonial[]> => listApprovedTestimonials(TESTIMONIALS_LIMIT),
+  ["conheca-landing-testimonials-v1"],
+  { revalidate: CATALOG_REVALIDATE_SECONDS },
+);
+
+async function loadLandingTestimonials(): Promise<PublicTestimonial[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const items = await Promise.race([
+      loadApprovedTestimonials(),
+      new Promise<PublicTestimonial[]>(resolve => { timer = setTimeout(() => resolve([]), CATALOG_TIMEOUT_MS); }),
+    ]);
+    return Array.isArray(items) ? items.slice(0, TESTIMONIALS_LIMIT) : [];
+  } catch {
+    // Sem depoimentos legíveis: a seção simplesmente não aparece.
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const jsonLd = (value: object) => ({ __html: JSON.stringify(value).replace(/</g, "\\u003c") });
 
 export default async function ConhecaPage() {
-  const catalog = buildLandingCatalog(await loadLandingSummary());
+  const [summary, voices] = await Promise.all([loadLandingSummary(), loadLandingTestimonials()]);
+  const catalog = buildLandingCatalog(summary);
   // Evento real em destaque na cena do mapa ao ingresso: o mais próximo com banner utilizável (a agenda já vem ordenada).
   const featuredSource = catalog.real ? catalog.events.find(event => event.href && event.image) ?? null : null;
   const featured = featuredSource?.href
@@ -156,6 +187,7 @@ export default async function ConhecaPage() {
         index={1}
         label="Descobrir"
         title="Monte a sua noite em três toques."
+        highlight="noite"
         lead={catalog.real
           ? "Escolha a categoria, a distância e o preço. Os eventos abaixo vêm da agenda do EventMap — experimente filtrar."
           : "Escolha a categoria, a distância e o preço. No EventMap, o mapa e a lista respondem na hora — experimente aqui."}
@@ -167,8 +199,9 @@ export default async function ConhecaPage() {
         index={2}
         label="Participar"
         title="Do salvar ao check-in, no seu celular."
+        highlight="check-in"
         lead="Toque no celular para viver o caminho completo: salvar, garantir o lugar, pagar por Pix e entrar com QR Code."
-        tone="muted"
+        tone="tint"
       >
         <PhoneJourney events={catalog.events} real={catalog.real} />
       </LandingChapter>
@@ -177,22 +210,25 @@ export default async function ConhecaPage() {
         index={3}
         label="Por dentro"
         title="A interface de verdade."
+        highlight="verdade"
         lead="Capturas do EventMap como ele é hoje, no computador e no celular."
-        tone="stage"
+        tone="dark"
       >
-        <ShowcaseDepth />
+        <InterfaceShowcase />
       </LandingChapter>
       <LandingChapter
         id="organizar"
         index={4}
         label="Organizar"
         title="Dois lados do mesmo evento."
+        highlight="evento"
         lead="Quem vai encontra, participa e chega. Quem organiza publica, vende, aprova e acompanha cada resultado."
       >
         <AudienceSwitch promoEvent={catalog.real ? catalog.events[0] : null} />
       </LandingChapter>
+      <LandingVoices items={voices} />
       <FaqSection />
-      <FinalCta />
+      <FinalCta events={catalog.real ? catalog.events : []} />
     </div>
   );
 }
