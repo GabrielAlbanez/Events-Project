@@ -42,19 +42,19 @@
  * foco) dentro da faixa, para que tudo o que vive nela — inclusive componentes compartilhados — fique noturno.
  */
 .darkBand {
-  --background: 230 38% 6%;
+  --background: 222.86 24.14% 5.69%;
   --foreground: 0 0% 98%;
-  --card: 229 30% 11%;
+  --card: 220 23.08% 10.2%;
   --card-foreground: 0 0% 98%;
-  --muted: 227 26% 15%;
-  --muted-foreground: 224 26% 78%;
-  --secondary: 227 26% 15%;
+  --muted: 217.5 24.24% 12.94%;
+  --muted-foreground: 216.43 19.72% 72.16%;
+  --secondary: 217.5 24.24% 12.94%;
   --border: 226 28% 24%;
   --brand: 226.88 100% 81.18%;
   --ring: 226.88 100% 81.18%;
-  --stage: 230 38% 6%;
-  --stage-deep: 232 42% 10%;
-  --stage-raised: 229 32% 13%;
+  --stage: 222.86 24.14% 5.69%;
+  --stage-deep: 222.86 24.14% 5.69%;
+  --stage-raised: 220 23.08% 10.2%;
   --stage-line: 226 28% 24%;
   --on-stage: 0 0% 98%;
   --on-stage-muted: 224 26% 80%;
@@ -265,9 +265,9 @@
   padding-block: clamp(48px, 7vw, 88px) 72px;
   overflow: hidden;
   background:
-    radial-gradient(55% 60% at 80% 28%, hsl(var(--primary) / 0.42), transparent 70%),
-    radial-gradient(40% 45% at 0% 100%, hsl(var(--cta) / 0.1), transparent 70%),
-    linear-gradient(180deg, hsl(var(--stage)) 0%, hsl(var(--stage-deep)) 100%);
+    radial-gradient(45% 55% at 78% 40%, hsl(var(--primary) / 0.1), transparent 70%),
+    radial-gradient(40% 45% at 0% 100%, hsl(var(--cta) / 0.06), transparent 70%),
+    hsl(var(--stage));
   color: hsl(var(--on-stage));
 }
 
@@ -704,7 +704,7 @@
 
 .chapterDark {
   background:
-    radial-gradient(55% 55% at 12% 0%, hsl(var(--primary) / 0.34), transparent 70%),
+    radial-gradient(55% 55% at 12% 0%, hsl(var(--primary) / 0.1), transparent 70%),
     radial-gradient(40% 40% at 100% 100%, hsl(var(--cta) / 0.08), transparent 70%),
     hsl(var(--stage));
   color: hsl(var(--on-stage));
@@ -850,7 +850,7 @@
 .voices {
   position: relative;
   background:
-    radial-gradient(50% 60% at 92% 0%, hsl(var(--primary) / 0.32), transparent 70%),
+    radial-gradient(50% 60% at 92% 0%, hsl(var(--primary) / 0.1), transparent 70%),
     radial-gradient(40% 50% at 0% 100%, hsl(var(--cta) / 0.08), transparent 70%),
     hsl(var(--stage));
 }
@@ -996,7 +996,7 @@
   overflow: hidden;
   padding-block: clamp(88px, 10vw, 140px) clamp(56px, 6vw, 80px);
   background:
-    radial-gradient(55% 60% at 50% 0%, hsl(var(--primary) / 0.4), transparent 70%),
+    radial-gradient(55% 60% at 50% 0%, hsl(var(--primary) / 0.12), transparent 70%),
     radial-gradient(40% 50% at 100% 100%, hsl(var(--cta) / 0.1), transparent 70%),
     hsl(var(--stage));
   color: hsl(var(--on-stage));
