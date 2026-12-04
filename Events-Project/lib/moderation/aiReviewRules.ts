@@ -1,7 +1,7 @@
 import type { AiReviewResult, TriageRecordItem, TriageSkipReason } from "../../types/triage";
 import type { VerifiedEventImport } from "../aiEvents/provider";
 import type { AiVerdict } from "./gemini";
-import { eventRuleFindings, type ImageSize, type TriageEventInput } from "./rules";
+import { eventRuleFindings, hasTicketLink, type ImageSize, type TriageEventInput } from "./rules";
 
 /** Pure rules of "Validar com IA": the four steps and the result. No database, no network. */
 const RESULTS: AiReviewResult[] = ["approved", "check", "risk", "expired"];
@@ -28,7 +28,7 @@ export function dataStep(event: ReviewEventInput, now: Date): TriageRecordItem {
   if (!ISO_DAY.test(event.dataInicio)) messages.push("A data de início está ausente ou inválida.");
   else if (event.dataFim && event.dataFim < event.dataInicio) messages.push("O término está antes do início.");
   if (!event.endereco.trim()) messages.push("O endereço não foi informado.");
-  if (!event.isFree && event.priceCents <= 0) messages.push("O evento é pago, mas está sem preço.");
+  if (!event.isFree && event.priceCents <= 0 && !hasTicketLink(event.linkParaCompra)) messages.push("O evento é pago, mas está sem preço nem link de ingressos.");
   return { id: "data", status: messages.length ? "fix" : "pass", messages };
 }
 

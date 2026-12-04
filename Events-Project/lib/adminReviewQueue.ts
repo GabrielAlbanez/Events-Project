@@ -2,6 +2,7 @@ import type { Evento } from "@/types";
 import type { EventStatus } from "@/types/features";
 import type { AiReviewResult } from "@/types/triage";
 import { parseEventDate } from "./discoveryPeriod";
+import { hasTicketLink } from "./moderation/rules";
 
 /** Pure queue rules for the admin review workspace. No React, no I/O. */
 export type QueueTab = "pending" | "published" | "changes" | "cancelled" | "ended" | "all";
@@ -168,7 +169,7 @@ export function reviewProblems(event: Evento, now: Date = new Date()): ReviewPro
     last.setHours(23, 59, 59, 999);
     if (last.getTime() < now.getTime()) problems.push({ id: "past", label: "A data do evento já passou" });
   }
-  if (event.isFree === false && !event.priceCents) problems.push({ id: "price", label: "Evento pago sem preço" });
+  if (event.isFree === false && !event.priceCents && !hasTicketLink(event.linkParaCompra)) problems.push({ id: "price", label: "Evento pago sem preço nem link de ingressos" });
   return problems;
 }
 
