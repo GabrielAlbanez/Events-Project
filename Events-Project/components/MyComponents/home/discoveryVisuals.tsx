@@ -1,5 +1,6 @@
 import { BookOpen, Drama, Dumbbell, Film, Gamepad2, GraduationCap, Laptop, Mic, Music, Palette, PartyPopper, Trees, Trophy, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { parseEventDate } from "@/lib/discoveryPeriod";
+import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
 
 type CategoryVisual = { icon: LucideIcon; tone: string };
 
@@ -50,12 +51,7 @@ export function DayMonthBlock({ date, className = "" }: { date: string | null | 
   );
 }
 
-/** Lime "Em destaque" tag for paid highlights; the accessible name says it is sponsored. */
+/** Compact paid-highlight tag for list thumbnails: the shared FeaturedBadge (visible "Destaque", sponsored accessible name). */
 export function FeaturedTag({ className = "" }: { className?: string }) {
-  return (
-    <span role="note" aria-label="Evento em destaque patrocinado" title="Evento em destaque patrocinado" className={`inline-flex items-center gap-1 rounded-full bg-cta px-2 py-0.5 text-[10px] font-semibold leading-4 text-cta-foreground shadow-sm ${className}`}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-2.5 w-2.5 fill-current"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2Z" /></svg>
-      <span aria-hidden="true">Em destaque</span>
-    </span>
-  );
+  return <FeaturedBadge className={`gap-0.5 px-2 py-[3px] text-[10px] [&_svg]:size-2.5 ${className}`} />;
 }

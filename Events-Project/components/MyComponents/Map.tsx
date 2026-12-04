@@ -22,7 +22,6 @@ import {
   Navigation,
   Plus,
   Sparkles,
-  Star,
   X,
 } from "lucide-react";
 import DrawerEventos from "@/components/MyComponents/DrawerEventos";
@@ -37,6 +36,7 @@ import { DayMonthBlock } from "./home/discoveryVisuals";
 import cardStyles from "./MapEventCard.module.css";
 import { parseEventDate } from "@/lib/discoveryPeriod";
 import { HomeEventImage } from "./home/HomeEventImage";
+import { FeaturedBadge } from "./FeaturedBadge";
 import { animationConfig, loadAnimationFeatures } from "@/components/animations/config";
 
 // Componente de Loading Personalizado
@@ -95,8 +95,11 @@ const EVENT_MARKER_ICON = createEventMarkerIcon("#2455FF", "#fff");
 const SELECTED_EVENT_MARKER_ICON = createEventMarkerIcon("#C7F34A", "#10151F");
 /** List hover/focus: same pin, ~30% larger (static swap, no map animation). */
 const HIGHLIGHTED_EVENT_MARKER_ICON = createEventMarkerIcon("#2455FF", "#fff", 36, 46);
-/** Paid highlight: larger pin with the CTA lime ring and dot, drawn above regular pins. Static (no animation). */
-const FEATURED_EVENT_MARKER_ICON = { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 28 36"><path d="M14 1.5C7.2 1.5 2 6.8 2 13.5 2 22.8 14 34 14 34S26 22.8 26 13.5C26 6.8 20.8 1.5 14 1.5Z" fill="#2455FF" stroke="#C7F34A" stroke-width="2.6"/><circle cx="14" cy="13" r="5" fill="#C7F34A" stroke="#10151F" stroke-width="1"/></svg>') };
+/** Paid highlight: larger pin with the CTA lime ring and a lime dot holding a dark star, drawn above regular pins. Static (no animation). */
+const FEATURED_EVENT_MARKER_ICON = { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="44" viewBox="0 0 28 36"><path d="M14 1.5C7.2 1.5 2 6.8 2 13.5 2 22.8 14 34 14 34S26 22.8 26 13.5C26 6.8 20.8 1.5 14 1.5Z" fill="#2455FF" stroke="#C7F34A" stroke-width="2.6"/><circle cx="14" cy="13" r="5.4" fill="#C7F34A" stroke="#10151F" stroke-width="1"/><path d="M14 9.6 14.82 11.87 17.23 11.95 15.33 13.43 16 15.75 14 14.4 12 15.75 12.67 13.43 10.77 11.95 13.18 11.87Z" fill="#10151F"/></svg>') };
+/** Static star seal on the top-right corner of a featured date pin, plus a lime halo under its tip (same 40×48 box, so size and anchor do not change). */
+const FEATURED_PIN_SEAL = '<circle cx="34" cy="6" r="5" fill="#C7F34A" stroke="#10151F" stroke-width="1.1"/><path d="M34 3 34.73 4.99 36.85 5.07 35.19 6.39 35.76 8.43 34 7.25 32.24 8.43 32.81 6.39 31.15 5.07 33.27 4.99Z" fill="#10151F"/>';
+const FEATURED_PIN_HALO = '<ellipse cx="20" cy="46" rx="9" ry="2" fill="#C7F34A" opacity=".6"/>';
 type PinVariant = "default" | "highlighted" | "selected" | "featured";
 const pinMonthFormat = new Intl.DateTimeFormat("pt-BR", { month: "short" });
 const datePinCache = new Map<string, google.maps.Icon | { url: string }>();
@@ -115,12 +118,14 @@ function eventPinIcon(date: string | null | undefined, variant: PinVariant) {
   const ringWidth = variant === "featured" ? 3 : 2;
   const [width, height] = variant === "highlighted" ? [52, 62] : variant === "featured" || selected ? [46, 55] : [40, 48];
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 40 48">'
+    + (variant === "featured" ? FEATURED_PIN_HALO : "")
     + '<ellipse cx="20" cy="46" rx="5" ry="1.6" fill="#0B0D12" opacity=".22"/>'
     + '<path d="M15 37 20 44.5 25 37Z" fill="' + fill + '" stroke="' + ring + '" stroke-width="' + ringWidth + '" stroke-linejoin="round"/>'
     + '<rect x="2" y="2" width="36" height="36" rx="10" fill="' + fill + '" stroke="' + ring + '" stroke-width="' + ringWidth + '"/>'
     + '<rect x="14" y="35" width="12" height="4" fill="' + fill + '"/>'
     + '<text x="20" y="15.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="8.5" font-weight="700" letter-spacing=".6" fill="' + ink + '" opacity=".85">' + month + '</text>'
-    + '<text x="20" y="31" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" fill="' + ink + '">' + day + '</text></svg>';
+    + '<text x="20" y="31" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" fill="' + ink + '">' + day + '</text>'
+    + (variant === "featured" ? FEATURED_PIN_SEAL : "") + '</svg>';
   const icon = { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg) };
   datePinCache.set(key, icon);
   return icon;
@@ -171,13 +176,14 @@ function AnchoredEventCard({ event, placement, tag, pinned, deck, onClose, onRou
   return (
     <div className={cardStyles.anchor} style={{ transform: above ? `translate(calc(-50% + ${placement.shift}px), calc(-100% - ${placement.clearance}px))` : `translate(calc(-50% + ${placement.shift}px), ${TAIL_GAP + 4}px)` }}>
       <div ref={cardRef} onMouseEnter={onPointerEnter} onMouseLeave={onPointerLeave} onKeyDown={(keyEvent) => { if (keyEvent.key === "Escape") onClose(); }} className={cardStyles.card} style={{ transformOrigin: `${tailLeft} ${above ? "100%" : "0%"}` }}>
-        <article ref={articleRef} aria-label={event.featured ? "Evento em destaque" : pinned ? "Evento selecionado" : "Prévia do evento"} className={`relative flex rounded-[22px] border border-black/[.06] bg-card text-card-foreground shadow-[0_1px_2px_rgba(16,21,31,.06),0_14px_28px_-14px_rgba(16,21,31,.22),0_40px_80px_-32px_rgba(16,21,31,.42)] dark:border-white/10 flex-col`}>
+        <article ref={articleRef} aria-label={event.featured ? "Evento em destaque" : pinned ? "Evento selecionado" : "Prévia do evento"} className={`relative flex rounded-[22px] border border-black/[.06] bg-card text-card-foreground dark:border-white/10 flex-col ${tag === "featured" ? "shadow-[0_1px_2px_rgba(16,21,31,.06),0_18px_36px_-16px_rgba(134,187,18,.55),0_40px_80px_-32px_rgba(16,21,31,.42)] ring-2 ring-cta" : "shadow-[0_1px_2px_rgba(16,21,31,.06),0_14px_28px_-14px_rgba(16,21,31,.22),0_40px_80px_-32px_rgba(16,21,31,.42)]"}`}>
           {/* Below the pin the tail sits on the top edge; the image (painted after it) hides its lower half. */}
           {!above && <span aria-hidden="true" className="absolute -top-2 h-4 w-4 -translate-x-1/2 rotate-45 rounded-[3px] border-l border-t border-black/[.06] bg-card dark:border-white/10" style={{ left: tailLeft }} />}
           <div className="relative h-[7.5rem] overflow-hidden rounded-t-[21px] bg-primary/10">
             <div className={`absolute inset-0 ${cardStyles.image}`}><HomeEventImage banner={event.banner} category={event.category} index={0} sizes="320px" className="object-cover" /></div>
             <span aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-transparent" />
-            {tag === "featured" && <span role="note" aria-label="Evento em destaque patrocinado" className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-cta px-3 py-1 text-xs font-semibold text-cta-foreground shadow-sm"><Star aria-hidden="true" className="h-3 w-3 fill-current" /><span aria-hidden="true">Em destaque</span></span>}
+            {/* Static on the map: no rotating ring or other looping effect here. */}
+            {tag === "featured" && <FeaturedBadge className="absolute left-3 top-3 px-3 py-1.5 text-xs" />}
             {tag === "upcoming" && <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-cta px-3 py-1 text-xs font-semibold text-cta-foreground shadow-sm"><CalendarDays aria-hidden="true" className="h-3 w-3" />Próximo evento</span>}
             {deck && deck.total > 1 && <div role="group" aria-label={deck.upcoming ? "Navegar entre próximos eventos" : "Navegar entre destaques"} className="absolute right-3 top-3 flex items-center rounded-full bg-[#0B0D12]/80 text-white shadow-sm backdrop-blur">
               <button type="button" onClick={() => deck.onPage(-1)} aria-label={deck.upcoming ? "Evento anterior" : "Destaque anterior"} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"><ChevronLeft aria-hidden="true" className="h-4 w-4" /></button>
@@ -765,11 +771,11 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
                   initial={reducedMotion === false ? { opacity: 0, y: -animationConfig.entranceDistance / 2 } : false}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: reducedMotion === false ? animationConfig.grid.reenterDuration : 0, ease: animationConfig.ease }}
-                  className="absolute inset-x-3 bottom-3 z-10 flex overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-[0_24px_60px_-24px_rgba(16,21,31,.45)] md:inset-x-auto md:bottom-auto md:right-6 md:top-6 md:w-[22rem] md:flex-col md:rounded-[1.75rem]"
+                  className={`absolute inset-x-3 bottom-3 z-10 flex overflow-hidden rounded-3xl border bg-card text-card-foreground md:inset-x-auto md:bottom-auto md:right-6 md:top-6 md:w-[22rem] md:flex-col md:rounded-[1.75rem] ${cardEvent.featured ? "border-cta shadow-[0_0_0_1px_hsl(var(--cta)),0_24px_60px_-22px_rgba(134,187,18,.6)]" : "border-border shadow-[0_24px_60px_-24px_rgba(16,21,31,.45)]"}`}
                 >
                   <div className="relative w-28 shrink-0 overflow-hidden bg-primary/10 md:h-44 md:w-full">
                     <HomeEventImage banner={cardEvent.banner} category={cardEvent.category} index={0} sizes="(min-width: 768px) 352px, 112px" className="object-cover" />
-                    {cardEvent.featured && <span role="note" aria-label="Evento em destaque patrocinado" className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-cta px-2.5 py-1 text-[11px] font-semibold text-cta-foreground shadow-sm md:left-3 md:top-3 md:px-3 md:text-xs"><Star aria-hidden="true" className="h-3 w-3 fill-current" /><span aria-hidden="true" className="hidden md:inline">Em destaque</span></span>}
+                    {cardEvent.featured && <FeaturedBadge className="absolute left-2 top-2 gap-0.5 px-2 py-1 text-[10.5px] md:left-3 md:top-3 md:gap-1 md:px-3 md:py-1.5 md:text-xs" />}
                     {cardIsUpcoming && <span className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-cta px-2.5 py-1 text-[11px] font-semibold text-cta-foreground shadow-sm md:left-3 md:top-3 md:px-3 md:text-xs"><CalendarDays aria-hidden="true" className="h-3 w-3" /><span className="hidden md:inline">Próximo evento</span><span className="sr-only md:hidden">Próximo evento</span></span>}
                     {cardDeck.length > 1 && <div role="group" aria-label={upcomingMode ? "Navegar entre próximos eventos" : "Navegar entre destaques"} className="absolute right-3 top-3 hidden items-center rounded-full bg-[#0B0D12]/80 text-white backdrop-blur md:flex">
                       <button type="button" onClick={() => pageCard(-1)} aria-label={upcomingMode ? "Evento anterior" : "Destaque anterior"} className="grid h-9 w-9 place-items-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cta"><ChevronLeft aria-hidden="true" className="h-4 w-4" /></button>

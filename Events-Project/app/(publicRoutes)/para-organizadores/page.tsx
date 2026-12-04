@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, ArrowUpToLine, BadgeCheck, BarChart3, BellRing, ChevronDown, ListChecks, MapPin, MapPinned, MessagesSquare, QrCode, Repeat, ShieldCheck, Sparkles, Ticket } from "lucide-react";
 import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedComparison } from "@/components/MyComponents/featured/FeaturedPreview";
 import { OrganizerRequestPanel } from "@/components/MyComponents/organizer/OrganizerRequestPanel";
 import { OrganizerVoices } from "@/components/MyComponents/sales/OrganizerVoices";
 import { PublicStatsStrip } from "@/components/MyComponents/sales/PublicStatsStrip";
@@ -193,6 +194,10 @@ export default async function ForOrganizersPage() {
             </ul>
           </div>
           <div>
+            <figure className="mb-6 rounded-[22px] border border-border bg-background p-4">
+              <FeaturedComparison event={{ nome: "Seu evento aqui", category: "Música", endereco: "Sua cidade" }} />
+              <figcaption className="mt-3 text-xs leading-5 text-muted-foreground">Exemplo ilustrativo: o mesmo card sem e com destaque. O selo “Destaque” sempre indica que é patrocinado.</figcaption>
+            </figure>
             <h3 className="sr-only">Pacotes de destaque</h3>
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
               {PROMOTION_PACKAGES.map(item => <li key={item.id} className="rounded-[22px] border border-border bg-background p-5">

@@ -6,7 +6,7 @@ import { Evento } from "@/types";
 import { PresenceGrid } from "@/components/animations/PresenceGrid";
 import { EventDateBlock } from "@/components/MyComponents/EventDateBlock";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
-import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedBadge, FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
 import { buildAgendaSections, canFeatureSection, distinctDates, eventDayKey, groupRecurringEvents, localDayKey, shortLocation, stripTrailingDates, type AgendaGroup, type AgendaSection } from "@/lib/agendaGroups";
 
 const groupKey = (item: { group: AgendaGroup<Evento> }) => item.group.key;
@@ -77,13 +77,15 @@ export function AgendaEventCard({ group, spotlight = false, priority = false }: 
   const otherDays = Array.from(new Set(group.upcoming.map(item => eventDayKey(item.dataInicio)).filter((day): day is string => day !== null && day !== eventDayKey(event.dataInicio))));
   const shownDays = otherDays.slice(0, 3);
   const excerpt = spotlight ? event.descricao?.replace(/\s+/g, " ").trim() : "";
-  return <article className={"em-motion-lift group h-full min-w-0 overflow-hidden rounded-[22px] border border-border/85 bg-card shadow-[var(--em-shadow-card)] hover:border-primary/30 hover:shadow-[var(--em-shadow-elevated)]" + (spotlight ? " md:rounded-[26px]" : "")}>
+  // Paid highlight: glow + rotating gradient border on the card itself (no wrapper, same size as a regular card).
+  return <article className={"em-motion-lift group relative h-full min-w-0 overflow-hidden rounded-[22px] border border-border/85 bg-card shadow-[var(--em-shadow-card)] hover:border-primary/30 hover:shadow-[var(--em-shadow-elevated)]" + (spotlight ? " md:rounded-[26px]" : "") + (event.featured ? " " + featuredSurface : "")}>
+    {event.featured && <FeaturedRing />}
     <Link href={"/eventos/" + encodeURIComponent(event.id)} aria-labelledby={id + "-title"} aria-describedby={id + "-meta"} className={"flex h-full min-w-0 flex-col rounded-[21px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" + (spotlight ? " md:grid md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "")}>
       <span className="relative block shrink-0">
         <EventCover event={event} priority={priority} sizes={spotlight ? "(max-width: 767px) 92vw, 52vw" : "(max-width: 639px) 92vw, (max-width: 1279px) 46vw, 31vw"} className={"aspect-[1.91/1]" + (spotlight ? " md:aspect-auto md:h-full md:min-h-[300px] lg:min-h-[340px]" : "")} />
         {(category || event.featured) && <span className="absolute inset-x-3 top-3 flex flex-wrap items-center gap-1.5">
           {category && <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-cta px-2.5 py-1 text-xs font-bold text-cta-foreground shadow-[0_6px_16px_-10px_rgb(0_0_0/0.5)]"><Tag className="h-3 w-3 shrink-0" strokeWidth={2.4} aria-hidden="true" /><span className="truncate">{category}</span></span>}
-          {event.featured && <FeaturedBadge className="border-white/10 bg-[rgb(8_10_20/0.72)] px-2.5 py-1 text-white backdrop-blur [&_svg]:text-cta" />}
+          {event.featured && <FeaturedBadge tone="ink" className="px-2.5 py-1 text-xs" />}
         </span>}
       </span>
       <span className={"flex min-w-0 flex-1 flex-col gap-2.5 p-4 sm:p-5" + (spotlight ? " md:gap-3 md:p-6 lg:gap-3.5 lg:p-8" : "")}>
@@ -190,8 +192,9 @@ function CalendarList({ events, month, onMonthChange, sticky }: { events: Evento
       <ul className={"space-y-2.5" + (sticky ? " mt-1" : "")}>{items.map(event => {
         const category = visibleCategory(event.category);
         const price = eventPrice(event);
-        return <li key={event.id}><Link href={"/eventos/" + encodeURIComponent(event.id)} className={"group flex min-h-[92px] items-center gap-3 rounded-2xl border border-border/85 bg-card p-2 pr-3 shadow-[var(--em-shadow-card)] transition-colors hover:border-primary/30 sm:gap-4 " + focusRing}>
-          <span className="relative shrink-0"><EventCover event={event} sizes="140px" zoom={false} className="h-[76px] w-[104px] rounded-xl sm:w-[136px]" />{event.featured && <FeaturedBadge className="absolute left-1.5 top-1.5 px-1.5 py-0.5 text-[10px]" />}</span>
+        return <li key={event.id}><Link href={"/eventos/" + encodeURIComponent(event.id)} className={"group relative flex min-h-[92px] items-center gap-3 rounded-2xl border border-border/85 bg-card p-2 pr-3 shadow-[var(--em-shadow-card)] transition-colors hover:border-primary/30 sm:gap-4 " + focusRing + (event.featured ? " " + featuredSurface : "")}>
+          {event.featured && <FeaturedRing />}
+          <span className="relative shrink-0"><EventCover event={event} sizes="140px" zoom={false} className="h-[76px] w-[104px] rounded-xl sm:w-[136px]" />{event.featured && <FeaturedBadge className="absolute left-1.5 top-1.5 gap-0.5 px-1.5 py-[3px] text-[10px] [&_svg]:size-2.5" />}</span>
           <span className="min-w-0 flex-1 py-0.5">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{event.startTime || "Horário a confirmar"}</span>{category && <span className="max-sm:hidden inline-flex items-center rounded-full bg-cta/25 px-2 py-0.5 text-[11px] font-semibold text-foreground dark:bg-cta/15">{category}</span>}</span>
             <span className="mt-1 line-clamp-2 text-[15px] font-semibold leading-5 tracking-tight group-hover:text-brand">{event.nome}</span>

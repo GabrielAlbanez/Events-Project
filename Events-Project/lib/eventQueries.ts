@@ -70,6 +70,15 @@ async function withFeatured<T extends { id: string; featured?: boolean }>(events
   return featured.size ? events.map((event) => (featured.has(event.id) ? { ...event, featured: true } : event)) : events;
 }
 
+/** True only while a paid highlight is running for this event. Fails safe: any read error means "not featured". */
+export async function isEventFeatured(eventId: string): Promise<boolean> {
+  try {
+    return (await listFeaturedEventIds([eventId])).has(eventId);
+  } catch {
+    return false;
+  }
+}
+
 const catalogOrder: Prisma.EventsOrderByWithRelationInput[] = [{ dataInicio: "asc" }, { id: "asc" }];
 
 /** Default public catalog: every published event, earliest start first; up to 3 running highlights move to the top. */

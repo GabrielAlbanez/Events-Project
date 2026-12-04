@@ -11,6 +11,7 @@ import { eventInstant } from "@/lib/eventTime";
 import { countUpValue, isHomeIntroPlaying } from "@/lib/homeIntro";
 import { loadLayoutFeatures } from "@/components/animations/config";
 import { HomeEventImage } from "./HomeEventImage";
+import { FeaturedBadge, FeaturedRing } from "@/components/MyComponents/FeaturedBadge";
 import styles from "./HeroDiscovery.module.css";
 
 export type HeroSearchValues = { location: string; period: DiscoveryPeriod; category: string };
@@ -215,7 +216,8 @@ export function HeroCarousel({ events, loading, loadError, onExplore }: { events
             </div>
           </m.div>
         </AnimatePresence>
-        <span className={styles.featuredPill}><Star size={15} strokeWidth={2.4} aria-hidden="true" />Em destaque</span>
+        {/* Only a running paid highlight gets the sponsored "Destaque" label and ring; other slides are plain suggestions. */}
+        {active.featured ? <><FeaturedRing width={3} /><span className="absolute left-6 top-6 z-[2] max-[639px]:left-4 max-[639px]:top-4"><FeaturedBadge className="gap-2 py-2.5 pl-[15px] pr-[18px] text-[12.5px] uppercase tracking-[0.03em] max-[639px]:py-2 max-[639px]:pl-3 max-[639px]:pr-3.5 max-[639px]:text-[11.5px] [&_svg]:size-[15px]" /></span></> : <span className={styles.featuredPill}><Star size={15} strokeWidth={2.4} aria-hidden="true" />Sugestão</span>}
         {count > 1 && <div className={styles.pager}>
           <button type="button" onClick={() => move(-1)} aria-label="Evento anterior"><ChevronLeft size={18} aria-hidden="true" /></button>
           <span aria-live="polite" aria-atomic="true"><span className="sr-only">Evento </span>{safeIndex + 1}/{count}</span>

@@ -1,6 +1,7 @@
 "use client";
 
-import { FeaturedBadge } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedBadge, FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
+import { FeaturedSpotlight } from "@/components/MyComponents/featured/FeaturedSpotlight";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowRight, BookmarkCheck, Clock, Map as MapIcon, MapPin, QrCode, Tag, Ticket } from "lucide-react";
@@ -44,6 +45,9 @@ function Highlight({ children }: { children: ReactNode }) {
   return <span className={styles.sectionHighlight}>{children}<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" /></svg></span>;
 }
 
+/** Running paid highlights shown in the home spotlight row (the rest still lead "Mais eventos"). */
+const MAX_SPOTLIGHT = 12;
+
 const FEATURES = [
   { key: "map", Icon: MapIcon, tone: "lime", title: "Descubra no mapa", text: "Veja o que acontece perto de você e filtre por data, categoria e preço.", cta: "Abrir o mapa", href: "#home-discovery" },
   { key: "pix", Icon: QrCode, tone: "blue", title: "Ingresso por Pix em segundos", text: "Garanta seu lugar pagando com Pix e entre com o QR Code no celular.", cta: "Como funciona", href: "/conheca#participar" },
@@ -62,13 +66,15 @@ function EventCard({ event, reason, index, count }: { event: Evento; reason?: st
   const date = dateParts(event);
   const price = eventPrice(event);
   const sizes = count < 3 ? "(max-width: 639px) 84vw, 46vw" : "(max-width: 639px) 84vw, (max-width: 1099px) 46vw, 31vw";
-  return <article className={styles.eventCard}>
+  // Paid highlight: glow + slowly rotating gradient border (FeaturedRing), plus the sponsored "Destaque" badge.
+  return <article className={event.featured ? `${styles.eventCard} ${featuredSurface}` : styles.eventCard}>
+    {event.featured && <FeaturedRing phase={index * 2.7} />}
     <Link href={`/eventos/${encodeURIComponent(event.id)}`} className={styles.cardLink}>
       <div className={styles.eventImage}>
         <HomeEventImage banner={event.banner} category={event.category} index={index} sizes={sizes} className={styles.banner} />
         {(event.category || event.featured) && <span className={styles.imagePills}>
           {event.category && <span className={styles.categoryPill}><Tag size={13} strokeWidth={2.4} aria-hidden="true" />{event.category}</span>}
-          {event.featured && <FeaturedBadge className={styles.featuredPill} />}
+          {event.featured && <FeaturedBadge tone="ink" className="px-3 py-[7px] text-[11.5px] uppercase tracking-[0.03em] [&_svg]:size-3.5" />}
         </span>}
       </div>
       <div className={styles.eventBody}>
@@ -135,11 +141,21 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
   const suggestions = data.suggestions.slice(0, 6);
   const heroSuggestions = suggestions.slice(0, suggestions.length > 1 ? Math.min(3, suggestions.length - 1) : 1);
   const heroEventIds = new Set(heroSuggestions.map(({ event }) => event.id));
+  // Running paid highlights get their own spotlight row right after the hero. Each event appears once in the
+  // presentation (hero, then spotlight, then gallery); the map list below stays the complete, filterable catalog.
+  const spotlightEvents = loading ? [] : publicUpcoming.filter(event => event.featured && !heroEventIds.has(event.id)).slice(0, MAX_SPOTLIGHT);
+  const spotlightIds = new Set(spotlightEvents.map(event => event.id));
   const remainingSuggestions = suggestions.filter(({ event }) => !heroEventIds.has(event.id));
-  // Paid highlights lead "Mais eventos" (up to 3, by date) even when the recommender did not pick them; the list size stays the same.
+  // Paid highlights lead "Mais eventos" (up to 3, by date) when they are not already in the spotlight; the list size stays the same.
   const shownIds = new Set([...heroSuggestions, ...remainingSuggestions].map(({ event }) => event.id));
-  const featuredExtras = publicUpcoming.filter(event => event.featured && !shownIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined }));
-  const rankedGallery = prioritizeFeatured([...remainingSuggestions, ...featuredExtras].map(item => ({ ...item, featured: item.event.featured })));
+  const featuredExtras = publicUpcoming.filter(event => event.featured && !shownIds.has(event.id) && !spotlightIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined }));
+  const rankedAll = prioritizeFeatured([...remainingSuggestions, ...featuredExtras].map(item => ({ ...item, featured: item.event.featured })));
+  const rankedWithoutSpotlight = rankedAll.filter(({ event }) => !spotlightIds.has(event.id));
+  // Events moved to the spotlight leave room in "Mais eventos": refill it with other upcoming events so it keeps its size.
+  const galleryIds = new Set(rankedWithoutSpotlight.map(({ event }) => event.id));
+  const fillers = publicUpcoming.filter(event => !heroEventIds.has(event.id) && !spotlightIds.has(event.id) && !galleryIds.has(event.id)).map(event => ({ event, reason: undefined as string | undefined, featured: event.featured }));
+  // Never leave "Mais eventos" empty just to avoid a repeat: with nothing else to show it keeps the spotlight events too.
+  const rankedGallery = rankedWithoutSpotlight.length || fillers.length ? [...rankedWithoutSpotlight, ...fillers] : rankedAll;
   const gallerySuggestions = rankedGallery.slice(0, Math.max(remainingSuggestions.length, Math.min(3, rankedGallery.length)));
   const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -177,6 +193,8 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
       <div className={styles.heroStats} data-intro-step="stats"><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} /></div>
       </div>
     </section>
+
+    {spotlightEvents.length > 0 && <FeaturedSpotlight events={spotlightEvents} />}
 
     <section id="luxury-events" tabIndex={-1} className={styles.events} aria-labelledby="luxury-events-title" data-scroll-gallery data-compact={!loading && suggestions.length === 1}>
       <div className={styles.galleryPin} data-scroll-gallery-pin>
