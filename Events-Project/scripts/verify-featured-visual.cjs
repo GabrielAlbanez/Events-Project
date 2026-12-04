@@ -208,6 +208,55 @@ function checkSpotlight() {
   lacks(plain, new RegExp(SPONSORED), "no sponsored label on unpaid events");
 }
 
+// Hero carousel: info on a solid panel below the art, upright active card, story-style progress, up to 5 slides.
+function checkHeroCarousel() {
+  const source = read("components/MyComponents/home/HeroDiscovery.tsx");
+  const css = read("components/MyComponents/home/HeroDiscovery.module.css");
+  lacks(source, /styles\.tilt\b/, "no tilt wrapper around the card");
+  lacks(css, /\.tilt\b/, "tilt rule removed");
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/\.(card|slide|media|panel|carousel|stack)\b/.test(selector) && !/\.backCard\b/.test(selector)) lacks(body, /rotate|skew|perspective/, `${selector.trim()}: active card stays upright`);
+    if (/\.backCard\b/.test(selector)) for (const [, deg] of body.matchAll(/rotate\((-?[\d.]+)deg\)/g)) assert.ok(Math.abs(Number(deg)) <= 2, "stacked back cards lean at most 2deg");
+  }
+  has(css, /\.panel \{[^}]*background:rgb\(11 13 22\)/, "info panel is solid");
+  lacks(css.match(/\.panel \{[^}]*\}/)[0], /position:absolute/, "info panel is in flow, below the artwork");
+  has(source, /onAnimationEnd=\{animation => \{ if \(animation\.target === animation\.currentTarget && playing\) move\(1\); \}\}/, "autoplay advances when the active segment's timer ends");
+  has(source, /data-mode=\{reduced \? "static" : playing \? "playing" : "paused"\}/, "reduced motion: no autoplay, paused keeps elapsed time");
+
+  const { HeroCarousel } = component("components/MyComponents/home/HeroDiscovery.tsx");
+  const slides = [event("a", { featured: true, isFree: false, priceCents: 4500 }), event("b"), event("c"), event("d")];
+  const html = renderToStaticMarkup(React.createElement(HeroCarousel, { events: slides, reasons: { a: "Perto de um evento que você salvou" }, loading: false, loadError: false, onExplore() {} }));
+  for (const [position, item] of slides.entries()) assert.ok(html.includes(`aria-label="Ir para o evento ${position + 1}: ${item.nome}"`), `segment ${position + 1} is a labelled button`);
+  assert.equal((html.match(/aria-current="true"/g) || []).length, 1, "exactly one active segment");
+  has(html, /<button[^>]*aria-label="Ir para o evento 1: Evento a"[^>]*aria-current="true"/, "first segment is current");
+  has(html, /<div class="media"><img[^>]*\/><\/div><div class="panel">/, "artwork alone in the media box; text starts in the panel below");
+  const panel = html.slice(html.indexOf('<div class="panel">'));
+  has(panel, /<h2 class="title">Evento a<\/h2>/, "title in the panel");
+  has(panel, /class="priceChip"[^>]*>R\$\s?45<\/span>/, "price chip in the panel");
+  has(panel, /Perto de um evento que você salvou/, "recommendation reason shown in the panel");
+  assert.equal((html.match(/class="backCard"/g) || []).length, 2, "two decorative cards peek behind (and preload the next art)");
+  has(html, /class="backCard" data-depth="1" aria-hidden="true"/, "back cards are decorative");
+  has(html, /aria-label="Evento anterior"/); has(html, /aria-label="Próximo evento"/); has(html, /aria-live="polite"/);
+  has(html, /role="region" aria-label="Eventos em destaque" aria-roledescription="carrossel"/);
+  const free = renderToStaticMarkup(React.createElement(HeroCarousel, { events: [event("z")], loading: false, loadError: false, onExplore() {} }));
+  has(free, /class="priceChip" data-free="true">Grátis</, "free events get a Grátis chip");
+  lacks(free, /Ir para o evento|class="backCard"/, "single slide: no progress or stack");
+
+  // Up to 5 hero slides, while "Mais eventos" keeps at least 3 cards when the agenda has enough events.
+  const { LuxuryHomePresentation } = component("components/MyComponents/home/LuxuryHomePresentation.tsx");
+  const render = () => renderToStaticMarkup(React.createElement(LuxuryHomePresentation, { events: suggestions, loading: false, loadError: false, scrollContainer: { current: null }, period: "todos", periodLinks: [], onPeriodChange() {}, onQuickSearch() {}, searchValue: "", categoryValue: "" }));
+  const heroLabels = (page) => [...page.slice(0, page.indexOf('id="luxury-events"')).matchAll(/aria-label="Ir para o evento \d+: Evento ([^"]+)"/g)].map((match) => match[1]);
+  const galleryIds = (page) => [...page.slice(page.indexOf('id="luxury-events"')).matchAll(/href="\/eventos\/([^"]+)"/g)].map((match) => match[1]);
+  suggestions = Array.from({ length: 12 }, (_, index) => event(`q${index}`, index === 2 ? { featured: true } : {}));
+  const busy = render();
+  assert.deepEqual(heroLabels(busy), ["q2", "q0", "q1", "q3", "q4"], "5 hero slides, paid highlight first");
+  assert.deepEqual(galleryIds(busy), ["q5", "q6", "q7"], "gallery keeps 3 cards");
+  suggestions = Array.from({ length: 4 }, (_, index) => event(`s${index}`));
+  const few = render();
+  assert.equal(heroLabels(few).length, 0, "4 events: a single hero slide (no progress)");
+  assert.deepEqual(galleryIds(few), ["s1", "s2", "s3"], "4 events: gallery keeps 3 cards");
+}
+
 (async () => {
   checkBadge();
   checkEverySurfaceLabelled();
@@ -216,5 +265,6 @@ function checkSpotlight() {
   await checkDetailFailSafe();
   checkPreview();
   checkSpotlight();
+  checkHeroCarousel();
   console.log("verify-featured-visual: OK");
 })().catch((error) => { console.error(error); process.exit(1); });

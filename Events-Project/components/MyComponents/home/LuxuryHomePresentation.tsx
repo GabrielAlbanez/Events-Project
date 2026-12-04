@@ -47,6 +47,28 @@ function Highlight({ children }: { children: ReactNode }) {
 
 /** Running paid highlights shown in the home spotlight row (the rest still lead "Mais eventos"). */
 const MAX_SPOTLIGHT = 12;
+/** Hero slides: up to 5, while "Mais eventos" keeps at least 3 cards whenever the agenda has enough events. */
+const MAX_HERO_SLIDES = 5;
+const MIN_GALLERY_CARDS = 3;
+
+/**
+ * How many suggestions open the hero. With 4+ suggestions it grows (up to 5) only while at least 3 other upcoming
+ * events remain for "Mais eventos"; running paid highlights do not count, since they go to the spotlight row.
+ * With fewer suggestions it keeps the previous split (one event stays for the gallery when possible).
+ */
+function heroSlideCount(suggestions: { event: Evento }[], upcoming: Evento[]): number {
+  if (suggestions.length < 4) return suggestions.length > 1 ? Math.min(3, suggestions.length - 1) : 1;
+  const pool = new Map<string, Evento>();
+  for (const { event } of suggestions) pool.set(event.id, event);
+  for (const event of upcoming) if (!pool.has(event.id)) pool.set(event.id, event);
+  for (let count = Math.min(MAX_HERO_SLIDES, suggestions.length); count > 1; count--) {
+    const hero = new Set(suggestions.slice(0, count).map(({ event }) => event.id));
+    let left = 0;
+    for (const event of pool.values()) if (!hero.has(event.id) && !event.featured) left++;
+    if (left >= MIN_GALLERY_CARDS) return count;
+  }
+  return Math.max(1, Math.min(MAX_HERO_SLIDES, suggestions.length - MIN_GALLERY_CARDS));
+}
 
 const FEATURES = [
   { key: "map", Icon: MapIcon, tone: "lime", title: "Descubra no mapa", text: "Veja o que acontece perto de você e filtre por data, categoria e preço.", cta: "Abrir o mapa", href: "#home-discovery" },
@@ -139,7 +161,9 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
     }).map(event => [event.id, event])).values());
   }, [events]);
   const suggestions = data.suggestions.slice(0, 6);
-  const heroSuggestions = suggestions.slice(0, suggestions.length > 1 ? Math.min(3, suggestions.length - 1) : 1);
+  // Paid highlights open the hero; the selection still follows the recommendation order, so the spotlight row keeps the others.
+  const heroSuggestions = prioritizeFeatured(suggestions.slice(0, heroSlideCount(suggestions, publicUpcoming)).map(item => ({ ...item, featured: item.event.featured })), MAX_HERO_SLIDES);
+  const heroReasons: Partial<Record<string, string>> | undefined = authenticated ? Object.fromEntries(heroSuggestions.map(({ event, reason }) => [event.id, reason])) : undefined;
   const heroEventIds = new Set(heroSuggestions.map(({ event }) => event.id));
   // Running paid highlights get their own spotlight row right after the hero. Each event appears once in the
   // presentation (hero, then spotlight, then gallery); the map list below stays the complete, filterable catalog.
@@ -188,7 +212,7 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
         <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
       </div>
       <m.div className={styles.heroShowcase} aria-busy={loading} data-intro-step="showcase">
-        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} loading={loading} loadError={loadError} onExplore={navigate} />}
+        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} />}
       </m.div>
       <div className={styles.heroStats} data-intro-step="stats"><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} /></div>
       </div>
