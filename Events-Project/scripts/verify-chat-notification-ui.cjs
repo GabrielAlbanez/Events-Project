@@ -47,12 +47,15 @@ assert.match(banners, /<ProfileAvatar [^>]*src=\{item\.image\}/);
 assert.match(banners, /<ProfileAvatar [^>]*name=\{item\.title\}/);
 assert.match(banners, /<ProfileAvatar [^>]*\bdecorative\b/);
 assert.match(banners, /fallbackClassName="[^"]*bg-cta[^"]*text-cta-foreground/);
-assert.match(banners, /<span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary\/10 text-brand">\s*<Bell className="size-4" aria-hidden="true" \/>/, "non-chat banner icon unchanged");
+// iOS-style banners: the EventMap app mark sits in the header; only chat notices add the sender avatar on the right.
+assert.match(banners, /<NotificationAppMark /, "banner header shows the app mark");
+assert.match(banners, /isChatNotification\(item\) \? \(\s*<ProfileAvatar [\s\S]*?\) : null\}/, "non-chat banners have no avatar");
 assert.match(banners, /line-clamp-2 break-words/, "banner message clamps to 2 lines");
 
-// 4) Bell renders items only through the list and banners above.
+// 4) Bell renders items through the notification center and the banners above.
 const bell = read("components/MyComponents/NotificationBell.tsx");
-assert.match(bell, /<NotificationList compact items=\{items\}/);
+assert.match(bell, /<NotificationCenter count=\{count\} items=\{items\}/);
+assert.match(read("components/MyComponents/notifications/NotificationCenter.tsx"), /<NotificationIcon item=\{item\} \/>/, "center rows reuse the chat-aware icon");
 assert.match(bell, /<NotificationBanners items=/);
 // A chat notice is rewritten in place (same id, newer createdAt): dedupe banners by id + createdAt so each new message is announced.
 assert.match(bell, /const fresh = recent\.filter\(item => !item\.readAt && !seen\.has\(`\$\{item\.id\}:\$\{item\.createdAt\}`\)\);/, "bell checks seen by id + createdAt");
