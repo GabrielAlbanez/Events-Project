@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { toast } from "react-toastify";
-import { AlertCircle, BarChart3, CheckCircle2, Clock3, Copy, Loader2, MapPin, Minus, Sparkles, TrendingDown, TrendingUp, XCircle } from "lucide-react";
+import { AlertCircle, ArrowRight, BarChart3, CheckCircle2, Clock3, Copy, FileText, Loader2, MapPin, Minus, Sparkles, TrendingDown, TrendingUp, XCircle } from "lucide-react";
 import { cancelPromotionOrder, createPromotionOrder, getPromotionOverview, markPromotionPaid } from "@/app/(actions)/promotions/action";
 import type { PromotionHighlightResult, PromotionOverview, PromotionView } from "@/lib/services/promotions";
-import { PROMOTION_NOTE_MAX, formatPromotionAmount, formatPromotionDate, isCourtesyPromotion, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
+import { PROMOTION_NOTE_MAX, STALE_PROMOTION_ORDER_HOURS, formatPromotionAmount, formatPromotionDate, isCourtesyPromotion, isStalePromotionOrder, promotionStatusLabels, type PromotionPackageId } from "@/lib/promotions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FeaturedComparison, type FeaturedPreviewEvent } from "@/components/MyComponents/featured/FeaturedPreview";
+import { changeTone, comparisonSentence, formatChange, numberFormat, promotionResultRows } from "./promotionResultFormat";
 
 type Busy = "create" | "paid" | "cancel" | null;
 const loadError = "Não foi possível carregar o destaque deste evento. Tente novamente.";
@@ -33,6 +34,9 @@ function StatusPill({ item }: { item: Pick<PromotionView, "status" | "startsAt" 
   return <span className={"inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold " + tone}>{label}</span>;
 }
 
+/** A highlight report exists from its first day on (ACTIVE and already started, running or ended). */
+const hasStarted = (item: Pick<PromotionView, "status" | "startsAt">) => item.status === "ACTIVE" && item.startsAt != null && new Date(item.startsAt).getTime() <= Date.now();
+
 const paymentSteps = ["Pague o Pix", "Clique em “Já paguei”", "Aprovação"] as const;
 
 /** Where the order is in the manual Pix flow. Step 2 is easy to forget, so it stays visible until the admin decides. */
@@ -55,29 +59,20 @@ function PaymentSteps({ current }: { current: 1 | 2 | 3 }) {
   );
 }
 
-const numberFormat = new Intl.NumberFormat("pt-BR");
-/** EventMetric day keys are already calendar days (YYYY-MM-DD): format them without timezone conversion. */
-const formatDayKey = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
-
 function ChangeBadge({ value }: { value: number | null }) {
   if (value == null) return <span className="text-xs text-muted-foreground">Sem base de comparação</span>;
   const up = value > 0, down = value < 0;
   const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
-  const tone = up ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200" : down ? "bg-destructive/10 text-red-700 dark:text-red-300" : "bg-muted text-muted-foreground";
-  const label = `${up ? "+" : down ? "−" : ""}${numberFormat.format(Math.abs(value))}%`;
   return (
-    <span className={"inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold " + tone}>
-      <Icon className="size-3.5" aria-hidden="true" />{label}
+    <span className={"inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold " + changeTone(value)}>
+      <Icon className="size-3.5" aria-hidden="true" />{formatChange(value)}
       <span className="sr-only">{up ? "de aumento" : down ? "de queda" : "sem variação"} em relação ao período anterior</span>
     </span>
   );
 }
 
-function HighlightResult({ result, unavailable }: { result: PromotionHighlightResult | null; unavailable: boolean }) {
-  const rows = result ? [
-    { label: "Visualizações", during: result.during.views, before: result.before.views, change: result.change.views },
-    { label: "Cliques em ingressos", during: result.during.ticketClicks, before: result.before.ticketClicks, change: result.change.ticketClicks },
-  ] : [];
+function HighlightResult({ eventId, result, unavailable }: { eventId: string; result: PromotionHighlightResult | null; unavailable: boolean }) {
+  const rows = result ? promotionResultRows(result) : [];
   return (
     <section aria-labelledby="result-title" className="rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -93,7 +88,7 @@ function HighlightResult({ result, unavailable }: { result: PromotionHighlightRe
       {unavailable || !result ? (
         <p role="status" className="mt-4 rounded-xl border border-amber-300/50 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">Não foi possível carregar o resultado agora. Tente novamente em alguns minutos.</p>
       ) : !result.hasData ? (
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">Ainda não há visualizações nem cliques registrados neste período ou nos dias anteriores ao destaque. Os números aparecem aqui conforme o público interage com o evento.</p>
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">Ainda não há visualizações, cliques, inscrições nem check-ins registrados neste período ou nos dias anteriores ao destaque. Os números aparecem aqui conforme o público interage com o evento.</p>
       ) : (
         <>
           <dl className="mt-5 divide-y border-y">
@@ -106,10 +101,15 @@ function HighlightResult({ result, unavailable }: { result: PromotionHighlightRe
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            {result.running ? "Destaque em andamento: comparamos os dias até hoje" : "Comparamos os dias do destaque"} ({formatDayKey(result.during.from)} a {formatDayKey(result.during.to)}) com os {result.comparedDays} {result.comparedDays === 1 ? "dia imediatamente anterior" : "dias imediatamente anteriores"} ({formatDayKey(result.before.from)} a {formatDayKey(result.before.to)}).
-          </p>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">{comparisonSentence(result)}</p>
         </>
+      )}
+      {result && (
+        <div className="mt-4 flex justify-end">
+          <Button asChild variant="outline" className="min-h-11 w-full sm:w-auto">
+            <Link href={`/myEvents/${encodeURIComponent(eventId)}/destaque/${encodeURIComponent(result.promotionId)}`}><FileText aria-hidden="true" />Ver relatório completo<ArrowRight aria-hidden="true" /></Link>
+          </Button>
+        </div>
       )}
     </section>
   );
@@ -158,14 +158,16 @@ export default function PromoteEventPanel({ eventId, preview }: { eventId: strin
     }
   };
 
-  const copyPixKey = async (key: string) => {
+  const copyText = async (value: string, success: string, failure: string) => {
     try {
-      await navigator.clipboard.writeText(key);
-      toast.success("Chave Pix copiada.", { role: "status" });
+      await navigator.clipboard.writeText(value);
+      toast.success(success, { role: "status" });
     } catch {
-      toast.error("Não foi possível copiar. Selecione a chave e copie manualmente.");
+      toast.error(failure);
     }
   };
+  const copyPixKey = (key: string) => copyText(key, "Chave Pix copiada.", "Não foi possível copiar. Selecione a chave e copie manualmente.");
+  const copyOrderCode = (code: string) => copyText(code, "Identificador copiado.", "Não foi possível copiar. Selecione o identificador e copie manualmente.");
 
   const submitPaid = (event: FormEvent<HTMLFormElement>, promotionId: string) => {
     event.preventDefault();
@@ -218,7 +220,7 @@ export default function PromoteEventPanel({ eventId, preview }: { eventId: strin
               </div>
             )}
 
-            {(overview.result || overview.resultUnavailable) && <HighlightResult result={overview.result} unavailable={overview.resultUnavailable} />}
+            {(overview.result || overview.resultUnavailable) && <HighlightResult eventId={overview.event.id} result={overview.result} unavailable={overview.resultUnavailable} />}
 
             {rejected && !open && (
               <div role="status" className="flex items-start gap-3 rounded-2xl border border-destructive/25 bg-destructive/5 p-4">
@@ -233,11 +235,14 @@ export default function PromoteEventPanel({ eventId, preview }: { eventId: strin
                 <PaymentSteps current={1} />
                 <dl className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div className="rounded-xl border bg-background p-4"><dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Valor</dt><dd className="mt-1 text-2xl font-semibold tracking-tight">{formatPromotionAmount(open.amountCents)}</dd></div>
-                  <div className="rounded-xl border bg-background p-4"><dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Identificador do pedido</dt><dd className="mt-1 font-mono text-2xl font-semibold tracking-wider">{open.code}</dd><dd className="mt-1 text-xs text-muted-foreground">Escreva na descrição do Pix.</dd></div>
+                  <div className="rounded-xl border bg-background p-4"><dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Identificador do pedido</dt><dd className="mt-1 flex flex-wrap items-center gap-3"><span className="select-all font-mono text-2xl font-semibold tracking-wider">{open.code}</span><Button type="button" variant="outline" size="sm" className="min-h-11" aria-label={`Copiar identificador ${open.code}`} onClick={() => void copyOrderCode(open.code)}><Copy className="size-4" aria-hidden="true" />Copiar</Button></dd><dd className="mt-1 text-xs text-muted-foreground">Cole o identificador na descrição do Pix para confirmarmos mais rápido.</dd></div>
                   {overview.payment ? <>
                     <div className="rounded-xl border bg-background p-4 sm:col-span-2"><dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Chave Pix</dt><dd className="mt-1 flex flex-wrap items-center gap-3"><span className="min-w-0 select-all break-all font-mono text-base">{overview.payment.key}</span><Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => void copyPixKey(overview.payment!.key)}><Copy className="size-4" aria-hidden="true" />Copiar chave</Button></dd><dd className="mt-2 text-sm text-muted-foreground">Favorecido: {overview.payment.name}</dd></div>
                   </> : <div role="status" className="rounded-xl border border-amber-300/50 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 sm:col-span-2">Pagamento indisponível no momento. Os dados do Pix voltam a aparecer aqui assim que forem configurados.</div>}
                 </dl>
+                {isStalePromotionOrder(open.createdAt, new Date()) && (
+                  <p role="status" className="mt-5 flex items-start gap-2 rounded-xl border border-amber-300/50 bg-amber-50 p-3 text-sm leading-6 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"><Clock3 className="mt-1 size-4 shrink-0" aria-hidden="true" /><span>Seu pedido está aberto há mais de {STALE_PROMOTION_ORDER_HOURS} horas. Se você já fez o Pix, clique em “Já paguei” para entrarmos na fila de confirmação. Se desistiu, cancele o pedido.</span></p>
+                )}
                 <form className="mt-5 space-y-3" onSubmit={(event) => submitPaid(event, open.id)}>
                   <label htmlFor="payer-note" className="block text-sm font-medium">Observação <span className="font-normal text-muted-foreground">(opcional)</span></label>
                   <Textarea id="payer-note" value={note} maxLength={PROMOTION_NOTE_MAX} onChange={(event) => setNote(event.target.value)} placeholder="Ex.: nome de quem pagou ou ID da transação" aria-describedby="payer-note-count" className="min-h-20" />
@@ -290,7 +295,10 @@ export default function PromoteEventPanel({ eventId, preview }: { eventId: strin
                   {overview.history.map((item) => (
                     <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                       <div className="min-w-0"><p className="text-sm font-medium"><span className="font-mono">{item.code}</span> · {item.days} dias · {isCourtesyPromotion(item.packageId) ? "Cortesia do EventMap" : formatPromotionAmount(item.amountCents)}</p><p className="text-xs text-muted-foreground">{item.status === "ACTIVE" && item.endsAt ? `${item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}até ${formatPromotionDate(item.endsAt)}` : `Criado em ${formatPromotionDate(item.createdAt)}`}</p></div>
-                      <StatusPill item={item} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hasStarted(item) && <Link href={`/myEvents/${encodeURIComponent(overview.event.id)}/destaque/${encodeURIComponent(item.id)}`} aria-label={`Relatório do pedido ${item.code}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-brand hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><FileText className="size-4" aria-hidden="true" />Relatório</Link>}
+                        <StatusPill item={item} />
+                      </div>
                     </li>
                   ))}
                 </ul>

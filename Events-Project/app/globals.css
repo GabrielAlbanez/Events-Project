@@ -648,3 +648,53 @@ body {
 @keyframes em-center-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes em-center-tab-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .em-center-panel, .em-center-backdrop, .em-center-tab { animation: none; } }
+
+/* Highlight report (/myEvents/[id]/destaque/[promotionId]): only the report goes to paper, in light colors. */
+@media print {
+  body:has([data-print-report]) {
+    background: #fff !important;
+  }
+
+  /* Site chrome: portals and toasts at body level, header/footer around <main>, skip link, sidebar and bottom nav beside the shell. */
+  body:has([data-print-report]) > :not(:has([data-print-report])),
+  body:has([data-print-report]) :has(> #conteudo) > :not(#conteudo),
+  body:has([data-print-report]) :has(> * > #conteudo) > :not(:has(#conteudo)) {
+    display: none !important;
+  }
+
+  /* The shell scrolls inside a 100dvh box on screen; on paper it must grow so every page prints. */
+  body:has([data-print-report]) :has(> #conteudo) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body:has([data-print-report]) #conteudo {
+    min-height: 0 !important;
+  }
+
+  .dark [data-print-report] {
+    color-scheme: light;
+    --background: 0 0% 100%;
+    --foreground: 220 31.91% 9.22%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 31.91% 9.22%;
+    --muted: 217.5 44.44% 96.47%;
+    --muted-foreground: 217.5 15.24% 41.18%;
+    --border: 216.67 34.62% 89.8%;
+    --brand: 226.58 100% 57.06%;
+    --em-highlight-ink: #4E7A00;
+  }
+
+  [data-print-report] {
+    color: hsl(var(--foreground));
+    background: #fff !important;
+  }
+
+  .dark [data-print-report] [class*="dark:text-"] {
+    color: hsl(var(--foreground)) !important;
+  }
+
+  .dark [data-print-report] [class*="dark:bg-"] {
+    background: transparent !important;
+  }
+}

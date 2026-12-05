@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { toast } from "react-toastify";
-import { AlertCircle, CheckCircle2, Gift, Inbox, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileText, Gift, Inbox, Loader2, Sparkles } from "lucide-react";
 import { endCourtesyPromotion, listPromotionReview, reviewPromotion } from "@/app/(actions)/promotions/action";
 import type { PromotionActiveItem, PromotionQueueItem } from "@/lib/services/promotions";
 import { PROMOTION_REASON_MAX, STALE_PROMOTION_ORDER_HOURS, formatPromotionAmount, formatPromotionDate, isStalePromotionOrder } from "@/lib/promotions";
@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 
 const loadError = "Não foi possível carregar os destaques. Confira suas permissões e tente novamente.";
+/** Background refresh while the tab is visible, so new orders show up without pressing "Atualizar". */
+const AUTO_REFRESH_MS = 60_000;
 const dateTime = (value: string) => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(value));
 
 export default function AdminPromotions() {
@@ -29,23 +31,42 @@ export default function AdminPromotions() {
   const [actionError, setActionError] = useState("");
   const [endingId, setEndingId] = useState<string | null>(null);
   const request = useRef(0);
+  const inFlight = useRef(false);
 
-  const load = useCallback(async () => {
+  // silent: background refresh. It never overlaps a running load, shows no skeleton and keeps the current lists on failure.
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true;
+    if (silent && inFlight.current) return;
     const id = ++request.current;
-    setLoading(true); setError("");
+    inFlight.current = true;
+    if (!silent) { setLoading(true); setError(""); }
     try {
       const result = await listPromotionReview();
       if (id !== request.current) return;
-      if (!result.success) { setError(result.message === "Acesso negado." ? loadError : result.message); return; }
+      if (!result.success) { if (!silent) setError(result.message === "Acesso negado." ? loadError : result.message); return; }
+      setError("");
       setQueue(result.data.queue); setUnpaid(result.data.unpaid); setActive(result.data.active);
     } catch {
-      if (id === request.current) setError(loadError);
+      if (id === request.current && !silent) setError(loadError);
     } finally {
-      if (id === request.current) setLoading(false);
+      if (id === request.current) { inFlight.current = false; setLoading(false); }
     }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Reload when the tab comes back (focus or visibility) and every minute while it is visible.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void load({ silent: true }); };
+    const timer = window.setInterval(refresh, AUTO_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [load]);
 
   const decide = async (item: PromotionQueueItem, decision: "confirm" | "reject") => {
     if (busyId) return;
@@ -191,6 +212,7 @@ export default function AdminPromotions() {
                 <ul className="mt-3 divide-y">
                   {active.map((item) => {
                     const scheduled = item.startsAt != null && new Date(item.startsAt).getTime() > Date.now();
+                    const started = item.startsAt != null && !scheduled;
                     return (
                       <li key={item.id} className="py-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -200,6 +222,7 @@ export default function AdminPromotions() {
                               {!scheduled && <CheckCircle2 className="size-3.5" aria-hidden="true" />}
                               {scheduled && item.startsAt ? `De ${formatPromotionDate(item.startsAt)} ` : ""}{item.endsAt ? `até ${formatPromotionDate(item.endsAt)}` : ""}
                             </span>
+                            {started && <Link href={`/myEvents/${encodeURIComponent(item.event.id)}/destaque/${encodeURIComponent(item.id)}`} aria-label={`Relatório do destaque de ${item.event.nome}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-brand hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><FileText className="size-4" aria-hidden="true" />Relatório</Link>}
                             {item.courtesy && endingId !== item.id && (
                               <Button type="button" variant="outline" size="sm" className="min-h-11" disabled={Boolean(busyId)} aria-label={`Encerrar cortesia de ${item.event.nome}`} onClick={() => setEndingId(item.id)}>Encerrar</Button>
                             )}
