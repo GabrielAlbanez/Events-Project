@@ -234,6 +234,13 @@ export async function createPromotionOrder(rawInput: unknown, resolveCurrentUser
         data: { eventId: event.id, userId: user.id, packageId: pack.id, days: pack.days, amountCents: pack.amountCents },
         select: viewSelect,
       });
+      // Admins hear about the order at once: if the Pix arrives before "Já paguei", it can be confirmed from the unpaid list.
+      const admins = await tx.user.findMany({ where: { role: "ADMIN", suspendedAt: null }, select: { id: true } });
+      await createNotifications(tx, admins.map((admin) => notificationCopy({
+        userId: admin.id, type: "ADMIN" as const, href: "/admin/destaques", groupKey: `promotion-new:${created.id}`,
+        title: "Novo pedido de destaque",
+        message: `${event.nome} · ${pack.days} dias · ${formatPromotionAmount(pack.amountCents)} · pedido ${shortPromotionCode(created.id)} · aguardando Pix`,
+      })));
       return { success: true as const, message: "Pedido criado. Faça o Pix e avise quando pagar.", data: toView(created) };
     }, { isolationLevel: "Serializable" });
   } catch {

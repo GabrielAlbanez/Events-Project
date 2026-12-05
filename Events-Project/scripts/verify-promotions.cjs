@@ -243,7 +243,12 @@ async function checkService() {
   assert.equal(created.success, true, created.message);
   const order = db.eventPromotion.rows[0];
   assert.deepEqual([order.days, order.amountCents, order.status, order.userId], [7, 5900, "PENDING_PAYMENT", "owner"], "price and days come from the server");
+  const newOrderNotices = db.notification.rows.filter((row) => row.groupKey === `promotion-new:${order.id}`);
+  assert.deepEqual(newOrderNotices.map((row) => [row.userId, row.type, row.href]), [["admin", "ADMIN", "/admin/destaques"]], "admins hear about a new order right away, so a Pix can be confirmed before \"Já paguei\"");
+  assert.match(newOrderNotices[0].message, new RegExp(order.id.slice(0, 8).toUpperCase()), "the notice carries the order code to match the Pix");
+  assert.equal(newOrderNotices[0].message.includes("@"), false, "no contact data in the notice");
   assert.equal((await service.createPromotionOrder({ eventId: "event-1", packageId: "3d" }, owner, clock)).success, false, "one open order per event");
+  assert.equal(db.notification.rows.filter((row) => String(row.groupKey).startsWith("promotion-new:")).length, 1, "a refused order notifies nobody");
 
   assert.equal((await service.markPromotionPaid({ promotionId: order.id, note: "x".repeat(201) }, owner, clock)).success, false, "note up to 200 characters");
   assert.equal((await service.markPromotionPaid({ promotionId: order.id }, stranger, clock)).success, false, "only the requester confirms payment");
