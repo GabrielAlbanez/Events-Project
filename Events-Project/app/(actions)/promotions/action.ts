@@ -59,3 +59,8 @@ export async function grantPromotion(input: GrantPromotionInput) {
 export async function endCourtesyPromotion(input: EndCourtesyPromotionInput) {
   return promotions.endCourtesyPromotion(input, resolveAdmin);
 }
+
+/** One-page result of a started highlight: the event owner or an admin (read-only, impersonation allowed). */
+export async function getPromotionReport(eventId: string, promotionId: string) {
+  return promotions.getPromotionReport(eventId, promotionId, resolveViewer, resolveAdmin);
+}

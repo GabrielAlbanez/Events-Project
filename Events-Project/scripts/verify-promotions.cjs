@@ -57,6 +57,7 @@ function checkActiveWindow(lib) {
   assert.equal(lib.isPromotionActive({ ...active, startsAt: active.startsAt.toISOString(), endsAt: active.endsAt.toISOString() }, NOW), true, "serialized dates");
 }
 
+const pickChange = (change) => ({ views: change.views, ticketClicks: change.ticketClicks });
 function checkResultSummary(lib) {
   const window = { startsAt: new Date("2099-03-05T15:00:00.000Z"), endsAt: new Date("2099-03-12T15:00:00.000Z") };
   const metrics = [
@@ -75,7 +76,7 @@ function checkResultSummary(lib) {
   assert.deepEqual([running.during.from, running.during.to, running.before.from, running.before.to], ["2099-03-05", "2099-03-10", "2099-02-27", "2099-03-04"]);
   assert.deepEqual([running.during.views, running.during.ticketClicks], [45, 4], "future days are ignored while running");
   assert.deepEqual([running.before.views, running.before.ticketClicks], [30, 2], "days older than the baseline are ignored");
-  assert.deepEqual(running.change, { views: 50, ticketClicks: 100 });
+  assert.deepEqual(pickChange(running.change), { views: 50, ticketClicks: 100 });
   assert.equal(running.hasData, true);
 
   const ended = lib.summarizePromotionResult({ startsAt: window.startsAt.toISOString(), endsAt: window.endsAt.toISOString() }, metrics, new Date("2099-04-01T00:00:00.000Z"));
@@ -85,14 +86,34 @@ function checkResultSummary(lib) {
   assert.equal(ended.during.views, 45 + 999);
 
   const noBaseline = lib.summarizePromotionResult(window, [{ day: "2099-03-06", views: 7, ticketClicks: 0 }], NOW);
-  assert.deepEqual(noBaseline.change, { views: null, ticketClicks: null }, "never divides by zero");
+  assert.deepEqual(pickChange(noBaseline.change), { views: null, ticketClicks: null }, "never divides by zero");
   assert.equal(noBaseline.hasData, true);
   const drop = lib.summarizePromotionResult(window, [{ day: "2099-03-03", views: 40, ticketClicks: 4 }, { day: "2099-03-06", views: 10, ticketClicks: 4 }], NOW);
-  assert.deepEqual(drop.change, { views: -75, ticketClicks: 0 });
+  assert.deepEqual(pickChange(drop.change), { views: -75, ticketClicks: 0 });
   const empty = lib.summarizePromotionResult(window, [], NOW);
   assert.equal(empty.hasData, false);
   assert.deepEqual([empty.during.views, empty.before.views], [0, 0]);
-  assert.deepEqual(empty.change, { views: null, ticketClicks: null });
+  assert.deepEqual(empty.change, { views: null, ticketClicks: null, registrations: null, waitlist: null, checkIns: null });
+  assert.deepEqual([empty.during.registrations, empty.during.waitlist, empty.during.checkIns], [0, 0, 0], "no sign-ups given: zero counts, no change");
+
+  // Funnel: sign-ups (confirmed or checked in) and waitlist by sign-up day, check-ins by check-in day, in the same UTC buckets.
+  const signups = [
+    { status: "CONFIRMED", createdAt: new Date("2099-03-03T12:00:00.000Z"), checkedInAt: null },
+    { status: "CONFIRMED", createdAt: "2099-03-04T23:30:00.000Z", checkedInAt: null },
+    { status: "CONFIRMED", createdAt: new Date("2099-03-06T12:00:00.000Z"), checkedInAt: null },
+    { status: "CHECKED_IN", createdAt: new Date("2099-03-07T12:00:00.000Z"), checkedInAt: new Date("2099-03-10T09:00:00.000Z") },
+    { status: "WAITLISTED", createdAt: new Date("2099-03-08T12:00:00.000Z"), checkedInAt: null },
+    { status: "CANCELLED", createdAt: new Date("2099-03-08T12:00:00.000Z"), checkedInAt: null },
+    { status: "CONFIRMED", createdAt: new Date("2099-02-20T12:00:00.000Z"), checkedInAt: null },
+    { status: "CONFIRMED", createdAt: new Date("2099-03-11T12:00:00.000Z"), checkedInAt: null },
+    { status: "CONFIRMED", createdAt: "not-a-date", checkedInAt: null },
+  ];
+  const funnel = lib.summarizePromotionResult(window, metrics, NOW, signups);
+  assert.deepEqual([funnel.during.registrations, funnel.during.waitlist, funnel.during.checkIns], [2, 1, 1], "cancelled, future and invalid dates are ignored");
+  assert.deepEqual([funnel.before.registrations, funnel.before.waitlist, funnel.before.checkIns], [2, 0, 0], "days older than the baseline are ignored");
+  assert.deepEqual(funnel.change, { views: 50, ticketClicks: 100, registrations: 0, waitlist: null, checkIns: null });
+  assert.equal(funnel.during.views, 45, "metrics are unchanged by sign-ups");
+  assert.equal(lib.summarizePromotionResult(window, [], NOW, [signups[2]]).hasData, true, "a sign-up alone is data");
 
   assert.equal(lib.summarizePromotionResult(window, metrics, new Date("2099-03-01T00:00:00.000Z")), null, "not started yet");
   assert.equal(lib.summarizePromotionResult({ startsAt: null, endsAt: null }, metrics, NOW), null);
@@ -183,7 +204,7 @@ function freshDb() {
   const users = [{ id: "owner", role: "PROMOTER", name: "Org", email: "org@example.test", suspendedAt: null }, { id: "admin", role: "ADMIN", name: "Admin", email: "admin@example.test", suspendedAt: null }];
   const notifications = [];
   const store = {
-    events: table(events), user: table(users), notification: table(notifications), eventMetric: table([]), communitySignal: table([]),
+    events: table(events), user: table(users), notification: table(notifications), eventMetric: table([]), communitySignal: table([]), eventRegistration: table([]),
   };
   store.eventPromotion = table([], {
     event: (row) => events.find((event) => event.id === row.eventId) ?? null,
@@ -366,6 +387,32 @@ async function checkService() {
   assert.equal(result.change.views, 50);
   assert.equal(result.change.ticketClicks, 200);
   assert.equal(JSON.stringify(withResult.data).includes("500"), false, "other events' metrics never leave the server");
+
+  // One-page report of a started highlight: owner or admin only, with the sign-up funnel of this event alone.
+  db.eventRegistration.rows.push(
+    { eventId: "event-1", status: "CONFIRMED", createdAt: new Date("2099-03-10T10:00:00.000Z"), checkedInAt: null },
+    { eventId: "event-1", status: "WAITLISTED", createdAt: new Date("2099-03-09T10:00:00.000Z"), checkedInAt: null },
+    { eventId: "event-other", status: "CONFIRMED", createdAt: new Date("2099-03-10T10:00:00.000Z"), checkedInAt: null },
+  );
+  const report = await service.getPromotionReport("event-1", order.id, owner, notAdmin, clock);
+  assert.equal(report.success, true, report.message);
+  assert.deepEqual([report.data.event.id, report.data.event.nome], ["event-1", "Festival de Inverno"]);
+  assert.deepEqual([report.data.promotion.id, report.data.promotion.code, report.data.promotion.courtesy], [order.id, withResult.data.result.code, false]);
+  assert.equal(report.data.resultUnavailable, false);
+  const reportResult = report.data.result;
+  assert.deepEqual([reportResult.during.views, reportResult.during.registrations, reportResult.during.waitlist], [12, 1, 0], "other events' sign-ups are not counted");
+  assert.deepEqual([reportResult.before.views, reportResult.before.registrations, reportResult.before.waitlist], [8, 0, 1]);
+  assert.deepEqual([reportResult.change.registrations, reportResult.change.waitlist], [null, -100]);
+  assert.equal(JSON.stringify(report.data).includes("@"), false, "no contact data in the report");
+  assert.equal((await service.getPromotionOverview("event-1", owner, clock)).data.result.during.registrations, 1, "the highlight card gets the funnel too");
+  assert.equal((await service.getPromotionReport("event-1", order.id, stranger, admin, clock)).success, true, "admins can open any report");
+  assert.equal((await service.getPromotionReport("event-1", order.id, stranger, notAdmin, clock)).success, false, "strangers cannot");
+  assert.equal((await service.getPromotionReport("event-1", order.id, anonymous, notAdmin, clock)).success, false, "requires a session");
+  assert.equal((await service.getPromotionReport("event-draft", order.id, owner, notAdmin, clock)).success, false, "highlight of another event");
+  assert.equal((await service.getPromotionReport("event-1", "nope", owner, notAdmin, clock)).success, false);
+  const notStarted = await service.getPromotionReport("event-1", seventhRow.id, owner, notAdmin, clock);
+  assert.equal(notStarted.success, false); assert.match(notStarted.message, /ainda não começou/);
+  assert.equal((await service.getPromotionReport("event-1", eighthRow.id, owner, notAdmin, clock)).success, false, "cancelled orders have no report");
 
   // Catalog annotation only flags events with a highlight running now.
   const { listFeaturedEventIds } = load("lib/eventQueries.ts");

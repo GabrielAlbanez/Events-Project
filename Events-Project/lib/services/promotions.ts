@@ -37,6 +37,13 @@ export type PromotionOverview = {
   resultUnavailable: boolean;
 };
 export type PromotionHighlightResult = PromotionResultSummary & { promotionId: string; code: string; startsAt: string; endsAt: string };
+/** One-page highlight report for the event owner or an admin. result is null when there is nothing to compare yet. */
+export type PromotionReport = {
+  event: { id: string; nome: string; dataInicio: string };
+  promotion: PromotionView & { courtesy: boolean };
+  result: PromotionHighlightResult | null;
+  resultUnavailable: boolean;
+};
 export type PromotionQueueItem = PromotionView & {
   event: { id: string; nome: string; dataInicio: string };
   organizer: { id: string; name: string | null; email: string | null };
@@ -125,15 +132,40 @@ async function loadHighlightResult(eventId: string, rows: ViewRow[], current: Da
   const latest = rows
     .filter((row) => row.status === "ACTIVE" && row.startsAt && row.endsAt && row.startsAt.getTime() <= current.getTime())
     .sort((a, b) => b.startsAt!.getTime() - a.startsAt!.getTime())[0];
-  const range = latest ? promotionComparisonRange(latest, current) : null;
-  if (!latest || !range) return { result: null, resultUnavailable: false };
+  return latest ? loadPromotionResult(eventId, latest, current) : { result: null, resultUnavailable: false };
+}
+
+/** Funnel of one started highlight vs the same number of days right before it: metrics and sign-ups of this event only. */
+async function loadPromotionResult(eventId: string, latest: ViewRow, current: Date): Promise<{ result: PromotionHighlightResult | null; resultUnavailable: boolean }> {
+  const range = latest.startsAt && latest.endsAt ? promotionComparisonRange(latest, current) : null;
+  if (!range) return { result: null, resultUnavailable: false };
+  // EventMetric days are UTC keys, so sign-ups use the same UTC day bounds.
+  const since = new Date(`${range.from}T00:00:00.000Z`);
+  const until = new Date(`${range.to}T23:59:59.999Z`);
   try {
-    const metrics = await prisma.eventMetric.findMany({
-      where: { eventId, day: { gte: range.from, lte: range.to } },
-      select: { day: true, views: true, ticketClicks: true },
-      take: 120,
-    });
-    const summary = summarizePromotionResult(latest, metrics, current);
+    const [metrics, signedUp, checkedIn] = await Promise.all([
+      prisma.eventMetric.findMany({
+        where: { eventId, day: { gte: range.from, lte: range.to } },
+        select: { day: true, views: true, ticketClicks: true },
+        take: 120,
+      }),
+      prisma.eventRegistration.findMany({
+        where: { eventId, status: { in: ["CONFIRMED", "CHECKED_IN", "WAITLISTED"] }, createdAt: { gte: since, lte: until } },
+        select: { status: true, createdAt: true },
+        take: 5000,
+      }),
+      prisma.eventRegistration.findMany({
+        where: { eventId, status: "CHECKED_IN", checkedInAt: { gte: since, lte: until } },
+        select: { checkedInAt: true },
+        take: 5000,
+      }),
+    ]);
+    // Sign-ups count on their sign-up day and check-ins on their check-in day, so each list feeds only its own counter.
+    const registrations = [
+      ...signedUp.map((row) => ({ status: row.status === "WAITLISTED" ? "WAITLISTED" : "CONFIRMED", createdAt: row.createdAt, checkedInAt: null })),
+      ...checkedIn.map((row) => ({ status: "CHECKED_IN", createdAt: null, checkedInAt: row.checkedInAt })),
+    ];
+    const summary = summarizePromotionResult(latest, metrics, current, registrations);
     if (!summary) return { result: null, resultUnavailable: false };
     return {
       result: { ...summary, promotionId: latest.id, code: shortPromotionCode(latest.id), startsAt: latest.startsAt!.toISOString(), endsAt: latest.endsAt!.toISOString() },
@@ -142,6 +174,44 @@ async function loadHighlightResult(eventId: string, rows: ViewRow[], current: Da
   } catch {
     console.warn("promotion-result-failed");
     return { result: null, resultUnavailable: true };
+  }
+}
+
+/**
+ * One-page report of a highlight that already started (paid or courtesy): the event owner or an admin.
+ * Only counts of this event; no contact data.
+ */
+export async function getPromotionReport(
+  eventId: unknown, promotionId: unknown, resolveCurrentUser: ResolveCurrentUser, resolveAdminId: ResolveAdminId, now: Clock = systemClock,
+): Promise<PromotionResult<PromotionReport>> {
+  const user = await resolveCurrentUser();
+  if (!user) return denied;
+  const ids = promotableEventIdSchema.safeParse(eventId), promotion = promotableEventIdSchema.safeParse(promotionId);
+  const notFound = { success: false as const, message: "Relatório não encontrado." };
+  if (!ids.success || !promotion.success) return notFound;
+  try {
+    const row = await prisma.eventPromotion.findFirst({
+      where: { id: promotion.data, eventId: ids.data, status: "ACTIVE" },
+      select: { ...viewSelect, event: { select: { id: true, nome: true, userId: true, dataInicio: true } } },
+    });
+    if (!row || !row.event) return notFound;
+    if (row.event.userId !== user.id && !(await resolveAdminId())) return notFound;
+    const current = now();
+    if (!row.startsAt || !row.endsAt || row.startsAt.getTime() > current.getTime()) {
+      return { success: false, message: "Este destaque ainda não começou. O relatório aparece no primeiro dia." };
+    }
+    const { result, resultUnavailable } = await loadPromotionResult(row.event.id, row, current);
+    return {
+      success: true, message: "",
+      data: {
+        event: { id: row.event.id, nome: row.event.nome, dataInicio: row.event.dataInicio },
+        promotion: { ...toView(row), courtesy: isCourtesyPromotion(row.packageId) },
+        result, resultUnavailable,
+      },
+    };
+  } catch {
+    console.warn("promotion-report-failed");
+    return genericError;
   }
 }
 

@@ -104,7 +104,9 @@ export function eventPromotionBlock(event: PromotableEvent | null, now: Date): s
 }
 
 export type PromotionMetricDay = { day: string; views: number; ticketClicks: number };
-export type PromotionMetricTotals = { views: number; ticketClicks: number };
+/** Sign-up row of the event: counted by sign-up day (registrations, waitlist) and check-in day (check-ins). */
+export type PromotionRegistrationRow = { status: string; createdAt: DateLike; checkedInAt: DateLike | null };
+export type PromotionMetricTotals = { views: number; ticketClicks: number; registrations: number; waitlist: number; checkIns: number };
 export type PromotionPeriodTotals = PromotionMetricTotals & { from: string; to: string };
 export type PromotionResultSummary = {
   running: boolean;
@@ -116,7 +118,7 @@ export type PromotionResultSummary = {
   during: PromotionPeriodTotals;
   before: PromotionPeriodTotals;
   /** Rounded percent change; null when the baseline is 0. */
-  change: { views: number | null; ticketClicks: number | null };
+  change: Record<keyof PromotionMetricTotals, number | null>;
   hasData: boolean;
 };
 
@@ -146,24 +148,33 @@ export function summarizePromotionResult(
   window: { startsAt: DateLike; endsAt: DateLike },
   metrics: readonly PromotionMetricDay[],
   now: Date,
+  registrations: readonly PromotionRegistrationRow[] = [],
 ): PromotionResultSummary | null {
   const range = promotionComparisonRange(window, now);
   if (!range) return null;
-  const during: PromotionPeriodTotals = { from: range.duringFrom, to: range.duringTo, views: 0, ticketClicks: 0 };
-  const before: PromotionPeriodTotals = { from: range.beforeFrom, to: range.beforeTo, views: 0, ticketClicks: 0 };
-  let hasData = false;
+  const empty = { views: 0, ticketClicks: 0, registrations: 0, waitlist: 0, checkIns: 0 };
+  const during: PromotionPeriodTotals = { from: range.duringFrom, to: range.duringTo, ...empty };
+  const before: PromotionPeriodTotals = { from: range.beforeFrom, to: range.beforeTo, ...empty };
+  const bucket = (day: string | null) => (!day ? null : day >= during.from && day <= during.to ? during : day >= before.from && day <= before.to ? before : null);
+  const dayOf = (value: DateLike) => { const at = time(value); return at != null && Number.isFinite(at) ? dayKey(at) : null; };
   for (const metric of metrics) {
-    const target = metric.day >= during.from && metric.day <= during.to ? during : metric.day >= before.from && metric.day <= before.to ? before : null;
+    const target = bucket(metric.day);
     if (!target) continue;
     target.views += count(metric.views);
     target.ticketClicks += count(metric.ticketClicks);
-    hasData = true;
   }
-  hasData = hasData && during.views + during.ticketClicks + before.views + before.ticketClicks > 0;
+  for (const row of registrations) {
+    const signedUp = bucket(dayOf(row.createdAt));
+    if (signedUp && (row.status === "CONFIRMED" || row.status === "CHECKED_IN")) signedUp.registrations += 1;
+    if (signedUp && row.status === "WAITLISTED") signedUp.waitlist += 1;
+    const checkedIn = row.status === "CHECKED_IN" ? bucket(dayOf(row.checkedInAt)) : null;
+    if (checkedIn) checkedIn.checkIns += 1;
+  }
+  const keys = Object.keys(empty) as (keyof PromotionMetricTotals)[];
+  const change = Object.fromEntries(keys.map((key) => [key, percentChange(during[key], before[key])])) as PromotionResultSummary["change"];
   return {
     running: range.running, daysElapsed: range.daysElapsed, totalDays: range.totalDays, comparedDays: range.comparedDays,
-    during, before,
-    change: { views: percentChange(during.views, before.views), ticketClicks: percentChange(during.ticketClicks, before.ticketClicks) },
-    hasData,
+    during, before, change,
+    hasData: keys.some((key) => during[key] + before[key] > 0),
   };
 }
