@@ -123,7 +123,11 @@ section("never approves without a full answer", async () => {
   assert.equal((await review({}, { image: png(300, 200) })).final.result, "check");
   assert.equal((await review({}, { image: Buffer.from("<svg/>") })).final.result, "check");
   for (const category of ["mismatch", "low_quality", "other"]) assert.equal((await review({}, { ai: { ...aiOk, category } })).final.result, "check");
-  assert.equal((await review({ isFree: false, priceCents: 0 }, { source: page({ isFree: false }) })).final.result, "check", "pago sem preço");
+  assert.equal((await review({ isFree: false, priceCents: 0 }, { source: page({ isFree: false }) })).final.result, "approved", "pago sem preço, mas com link oficial: o site mostra “Consulte os ingressos”");
+  const noLink = await review({ isFree: false, priceCents: 0, linkParaCompra: "" }, { source: page({ isFree: false }) });
+  assert.equal(noLink.final.result, "check", "pago sem preço e sem link de ingressos");
+  assert.match(noLink.steps.data.messages.join(" "), /sem preço/);
+  assert.equal((await review({ isFree: false, priceCents: 0, linkParaCompra: "javascript:alert(1)" }, { source: page({ isFree: false }) })).final.result, "check", "link inválido não conta");
   assert.equal((await review({ lat: null })).final.result, "check");
 });
 

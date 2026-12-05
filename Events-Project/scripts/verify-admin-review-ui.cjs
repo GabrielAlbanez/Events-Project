@@ -103,7 +103,9 @@ assert.ok(ids({ dataInicio: "" }).includes("date"));
 assert.ok(ids({ dataFim: "2026-12-01" }).includes("date-order"));
 assert.ok(ids({ dataInicio: "2026-01-01", dataFim: "2026-01-02" }).includes("past"));
 assert.ok(!ids({ dataInicio: "2026-01-01", dataFim: "2026-01-02", status: "ENDED" }).includes("past"), "past is only a pending-review problem");
-assert.ok(ids({ isFree: false, priceCents: 0 }).includes("price"));
+assert.ok(ids({ isFree: false, priceCents: 0, linkParaCompra: "" }).includes("price"));
+assert.ok(!ids({ isFree: false, priceCents: 0, linkParaCompra: "https://www.sympla.com.br/evento/x/1" }).includes("price"), "official ticket link: the page shows “Consulte os ingressos”");
+assert.ok(ids({ isFree: false, priceCents: 0, linkParaCompra: "javascript:alert(1)" }).includes("price"));
 assert.deepEqual(queue.queueSummary(events, now), { pending: 3, imported: 1, withProblems: 0 });
 
 // Links and formatting

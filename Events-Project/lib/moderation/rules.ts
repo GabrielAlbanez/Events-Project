@@ -11,6 +11,18 @@ export interface TriageEventInput {
 }
 export interface RuleContext { now: Date; image: ImageSize | null; duplicateImage: boolean }
 
+/** An absolute http(s) ticket link. A paid event with one and no price shows "Consulte os ingressos" with the link, so the missing price is not a gap. */
+export function hasTicketLink(value: string | null | undefined): boolean {
+  const url = value?.trim();
+  if (!url) return false;
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export const MIN_DESCRIPTION_CHARS = 60;
 export const MIN_IMAGE_WIDTH = 600;
 export const MIN_IMAGE_HEIGHT = 300;
