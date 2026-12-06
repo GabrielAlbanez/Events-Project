@@ -40,9 +40,22 @@ const suggestions: ReadonlyArray<{ label: string; query: string; icon: LucideIco
   { label: "Grátis em Campinas", query: "Eventos gratuitos em Campinas", icon: Ticket },
   { label: "Tecnologia", query: "Eventos de tecnologia", icon: Laptop },
 ];
-/** Shown one after the other in the empty field; the pass ends on the last one. */
-const examples = ["O que você quer fazer?", "Samba no sábado, até 50 reais", "Algo grátis perto de mim", "O que você quer fazer hoje?"];
-const EXAMPLE_MS = 3200;
+/** Shown one after the other in the empty field; the pass ends on the last one. Each fits a 390px phone without ellipsis (≤ 29 characters). */
+const examples = [
+  "O que você quer fazer?",
+  "Samba no sábado, até 50 reais",
+  "Festa universitária hoje",
+  "Show ao vivo no fim de semana",
+  "Barzinho em Barão Geraldo",
+  "Algo grátis perto de mim",
+  "Stand-up até 40 reais",
+  "Programa infantil no domingo",
+  "Balada sexta em Campinas",
+  "Feira ou evento ao ar livre",
+  "Workshop de tecnologia",
+  "O que você quer fazer hoje?",
+];
+const EXAMPLE_MS = 2500;
 /** Time to read what was understood before the page moves to the results. */
 const UNDERSTOOD_MS = 1100;
 const at = (index: number) => ({ "--i": index }) as CSSProperties;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, Drama, Gamepad2, Globe, LayoutGrid, MapPin, Music, Plus, Search, Sparkles, Star, Tag, Ticket, Users, Utensils } from "lucide-react";
+import { ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, Drama, Gamepad2, Globe, LayoutGrid, MapPin, Music, Plus, Search, Sparkles, Tag, Ticket, Users, Utensils } from "lucide-react";
 import { AnimatePresence, LazyMotion, m, type PanInfo, type Variants } from "framer-motion";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -206,7 +206,7 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
     document.addEventListener("visibilitychange", syncVisibility);
     return () => { media.removeEventListener("change", sync); document.removeEventListener("visibilitychange", syncVisibility); };
   }, []);
-  // Autoplay (6.5s) is driven by the active progress segment's CSS animation, so pausing on hover/focus keeps the elapsed time.
+  // Autoplay (4.5s, the hero-timer in HeroDiscovery.module.css) is driven by the active progress segment's CSS animation, so pausing on hover/focus keeps the elapsed time.
   const playing = count > 1 && !hovered && !focused && !reduced && visible;
   const safeIndex = Math.min(index, Math.max(0, count - 1));
   const active = events[safeIndex];
@@ -254,8 +254,8 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
               <span className={styles.segmentTrack} aria-hidden="true">{position === safeIndex ? <span key={`timer-${safeIndex}`} className={styles.segmentFill} data-mode={reduced ? "static" : playing ? "playing" : "paused"} onAnimationEnd={animation => { if (animation.target === animation.currentTarget && playing) move(1); }} /> : <span className={styles.segmentFill} data-state={position < safeIndex ? "past" : "future"} />}</span>
             </button>)}
           </div>}
-          {/* Only a running paid highlight gets the sponsored "Destaque" label and ring; other slides are plain suggestions. */}
-          {active.featured ? <><FeaturedRing width={3} /><span className={styles.badgeSlot}><FeaturedBadge className="gap-2 py-2.5 pl-[15px] pr-[18px] text-[12.5px] uppercase tracking-[0.03em] max-[639px]:py-2 max-[639px]:pl-3 max-[639px]:pr-3.5 max-[639px]:text-[11.5px] [&_svg]:size-[15px]" /></span></> : <span className={styles.badgeSlot}><span className={styles.featuredPill}><Star size={15} strokeWidth={2.4} aria-hidden="true" />Sugestão</span></span>}
+          {/* Only a running paid highlight gets the sponsored "Destaque" label and ring; the carousel itself already says "suggestion", so other slides carry no label. */}
+          {active.featured ? <><FeaturedRing width={3} /><span className={styles.badgeSlot}><FeaturedBadge className="gap-2 py-2.5 pl-[15px] pr-[18px] text-[12.5px] uppercase tracking-[0.03em] max-[639px]:py-2 max-[639px]:pl-3 max-[639px]:pr-3.5 max-[639px]:text-[11.5px] [&_svg]:size-[15px]" /></span></> : null}
           {count > 1 && <div className={styles.pager}>
             <button type="button" onClick={() => move(-1)} aria-label="Evento anterior"><ChevronLeft size={18} aria-hidden="true" /></button>
             <span aria-live={playing ? "off" : "polite"} aria-atomic="true"><span className="sr-only">Evento </span>{safeIndex + 1}/{count}</span>

@@ -146,6 +146,8 @@ const SAFE_LEFT = 56;
 const SAFE_RIGHT = 84;
 /** Closest zoom an automatic framing (first load, filter change, "Explore o mapa") may end at. */
 const MAX_AUTO_ZOOM = 15;
+/** Street level for the explicit "Usar minha localização" map control: the blue dot and the blocks around it. */
+const LOCATE_ZOOM = 16;
 type CardPlacement = { side: "above" | "below"; shift: number; clearance: number };
 /** The overlay div sits on the pin tip; the card positions itself with a transform. */
 const anchorOffset = () => ({ x: 0, y: 0 });
@@ -312,6 +314,18 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
   const userMovedRef = useRef(false);
   const programmaticMoveRef = useRef(false);
   const framedOnceRef = useRef(false);
+  /** Set only by the locate map control: the next located position is centred at street level, once. */
+  const locateFocusRef = useRef(false);
+  const focusLocatedPosition = useCallback((position: google.maps.LatLngLiteral) => {
+    const map = mapRef.current;
+    const focus = locateFocusRef.current;
+    locateFocusRef.current = false;
+    if (!focus || !map) return;
+    userMovedRef.current = true;
+    map.panTo(position);
+    // Never zoom out a visitor who is already closer; later zooms stay theirs.
+    if ((map.getZoom() ?? 0) < LOCATE_ZOOM) map.setZoom(LOCATE_ZOOM);
+  }, []);
 
   // Captura a localização atual
   const getCurrentLocation = useCallback(() => {
@@ -328,6 +342,7 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
           const { latitude, longitude } = pos.coords;
           setCurrentLocation({ lat: latitude, lng: longitude });
           setUserLocation({ lat: latitude, lng: longitude });
+          focusLocatedPosition({ lat: latitude, lng: longitude });
           locationInFlightRef.current = false;
           setIsLocating(false);
           setShowLocationPrompt(false);
@@ -355,12 +370,14 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
     } else {
       toast.error("Geolocalização não suportada pelo navegador.", { toastId: LOCATION_TOAST_ID });
     }
-  }, [clearAddressParam]);
+  }, [clearAddressParam, focusLocatedPosition]);
 
   // Guarda somente que a explicação foi aceita, nunca as coordenadas.
   // A permissão de localização continua sendo controlada pelo navegador.
-  const requestCurrentLocation = useCallback(() => {
+  // focusMap: only the locate map control zooms in; the route panel just sets the origin.
+  const requestCurrentLocation = useCallback((focusMap = false) => {
     if (isLocating) return;
+    locateFocusRef.current = focusMap;
     try {
       locationNoticeAcceptedRef.current ||= window.sessionStorage.getItem(locationNoticeKey) === "1";
     } catch { /* A escolha permanece em memória se o armazenamento estiver bloqueado. */ }
@@ -753,7 +770,7 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
                 <div className="space-y-3">
                   <PlaceAutocomplete ariaLabel="Local de partida da rota" className="w-full rounded-xl border border-border" placeholder="Local de partida" onPlaceSelect={({ lat, lng }) => { resetRouteRequest(); setUserLocation({ lat, lng }); }} />
                   <p className="text-xs leading-5 text-muted-foreground">{userLocation ? "Origem definida. Selecione outro local para alterar." : "Selecione a partida nas sugestões ou escolha usar sua localização."} Os endereços e a localização usados no trajeto são enviados ao Google para calcular a rota.</p>
-                  <button type="button" disabled={isLocating} onClick={requestCurrentLocation} className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">{isLocating ? "Obtendo localização…" : "Usar minha localização"}</button>
+                  <button type="button" disabled={isLocating} onClick={() => requestCurrentLocation()} className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">{isLocating ? "Obtendo localização…" : "Usar minha localização"}</button>
                   <PlaceAutocomplete ariaLabel="Destino da rota" className="w-full rounded-xl border border-border" placeholder="Destino" onPlaceSelect={({ lat, lng }) => { resetRouteRequest(); setDestination({ lat, lng }); }} />
                   {destination && <p className="text-xs text-muted-foreground">Destino definido. Selecione outro local para alterar.</p>}
                   <button type="button" disabled={isRouteTracing} className="min-h-11 w-full rounded-xl bg-cta px-4 py-2.5 text-sm font-semibold text-cta-foreground hover:bg-cta/90 disabled:cursor-wait disabled:opacity-60" onClick={() => destination ? void calculateRoute(destination) : toast.error("Selecione um destino nas sugestões.")}>{isRouteTracing ? "Calculando rota…" : "Traçar rota"}</button>
@@ -813,7 +830,7 @@ const MapaGoogle = ({ events, selectedId, highlightedId, onSelectEvent, onHighli
               <button
                 type="button"
                 className="grid h-11 w-11 place-items-center rounded-2xl border border-border bg-card shadow-surface transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60"
-                onClick={requestCurrentLocation}
+                onClick={() => requestCurrentLocation(true)}
                 disabled={isLocating}
                 title="Usar minha localização"
                 aria-label={isLocating ? "Obtendo localização…" : "Usar minha localização"}

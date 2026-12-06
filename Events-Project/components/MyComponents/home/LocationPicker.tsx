@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, LocateFixed, MapPin, X } from "lucide-react";
 
 type LocationPickerProps = {
@@ -19,14 +20,32 @@ type LocationPickerProps = {
 };
 
 const LOCATE = "__locate__";
+const LIST_GAP = 8;
+/** 22rem, the old max height. */
+const LIST_MAX_HEIGHT = 352;
+
+type ListPlace = { left: number; width: number; top?: number; bottom?: number; maxHeight: number };
+
+/** Fixed coordinates under the panel row (above it when there is no room below), with the row's width. */
+function measureListPlace(root: HTMLElement): ListPlace {
+  const anchor = (root.offsetParent instanceof HTMLElement ? root.offsetParent : root).getBoundingClientRect();
+  const viewport = window.innerHeight;
+  const cap = Math.min(LIST_MAX_HEIGHT, viewport * 0.6);
+  const below = viewport - anchor.bottom - LIST_GAP * 2;
+  const above = anchor.top - LIST_GAP * 2;
+  if (below < Math.min(cap, 240) && above > below) return { left: anchor.left, width: anchor.width, bottom: viewport - anchor.top + LIST_GAP, maxHeight: Math.min(cap, above) };
+  return { left: anchor.left, width: anchor.width, top: anchor.bottom + LIST_GAP, maxHeight: Math.max(160, Math.min(cap, below)) };
+}
 
 /**
- * "Sua localização" trigger + listbox popover. The popover is positioned against the nearest positioned ancestor
- * (the panel row), so it takes the panel/sheet width.
+ * "Sua localização" trigger + listbox popover. The popover takes the width of the nearest positioned ancestor
+ * (the panel row) and is rendered in a portal with fixed coordinates, so the period chips, other scrollers in the
+ * sheet (composited separately on iOS Safari) and the sheet's own clipping can never paint over it.
  */
 export function LocationPicker({ cities, city, userLabel, locating, error, showEnableMaps, onEnableMaps, onCity, onUseLocation, onClear }: LocationPickerProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [place, setPlace] = useState<ListPlace | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -38,16 +57,31 @@ export function LocationPicker({ cities, city, userLabel, locating, error, showE
 
   useEffect(() => {
     if (!open) return;
-    const onPointer = (event: PointerEvent) => { if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false); };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (rootRef.current && !rootRef.current.contains(target) && !listRef.current?.contains(target)) setOpen(false);
+    };
+    // The list is fixed: follow the row when the sheet/page scrolls or the viewport changes (scrolling the list itself does not move it).
+    const reposition = (event: Event) => { if (event.target !== listRef.current && rootRef.current) setPlace(measureListPlace(rootRef.current)); };
     document.addEventListener("pointerdown", onPointer);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
     listRef.current?.focus({ preventScroll: true });
-    return () => document.removeEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
   }, [open]);
   useEffect(() => {
     if (open) listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, active]);
 
-  const openList = () => { setActive(Math.max(0, options.indexOf(selectedValue))); setOpen(true); };
+  const openList = () => {
+    if (rootRef.current) setPlace(measureListPlace(rootRef.current));
+    setActive(Math.max(0, options.indexOf(selectedValue)));
+    setOpen(true);
+  };
   const close = (focusTrigger = true) => { setOpen(false); if (focusTrigger) triggerRef.current?.focus(); };
   const choose = (option: string) => {
     close();
@@ -61,7 +95,8 @@ export function LocationPicker({ cities, city, userLabel, locating, error, showE
     else if (event.key === "End") { event.preventDefault(); setActive(options.length - 1); }
     else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(options[active]); }
     else if (event.key === "Escape") { event.preventDefault(); close(); }
-    else if (event.key === "Tab") setOpen(false);
+    // The portal sits at the end of <body>: hand focus back to the trigger so Tab continues from the panel row.
+    else if (event.key === "Tab") close();
   };
 
   return (
@@ -91,7 +126,7 @@ export function LocationPicker({ cities, city, userLabel, locating, error, showE
       {error && <p role="status" className="mt-1 text-xs leading-4 text-destructive">{error}</p>}
       {showEnableMaps && !error && <p className="mt-1 text-xs leading-4 text-muted-foreground">Ative o mapa para ver o endereço. <button type="button" onClick={onEnableMaps} className="rounded font-semibold text-brand underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ativar mapa</button></p>}
 
-      {open && (
+      {open && place && createPortal(
         <ul
           ref={listRef}
           id={listId}
@@ -100,7 +135,8 @@ export function LocationPicker({ cities, city, userLabel, locating, error, showE
           aria-label="Escolher localização"
           aria-activedescendant={`${baseId}-option-${active}`}
           onKeyDown={onListKey}
-          className="absolute inset-x-0 top-full z-40 mt-2 max-h-[min(22rem,60vh)] overflow-y-auto overscroll-contain rounded-2xl border border-black/[.06] bg-card p-1.5 text-card-foreground shadow-[0_1px_2px_rgba(16,21,31,.06),0_12px_24px_-12px_rgba(16,21,31,.2),0_32px_64px_-28px_rgba(16,21,31,.38)] outline-none dark:border-white/10"
+          style={{ left: place.left, width: place.width, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}
+          className="fixed z-[60] overflow-y-auto overscroll-contain rounded-2xl border border-black/[.06] bg-card p-1.5 text-card-foreground shadow-[0_1px_2px_rgba(16,21,31,.06),0_12px_24px_-12px_rgba(16,21,31,.2),0_32px_64px_-28px_rgba(16,21,31,.38)] outline-none dark:border-white/10"
         >
           {options.map((option, index) => {
             const selected = option === selectedValue;
@@ -125,7 +161,8 @@ export function LocationPicker({ cities, city, userLabel, locating, error, showE
             return index === 1 ? [<li key="divider" role="presentation" aria-hidden="true" className="mx-2 my-1.5 h-px bg-border" />, row] : row;
           })}
           <li role="presentation" className="px-3 pb-1.5 pt-2 text-[11px] leading-4 text-muted-foreground">Sua posição fica só nesta página. Com o mapa ativo, o endereço é consultado no Google.</li>
-        </ul>
+        </ul>,
+        document.body
       )}
     </div>
   );

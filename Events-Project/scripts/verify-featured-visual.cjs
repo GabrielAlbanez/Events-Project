@@ -240,6 +240,11 @@ function checkHeroCarousel() {
   has(html, /role="region" aria-label="Eventos em destaque" aria-roledescription="carrossel"/);
   const free = renderToStaticMarkup(React.createElement(HeroCarousel, { events: [event("z")], loading: false, loadError: false, onExplore() {} }));
   has(free, /class="priceChip" data-free="true">Grátis</, "free events get a Grátis chip");
+  lacks(free, /class="badgeSlot"|>Sugestão</, "unpaid slides carry no suggestion pill (the carousel already is the suggestion)");
+  lacks(source, /featuredPill|<Star\b/, "suggestion pill removed from the hero");
+  has(html, /class="badgeSlot"/, "paid highlight keeps its Destaque badge slot");
+  has(css, /\.segmentFill\[data-mode="playing"\],\.segmentFill\[data-mode="paused"\] \{ animation:hero-timer 4\.5s linear forwards; \}/, "autoplay timer runs 4.5s per slide");
+  has(source, /Autoplay \(4\.5s/, "autoplay comment matches the CSS timer");
   lacks(free, /Ir para o evento|class="backCard"/, "single slide: no progress or stack");
 
   // Up to 5 hero slides, while "Mais eventos" keeps at least 3 cards when the agenda has enough events.

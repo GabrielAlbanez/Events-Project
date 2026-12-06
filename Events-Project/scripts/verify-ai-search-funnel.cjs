@@ -62,6 +62,25 @@ test("local.understands-common-requests", () => {
   assert.equal(read("Festas universitárias neste fim de semana").intent.understood, "universitária · fim de semana");
 });
 
+test("ui.rotating-examples", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "components", "MyComponents", "ai", "EventMapAiSearch.tsx"), "utf8").replace(/\r\n/g, "\n");
+  const list = src.match(/const examples = \[([^\]]*)\];/);
+  assert.ok(list, "lista de exemplos encontrada");
+  const examples = [...list[1].matchAll(/"([^"]+)"/g)].map(match => match[1]);
+  assert.ok(examples.length >= 10 && examples.length <= 12, `10 a 12 exemplos (${examples.length})`);
+  assert.equal(new Set(examples).size, examples.length, "sem exemplos repetidos");
+  for (const example of examples) assert.ok(example.length <= 29, `"${example}" cabe num celular de 390px sem reticências`);
+  // Each concrete suggestion must read as a real event search (the opening/closing questions are invitations).
+  for (const example of examples.filter(item => !item.startsWith("O que você"))) assert.notEqual(understandSearch(example, CATS, CITIES).kind, "off-topic", example);
+  const ms = Number(src.match(/const EXAMPLE_MS = (\d+);/)?.[1]);
+  assert.ok(ms >= 2000 && ms <= 2600, `troca a cada ~2,5 s (${ms} ms)`);
+  // Rotation stays silent for screen readers and stops on focus/typing, at the last example and under reduced motion.
+  assert.match(src, /if \(touched \|\| example >= examples\.length - 1 \|\| window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) return;/);
+  assert.match(src, /\{!text && <span aria-hidden="true" className=\{styles\.example\}>/);
+  assert.match(src, /onFocus=\{\(\) => setTouched\(true\)\}/);
+});
+
 test("local.refuses-what-is-not-a-search", () => {
   for (const q of ["qual a capital da França", "asdfgh", "kkkkk", "hahaha", "oi", "boa noite", "resolva 2x + 3 = 7", "me conta uma piada", "receita de bolo"]) {
     assert.equal(understandSearch(q, CATS, CITIES).kind, "off-topic", q);

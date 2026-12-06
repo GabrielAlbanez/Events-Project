@@ -64,9 +64,11 @@ assert.ok(map.includes("retry ? { enableHighAccuracy: true, timeout: 15000, maxi
 
 // Behaviour: run the real handler with a fake geolocation and toast.
 const startIndex = map.indexOf("  const getCurrentLocation = useCallback(() => {");
-const body = map.slice(startIndex + "  const getCurrentLocation = useCallback(() => {".length, map.indexOf("  }, [clearAddressParam]);", startIndex));
+const bodyEnd = map.indexOf("  }, [clearAddressParam, focusLocatedPosition]);", startIndex);
+assert.ok(startIndex > 0 && bodyEnd > startIndex, "getCurrentLocation body found");
+const body = map.slice(startIndex + "  const getCurrentLocation = useCallback(() => {".length, bodyEnd);
 const run = (() => {
-  const code = ts.transpileModule(`export function run(locationInFlightRef, locationRequestRef, navigator, toast, LOCATION_TOAST_ID, locationErrorMessage, setIsLocating, setCurrentLocation, setUserLocation, setShowLocationPrompt, clearAddressParam) { ${body} }`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const code = ts.transpileModule(`export function run(locationInFlightRef, locationRequestRef, navigator, toast, LOCATION_TOAST_ID, locationErrorMessage, setIsLocating, setCurrentLocation, setUserLocation, setShowLocationPrompt, clearAddressParam, focusLocatedPosition = () => {}) { ${body} }`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const m = { exports: {} }; new Function("exports", code)(m.exports); return m.exports.run;
 })();
 function scenario() {
@@ -108,4 +110,34 @@ const unavailable = { code: 2, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TI
   assert.equal(t.calls.length, 1); assert.deepEqual(t.log, [], "superseded errors stay silent");
 }
 
-console.log("PASS geolocation help: iOS Safari, iOS Chrome, iPadOS as Mac, Android, desktop fallback, Windows/Mac unavailable steps, single retry, stable toast and success dismissal");
+// Locate map control: pans to the visitor and zooms to street level once; the route panel only sets the origin.
+{
+  const src = map.replace(/\r\n/g, "\n");
+  assert.match(src, /const LOCATE_ZOOM = (\d+);/);
+  const locateZoom = Number(src.match(/const LOCATE_ZOOM = (\d+);/)[1]);
+  assert.ok(locateZoom >= 16 && locateZoom <= 17, "street-level zoom for the locate button");
+  assert.ok(src.includes("focusLocatedPosition({ lat: latitude, lng: longitude });"), "success hands the position to the focus step");
+  assert.ok(src.includes("onClick={() => requestCurrentLocation(true)}"), "the locate map control asks to focus the map");
+  assert.ok(src.includes("onClick={() => requestCurrentLocation()}"), "the route panel keeps only setting the origin");
+  assert.ok(src.includes("locateFocusRef.current = focusMap;"), "every request resets the focus intent");
+  const head = "  const focusLocatedPosition = useCallback((position: google.maps.LatLngLiteral) => {";
+  const at = src.indexOf(head);
+  assert.ok(at > 0, "focusLocatedPosition found");
+  const focusBody = src.slice(at + head.length, src.indexOf("\n  }, []);", at));
+  const focus = (() => {
+    const code = ts.transpileModule(`export function run(position, mapRef, locateFocusRef, userMovedRef, LOCATE_ZOOM) { ${focusBody} }`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const m = { exports: {} }; new Function("exports", code)(m.exports); return m.exports.run;
+  })();
+  const fakeMap = (zoom) => { const calls = []; return { calls, panTo: (p) => calls.push(["panTo", p]), getZoom: () => zoom, setZoom: (z) => calls.push(["setZoom", z]) }; };
+  let m = fakeMap(12); const intent = { current: true }, moved = { current: false };
+  focus({ lat: 1, lng: 2 }, { current: m }, intent, moved, locateZoom);
+  assert.deepEqual(m.calls, [["panTo", { lat: 1, lng: 2 }], ["setZoom", locateZoom]], "pans then zooms in once");
+  assert.equal(intent.current, false, "the focus intent is consumed");
+  assert.equal(moved.current, true, "automatic framing stops after locating");
+  m = fakeMap(12); focus({ lat: 1, lng: 2 }, { current: m }, intent, { current: false }, locateZoom);
+  assert.deepEqual(m.calls, [], "a later position (route origin) does not move the map");
+  m = fakeMap(19); focus({ lat: 1, lng: 2 }, { current: m }, { current: true }, { current: false }, locateZoom);
+  assert.deepEqual(m.calls, [["panTo", { lat: 1, lng: 2 }]], "never zooms out a visitor who is already closer");
+}
+
+console.log("PASS geolocation help: iOS Safari, iOS Chrome, iPadOS as Mac, Android, desktop fallback, Windows/Mac unavailable steps, single retry, stable toast, success dismissal and locate-button street zoom");

@@ -197,6 +197,15 @@ function findAll(node, predicate, found = []) {
   assert.ok(client.startsWith('"use client"'));
   assert.ok(!/key=\{session/.test(client), "presentation is not remounted when the session resolves");
   assert.match(client, /useState\(initialEvents === null\)/, "no skeleton when the server already rendered events");
+  // City picker: the listbox lives in a body portal with fixed coordinates, so the period chips (an iOS-composited scroller) never paint over it.
+  const picker = read("components/MyComponents/home/LocationPicker.tsx").replace(/\r\n/g, "\n");
+  assert.match(picker, /\{open && place && createPortal\(/, "location listbox rendered in a portal");
+  assert.match(picker, /document\.body\n\s*\)\}/, "portal target is <body>");
+  assert.match(picker, /className="fixed z-\[60\]/, "fixed listbox above the sheet, its chips and the map toggle");
+  assert.doesNotMatch(picker, /absolute inset-x-0 top-full z-40/, "no longer stacked inside the sheet");
+  assert.match(picker, /!listRef\.current\?\.contains\(target\)/, "taps inside the portal do not count as outside clicks");
+  assert.match(picker, /window\.addEventListener\("scroll", reposition, true\)/, "follows the row while the sheet scrolls");
+  assert.match(picker, /window\.removeEventListener\("scroll", reposition, true\)/, "scroll listener cleaned up");
   let catalogResult;
   const home = load("app/page.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx }, "@/components/MyComponents/home/HomeDiscoveryClient": { __esModule: true, default: "HomeDiscoveryClient" }, "@/lib/eventQueries": { listPublicCatalog: () => catalogResult() }, "@/types": {} });
   catalogResult = async () => [{ id: "ok", validate: true, status: "PUBLISHED", validatedAt: new Date("2026-01-02T03:04:05Z") }, { id: "pending", validate: false, status: "PUBLISHED" }, { id: "gone", validate: true, status: "CANCELLED" }];
