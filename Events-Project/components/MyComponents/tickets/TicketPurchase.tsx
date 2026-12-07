@@ -207,7 +207,7 @@ export default function TicketPurchase({ eventId, priceCents, approval, refreshK
             {sessionStatus === "authenticated" && <CheckInPass key={session?.user?.id} eventId={eventId} label={shownQuantity > 1 ? `Ingresso 1 de ${shownQuantity}` : undefined} />}
             <Link href="/ingressos" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Ver meus ingressos →</Link>
           </div>
-            : order?.status === "PENDING" ? <Checkout order={order} remaining={remaining} onCopy={() => void copyCode()} />
+            : order?.status === "PENDING" ? <Checkout order={order} remaining={remaining} onCopy={() => void copyCode()} onRetry={() => void buy()} busy={busy} />
               : purchase && <PurchaseAction purchase={purchase} approval={approval} ended={Boolean(ended)} busy={busy} price={price} quantity={selectedQuantity} maxQuantity={maxQuantity} onQuantity={setQuantity} loginHref={loginHref} onBuy={() => void buy()} pendingCoupon={urlCoupon}
                 coupon={<CouponField open={couponOpen} onOpen={() => setCouponOpen(true)} value={couponInput} onChange={(value) => { setCouponInput(value); if (couponError) setCouponError(""); }} applied={appliedCoupon} quantity={selectedQuantity} error={couponError} busy={couponBusy} disabled={busy} onSubmit={submitCoupon} onRemove={removeCoupon} />} />}
     </div>
@@ -265,7 +265,7 @@ function QuantityStepper({ value, max, seatsLeft, disabled, onChange }: { value:
   </div>;
 }
 
-function Checkout({ order, remaining, onCopy }: { order: TicketOrderView; remaining: number; onCopy: () => void }) {
+function Checkout({ order, remaining, onCopy, onRetry, busy }: { order: TicketOrderView; remaining: number; onCopy: () => void; onRetry: () => void; busy: boolean }) {
   const ready = Boolean(order.pixCopyPaste && order.pixQrBase64);
   return <div className="space-y-4 border-t border-primary/15 pt-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -284,7 +284,10 @@ function Checkout({ order, remaining, onCopy }: { order: TicketOrderView; remain
           <button type="button" onClick={onCopy} className={`${button} w-full bg-primary text-primary-foreground hover:bg-primary/90`}><Copy aria-hidden="true" className="h-4 w-4" />Copiar código</button>
         </div>
       </div>
-    </> : <p className="text-sm text-muted-foreground">Gerando o QR Code do Pix...</p>}
+    </> : <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Gerando o QR Code do Pix...</p>
+      <button type="button" disabled={busy} onClick={onRetry} className={`${secondary} w-full`}>Não apareceu o QR Code? Tentar de novo</button>
+    </div>}
     <dl className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/15 bg-background/60 px-3 py-2 text-sm"><div><dt className="text-xs text-muted-foreground">Quantidade</dt><dd className="font-semibold">{ticketCount(order.quantity)}</dd></div><div className="text-right"><dt className="text-xs text-muted-foreground">Total do Pix</dt><dd className="text-base font-semibold tabular-nums">{formatTicketAmount(order.totalCents)}</dd></div></dl>
     <ol className="space-y-1.5 text-sm text-muted-foreground">
       <li className="flex gap-2"><span aria-hidden="true" className="font-semibold text-foreground">1.</span>Abra o app do seu banco e escolha pagar com Pix.</li>
