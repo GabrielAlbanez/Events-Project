@@ -7,6 +7,8 @@ import { AppToaster } from "@/components/ui/AppToaster";
 import "react-toastify/dist/ReactToastify.css";
 import { RouteTransition } from "@/components/animations/RouteTransition";
 import { homeIntroScript } from "@/lib/homeIntro";
+import { listTopCities } from "@/lib/services/cityPages";
+import { FOOTER_CITY_LIMIT } from "@/components/MyComponents/SiteFooter";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -38,6 +40,8 @@ export default async function RootLayout({
 }) {
   const cookieStore = await cookies();
   const defaultOpen = cookieStore.get("sidebar:state")?.value === "true";
+  // Cached for an hour and bounded by a short timeout: without the database the footer just has no city links.
+  const footerCities = (await listTopCities(FOOTER_CITY_LIMIT)).map(({ name, slug }) => ({ name, slug }));
 
   return (
     <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
@@ -46,7 +50,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: homeIntroScript }} />
       </head>
       <body>
-        <ClientProviders defaultOpen={defaultOpen}>
+        <ClientProviders defaultOpen={defaultOpen} footerCities={footerCities}>
           <AppToaster />
           <RouteTransition>{children}</RouteTransition>
         </ClientProviders>
