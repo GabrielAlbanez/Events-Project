@@ -10,7 +10,7 @@ import { SocketProvider } from "@/context/SocketContext";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 import ImpersonationGuard from "@/components/MyComponents/ImpersonationGuard";
 import { SiteHeader } from "@/components/MyComponents/SiteHeader";
-import { SiteFooter } from "@/components/MyComponents/SiteFooter";
+import { SiteFooter, type FooterCity } from "@/components/MyComponents/SiteFooter";
 import siteStyles from "@/components/MyComponents/SiteHeader.module.css";
 import { MobileBottomNav, showsMobileBottomNav } from "@/components/MyComponents/MobileBottomNav";
 import InstallAppProvider from "@/components/Providers/InstallAppProvider";
@@ -32,9 +32,12 @@ export function showsSiteFooter(pathname: string | null): boolean {
 export default function ClientProviders({
   children,
   defaultOpen,
+  footerCities = [],
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
+  /** Cities with a public page, read on the server so the footer links are in the HTML. */
+  footerCities?: FooterCity[];
 }) {
   const pathname = usePathname();
   const mobileNav = showsMobileBottomNav(pathname);
@@ -61,7 +64,7 @@ export default function ClientProviders({
                   {/* Único landmark principal; as páginas usam div/section dentro dele. */}
                   <main id="conteudo" tabIndex={-1} className={siteStyles.content}><GoogleMapsLoader>{children}</GoogleMapsLoader></main>
                   {/* Rodapé global; reserva espaço extra quando a barra fixa de ação do evento está visível no mobile. */}
-                  {showsSiteFooter(pathname) && <SiteFooter className="bg-background pb-[calc(1.5rem+var(--event-cta-space,0px))] xl:pb-6" />}
+                  {showsSiteFooter(pathname) && <SiteFooter className="bg-background pb-[calc(1.5rem+var(--event-cta-space,0px))] xl:pb-6" cities={footerCities} />}
                   {/* Reserva a altura da barra inferior do celular (zero no desktop e onde ela não aparece). */}
                   {mobileNav && <div aria-hidden="true" className={siteStyles.mobileNavSpacer} />}
                 </div>
