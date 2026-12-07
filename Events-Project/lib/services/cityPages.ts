@@ -156,17 +156,49 @@ export async function cityPageForAddress(address: string | null | undefined): Pr
   }
 }
 
-/** Footer links: the cities with the most upcoming events. Fails closed to an empty list (the footer just omits them). */
-export async function listTopCities(limit: number, timeoutMs = 1500): Promise<CityIndexItem[]> {
+export type TopCity = Pick<CityEntry, "name" | "slug">;
+/** How many top cities the footer cache keeps; callers slice what they show. */
+const TOP_CITIES_CACHED = 20;
+const TOP_CITIES_TTL_MS = CITY_INDEX_REVALIDATE_SECONDS * 1000;
+
+/** Only the few names and slugs the footer needs, in their own hour-long cache entry (not the whole city index). */
+const cachedTopCities = unstable_cache(
+  async (): Promise<TopCity[]> => (await cachedCityEntries()).slice(0, TOP_CITIES_CACHED).map(({ name, slug }) => ({ name, slug })),
+  ["city-pages-footer-v1"],
+  { revalidate: CITY_INDEX_REVALIDATE_SECONDS },
+);
+
+// Last good list in this server instance. Within the hour the root layout reads it from memory: no cache or database
+// round trip per render. After the hour it still answers at once with the old list and refreshes in the background.
+let topCitiesMemo: { at: number; cities: TopCity[] } | null = null;
+let topCitiesPending: Promise<TopCity[] | null> | null = null;
+
+function refreshTopCities(): Promise<TopCity[] | null> {
+  topCitiesPending ??= cachedTopCities()
+    .then(cities => { topCitiesMemo = { at: Date.now(), cities }; return cities; })
+    .catch(() => null)
+    .finally(() => { topCitiesPending = null; });
+  return topCitiesPending;
+}
+
+/**
+ * Footer links: the cities with the most upcoming events. Never throws and never holds a page for long: from memory
+ * when warm; on a cold instance it waits at most `timeoutMs` and otherwise renders without city links this time
+ * (the refresh keeps going and serves the next render).
+ */
+export async function listTopCities(limit: number, timeoutMs = 400): Promise<TopCity[]> {
+  const memo = topCitiesMemo;
+  if (memo) {
+    if (Date.now() - memo.at >= TOP_CITIES_TTL_MS) void refreshTopCities();
+    return memo.cities.slice(0, limit);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const cities = await Promise.race([
-      listCityIndex(),
+      refreshTopCities(),
       new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); }),
     ]);
     return cities ? cities.slice(0, limit) : [];
-  } catch {
-    return [];
   } finally {
     if (timer) clearTimeout(timer);
   }

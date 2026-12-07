@@ -40,8 +40,8 @@ export default async function RootLayout({
 }) {
   const cookieStore = await cookies();
   const defaultOpen = cookieStore.get("sidebar:state")?.value === "true";
-  // Cached for an hour and bounded by a short timeout: without the database the footer just has no city links.
-  const footerCities = (await listTopCities(FOOTER_CITY_LIMIT)).map(({ name, slug }) => ({ name, slug }));
+  // Hour-long cache plus an in-memory copy: no database read per render; a cold start waits at most 400 ms.
+  const footerCities = await listTopCities(FOOTER_CITY_LIMIT);
 
   return (
     <html lang="pt-BR" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>

@@ -99,7 +99,14 @@ const prisma = { events: { async findMany(query) {
   assert.equal((await services.cityPageForAddress("Rua Z, 9, Campinas, SP")).slug, "campinas-sp");
   assert.equal(await services.cityPageForAddress("Rua Z, 9, Sorocaba, SP"), null);
   assert.equal(await services.cityPageForAddress(null), null);
-  assert.equal((await services.listTopCities(8)).length, 2);
+  const footerBefore = queries.length;
+  const top = await services.listTopCities(8);
+  assert.deepEqual(top.map(city => Object.keys(city).sort()), [["name", "slug"], ["name", "slug"]], "footer gets only names and slugs");
+  const afterFirst = queries.length;
+  assert.ok(afterFirst > footerBefore, "first (cold) footer read loads the list once");
+  for (let i = 0; i < 5; i += 1) assert.equal((await services.listTopCities(8)).length, 2);
+  assert.equal(queries.length, afterFirst, "warm footer: no database read per render");
+  assert.equal((await services.listTopCities(1)).length, 1);
 
   // Text, chips and JSON-LD
   assert.equal(content.cityTitle("Campinas, SP"), "Eventos em Campinas, SP | EventMap");
@@ -157,6 +164,9 @@ const prisma = { events: { async findMany(query) {
   const footer = read("components/MyComponents/SiteFooter.tsx");
   assert.match(footer, /FOOTER_CITY_LIMIT = 8/); assert.match(footer, /href="\/cidades"/); assert.match(footer, /Ver todas/);
   assert.match(read("app/layout.tsx"), /listTopCities\(FOOTER_CITY_LIMIT\)/);
+  const cityService = read("lib/services/cityPages.ts");
+  assert.match(cityService, /unstable_cache\([\s\S]*?\["city-pages-footer-v1"\],\s*\{ revalidate: CITY_INDEX_REVALIDATE_SECONDS \}/, "footer list in its own hour-long cache entry");
+  assert.match(cityService, /timeoutMs = 400/, "a cold start holds the layout for at most 400 ms");
 
   console.log("PASS city pages: slug, 3-event minimum and 404, upcoming published only, real-count metadata, ItemList, sitemap and links.");
 })().catch(error => { console.error(error); process.exitCode = 1; });
