@@ -89,6 +89,21 @@ export function buildFunnel(counts: FunnelCounts): FunnelStage[] {
   }));
 }
 
+/** Shares (completed share actions) and visits that arrived through a shared link. Both depend on metrics consent. */
+export interface ShareCounts {
+  shares: number;
+  shareVisits: number;
+}
+
+export function sumShareCounts(rows: ReadonlyArray<ShareCounts>): ShareCounts {
+  return rows.reduce((sum, row) => ({ shares: sum.shares + row.shares, shareVisits: sum.shareVisits + row.shareVisits }), { shares: 0, shareVisits: 0 });
+}
+
+/** The Results card is hidden when nothing was measured. */
+export function hasShareActivity(counts: ShareCounts): boolean {
+  return counts.shares > 0 || counts.shareVisits > 0;
+}
+
 export interface RegistrationBreakdown {
   confirmed: number;
   waitlisted: number;

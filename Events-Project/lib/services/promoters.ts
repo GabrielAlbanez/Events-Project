@@ -2,7 +2,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import type { ResolveCurrentUser } from "@/lib/services/authContext";
 import { publicEventSelect } from "@/lib/eventQueries";
-import { INSIGHTS_PERIODS, PUBLIC_RATING_MIN_COUNT, activeRegistrations, addRegistrationCount, attendanceRate, buildFunnel, emptyRegistrations, insightsPeriodStart, metricDayKey, occupancyRate, parseInsightsPeriod, periodDays, rankEvents, splitPromoterEvents, stepRate, type FunnelStage, type InsightsPeriod, type RegistrationBreakdown } from "@/lib/organizerInsights";
+import { INSIGHTS_PERIODS, PUBLIC_RATING_MIN_COUNT, activeRegistrations, addRegistrationCount, attendanceRate, buildFunnel, emptyRegistrations, insightsPeriodStart, metricDayKey, occupancyRate, parseInsightsPeriod, periodDays, rankEvents, splitPromoterEvents, stepRate, sumShareCounts, type FunnelStage, type ShareCounts, type InsightsPeriod, type RegistrationBreakdown } from "@/lib/organizerInsights";
 export async function getPromoterProfile(id: string, resolveCurrentUser: ResolveCurrentUser) {
     const promoter = await prisma.user.findFirst({ where: { id, role: { in: ["ADMIN", "PROMOTER"] } }, select: { id: true, name: true, image: true, bio: true, contactUrl: true, _count: { select: { followers: true } }, Events: { where: { status: { in: ["PUBLISHED", "ENDED"] } }, select: publicEventSelect, orderBy: { dataInicio: "desc" } } } });
     if (!promoter)
@@ -122,6 +122,8 @@ export interface PromoterInsights {
     generatedAt: string;
     followers: { total: number; gained: number | null };
     totals: { views: number; ticketClicks: number; favorites: number; registrations: number; checkIns: number; breakdown: RegistrationBreakdown };
+    /** Shares and visits that came from them (consent-based, organizer only). Summed from EventMetric in the period. */
+    shares: ShareCounts;
     funnel: FunnelStage[];
     clickRate: number | null;
     attendanceRate: number | null;
@@ -157,13 +159,15 @@ export async function getPromoterInsights(input: unknown, resolveCurrentUser: Re
         const [gained, entries, metricSums, dailyRows, favoriteRows, registrationRows, feedbackRows] = await Promise.all([
             start ? prisma.follow.count({ where: { promoterId: owner.id, createdAt: { gte: start } } }) : Promise.resolve(null),
             prisma.events.findMany({ where: { userId: owner.id }, select: { id: true, nome: true, status: true, dataInicio: true, capacity: true, views: true, ticketClicks: true }, orderBy: { dataInicio: "desc" }, take: 500 }),
-            start ? prisma.eventMetric.groupBy({ by: ["eventId"], where: { ...ownEvents, day: { gte: metricDayKey(start) } }, _sum: { views: true, ticketClicks: true } }) : Promise.resolve([]),
-            prisma.eventMetric.groupBy({ by: ["day"], where: { ...ownEvents, day: { gte: days[0] } }, _sum: { views: true, ticketClicks: true } }),
+            // Also runs for "all": Events has no share counters, so shares are always summed from EventMetric.
+            prisma.eventMetric.groupBy({ by: ["eventId"], where: { ...ownEvents, ...(start ? { day: { gte: metricDayKey(start) } } : {}) }, _sum: { views: true, ticketClicks: true, shares: true, shareVisits: true } }),
+            prisma.eventMetric.groupBy({ by: ["day"], where: { ...ownEvents, day: { gte: days[0] } }, _sum: { views: true, ticketClicks: true, shares: true, shareVisits: true } }),
             prisma.favorite.groupBy({ by: ["eventId"], where: { ...ownEvents, ...(start ? { createdAt: { gte: start } } : {}) }, _count: { _all: true } }),
             prisma.eventRegistration.groupBy({ by: ["eventId", "status"], where: { ...ownEvents, ...(start ? { createdAt: { gte: start } } : {}) }, _count: { _all: true } }),
             prisma.communityFeedback.groupBy({ by: ["eventId"], where: ownEvents, _avg: { rating: true }, _count: { _all: true } }),
         ]);
         const metricByEvent = new Map(metricSums.map(row => [row.eventId, { views: row._sum.views ?? 0, ticketClicks: row._sum.ticketClicks ?? 0 }]));
+        const shares = sumShareCounts(metricSums.map(row => ({ shares: row._sum.shares ?? 0, shareVisits: row._sum.shareVisits ?? 0 })));
         const favoritesByEvent = new Map(favoriteRows.map(row => [row.eventId, row._count._all]));
         const feedbackByEvent = new Map(feedbackRows.map(row => [row.eventId, { average: row._avg.rating, count: row._count._all }]));
         const registrationsByEvent = new Map<string, RegistrationBreakdown>();
@@ -197,6 +201,7 @@ export async function getPromoterInsights(input: unknown, resolveCurrentUser: Re
             generatedAt: now.toISOString(),
             followers: { total: owner._count.followers, gained },
             totals,
+            shares,
             funnel: buildFunnel(totals),
             clickRate: stepRate(totals.ticketClicks, totals.views),
             attendanceRate: attendanceRate(breakdown),
