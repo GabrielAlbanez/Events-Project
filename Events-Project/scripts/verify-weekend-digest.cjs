@@ -8,6 +8,11 @@ const ts = require("typescript");
 process.env.NEXTAUTH_SECRET = "digest-test-secret-0123456789-abcdefghijklmnop";
 process.env.NEXTAUTH_URL = "https://eventmap.test";
 
+// City pages index seen by the digest (lib/services/cityPages is mocked: unstable_cache needs the Next runtime).
+let cityIndex = [];
+let cityIndexFails = false;
+const cityPagesMock = { listCityIndex: async () => { if (cityIndexFails) throw new Error("index down"); return cityIndex; } };
+
 function loader(mocks) {
   const cache = new Map();
   const run = (rel) => {
@@ -20,6 +25,7 @@ function loader(mocks) {
     const out = ts.transpileModule(fs.readFileSync(full, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     new Function("require", "module", "exports", out)((dep) => {
       if (dep in mocks) return mocks[dep];
+      if (dep === "@/lib/services/cityPages") return cityPagesMock;
       if (dep.startsWith("@/")) return run(dep.slice(2));
       if (dep.startsWith(".")) return run(path.relative(process.cwd(), path.resolve(path.dirname(full), dep)));
       return require(dep);
@@ -148,7 +154,8 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.equal(n.groupKey, "weekend-digest:u1:2026-12-11");
     assert.equal(n.title, "Seu fim de semana em Campinas");
     assert.equal(n.message, "Evento c-followed, Evento b-saved e mais 3");
-    assert.equal(n.href, "/?q=Campinas&periodo=fim-de-semana&ref=digest", "home filtered by city and weekend until the city pages are live");
+    assert.equal(n.href, "/?q=Campinas&periodo=fim-de-semana&ref=digest", "city without a page (empty index): home filtered by city and weekend");
+    assert.ok(sent[0].text.includes("https://eventmap.test/?q=Campinas&periodo=fim-de-semana&ref=digest"), "e-mail 'see more' follows the same link");
     assert.equal(db.prefs.find((p) => p.userId === "u1").lastSentAt.toISOString(), THURSDAY_18H.toISOString());
     assert.equal(db.prefs.find((p) => p.userId === "u3").lastSentAt, null, "fewer than 2 events: nothing sent, nothing marked");
     assert.equal(sent.length, 1); assert.equal(sent[0].to, "u1@example.com");
@@ -174,7 +181,32 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.equal(r2.pushed, 1); assert.equal(r2.emailed, 0); assert.equal(sent.length, 0);
     mailConfigured = true;
 
-    // SMTP failure: the week is given back and the next run retries the e-mail, without a second notice or push.
+    // Digest link: the city page only when the city has one (3+ upcoming events); otherwise the filtered home.
+    const page = { name: "Campinas, SP", slug: "campinas-sp", count: 4, lastModified: THURSDAY_18H };
+    assert.equal(digest.digestHref("Campinas, SP", [page]), "/cidades/campinas-sp?ref=digest", "city with a page");
+    assert.equal(digest.digestHref("Arena Campinas, SP", [page]), "/cidades/campinas-sp?ref=digest", "venue-prefixed city resolves like cityPageForAddress");
+    assert.equal(digest.digestHref("Santos, SP", [page]), "/?q=Santos&periodo=fim-de-semana&ref=digest", "city without a page (< 3 upcoming events) keeps the home");
+    assert.equal(digest.digestHref("Campinas, SP"), "/?q=Campinas&periodo=fim-de-semana&ref=digest", "no index: home");
+    cityIndex = [page]; sent.length = 0;
+    const dbPage = database(seed());
+    const withPage = await loader({ "@/lib/prisma": { __esModule: true, default: dbPage.prisma }, "@/lib/mail/transport": mail })("lib/services/weekendDigest.ts").processWeekendDigest({ now: THURSDAY_18H });
+    assert.equal(withPage.pushed, 1);
+    assert.equal(dbPage.notifications[0].href, "/cidades/campinas-sp?ref=digest", "push opens the city page when it exists");
+    assert.ok(sent[0].text.includes("https://eventmap.test/cidades/campinas-sp?ref=digest"), "e-mail 'see more' opens the city page too");
+    cityIndexFails = true; sent.length = 0;
+    const dbDown = database(seed());
+    await loader({ "@/lib/prisma": { __esModule: true, default: dbDown.prisma }, "@/lib/mail/transport": mail })("lib/services/weekendDigest.ts").processWeekendDigest({ now: THURSDAY_18H });
+    assert.equal(dbDown.notifications[0].href, "/?q=Campinas&periodo=fim-de-semana&ref=digest", "index lookup failure: home, never a broken link");
+    cityIndex = []; cityIndexFails = false; sent.length = 0;
+    // Event links carry ?ref=digest, a known visit origin: the engagement route accepts it as a normal view.
+    const route = fs.readFileSync("app/api/event-engagement/[id]/route.ts", "utf8");
+    assert.match(route, /const REFS:readonly string\[\]=\["share","digest"\];/, "digest is in the route's closed list of visit origins");
+    assert.match(route, /const fromShare=action==="view"&&ref==="share";/, "only share visits feed shareVisits");
+    const { isVisitRef } = loader({})("lib/shareText.ts");
+    assert.ok(isVisitRef("digest") && isVisitRef("share") && !isVisitRef("user-42"), "client reports digest arrivals");
+
+    // SMTP failure: the claim is undone so the person is eligible again on the next weekly cron run (in production a
+    // new weekend, not a resend of this one). A manual re-run in the same week sends only the e-mail, never a second push.
     const db4 = database(seed());
     let failNext = true; sent.length = 0;
     const flakyMail = { isMailConfigured: () => true, sendMail: async (message) => { if (failNext) { failNext = false; throw new Error("smtp down"); } sent.push(message); } };
@@ -293,5 +325,5 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.ok(vercel.crons.some((c) => c.path === "/api/cron/event-reminders"), "existing reminder cron kept");
   }
 
-  console.log("PASS weekend digest: SP weekend window per event timezone, followed > saved > date, < 2 events sends nothing, cron idempotent, batched signals, SMTP failure retried without a second push, 40 s configurable budget, signed one-click unsubscribe, 503/401 cron auth, validated opt-in settings, additive migration.");
+  console.log("PASS weekend digest: SP weekend window per event timezone, followed > saved > date, < 2 events sends nothing, cron idempotent, batched signals, city page link only when the city has one (else filtered home), digest ref accepted as a view, SMTP failure gives the person back to the next weekly run without a second push, 40 s configurable budget, signed one-click unsubscribe, 503/401 cron auth, validated opt-in settings, additive migration.");
 })().catch((error) => { console.error(error); process.exit(1); });

@@ -1,5 +1,7 @@
 import prisma from "@/lib/prisma";
 import { eventCity, resolveCity } from "@/lib/eventCity";
+import { citySlug } from "@/lib/citySlug";
+import { listCityIndex, type CityIndexItem } from "@/lib/services/cityPages";
 import { eventInstant } from "@/lib/eventTime";
 import { createNotificationOnce } from "@/lib/notifications/create";
 import { notificationCopy } from "@/lib/notifications/catalog";
@@ -141,8 +143,16 @@ export async function pickWeekendEvents(city: string, userId: string, options: {
 
 export const cityLabel = (city: string) => city.split(",")[0]?.trim() || city;
 
-/** Where the digest points. City pages are not live yet, so it opens the home filtered by the city and the weekend. */
-export function digestHref(city: string): string {
+/**
+ * Where the digest points: the city page when the city has one (3+ upcoming events, same lookup as
+ * cityPageForAddress). The digest also goes out with 2 events, when the city page answers 404, so any other city
+ * opens the home filtered by the city and the weekend.
+ */
+export function digestHref(city: string, cityPages: ReadonlyArray<Pick<CityIndexItem, "name" | "slug">> = []): string {
+  const resolved = resolveCity(city, new Set(cityPages.map((page) => page.name)));
+  const slug = resolved ? citySlug(resolved) : null;
+  const page = slug ? cityPages.find((item) => item.slug === slug) : undefined;
+  if (page) return `/cidades/${page.slug}?ref=digest`;
   return `/?q=${encodeURIComponent(cityLabel(city))}&periodo=fim-de-semana&ref=digest`;
 }
 
@@ -166,8 +176,9 @@ function isSuspended(user: { suspendedAt: Date | null; suspendedUntil: Date | nu
 /**
  * Cron entry point. Walks the preferences in batches of 200 (by userId) inside a time budget; whoever was sent in the
  * last 6 days is skipped, and `lastSentAt` is claimed in the same transaction that creates the notification, so two
- * overlapping runs never send twice. The e-mail goes after the commit; when it fails, the claim is undone so the next
- * run retries it, while the push stays deduplicated by groupKey (no second notice).
+ * overlapping runs never send twice. The e-mail goes after the commit; when it fails, the claim is undone so the person
+ * is eligible again on the next weekly cron run (not a resend of the same weekend), while the push stays deduplicated
+ * by groupKey (no second notice).
  * The report carries only counters.
  */
 export async function processWeekendDigest(options: { now?: Date; budgetMs?: number } = {}): Promise<DigestReport> {
@@ -179,6 +190,8 @@ export async function processWeekendDigest(options: { now?: Date; budgetMs?: num
   const due = { OR: [{ lastSentAt: null }, { lastSentAt: { lt: cutoff } }] };
   const report: DigestReport = { users: 0, pushed: 0, emailed: 0, skippedFew: 0, emailFailed: 0, partial: false };
   const events = await loadWeekendEvents(window, now);
+  // Cities with a public page, read once per run (cached for an hour); when the lookup fails, every link opens the home.
+  const cityPages = await listCityIndex().catch((): CityIndexItem[] => []);
   const mailReady = isMailConfigured();
   let origin: string | null = null;
   try { origin = publicSiteUrl().origin; } catch { origin = null; }
@@ -206,13 +219,13 @@ export async function processWeekendDigest(options: { now?: Date; budgetMs?: num
       const picked = await pickWeekendEvents(preference.city, preference.userId, { now, events: batchEvents, signals: signals.get(preference.userId) ?? emptySignals() });
       if (picked.length < DIGEST_MIN_EVENTS) { report.skippedFew += 1; continue; }
       const title = `Seu fim de semana em ${cityLabel(preference.city)}`;
-      const href = digestHref(preference.city);
+      const href = digestHref(preference.city, cityPages);
       const groupKey = `weekend-digest:${preference.userId}:${window.friday}`;
       const outcome = await prisma.$transaction(async (tx) => {
         const claim = await tx.digestPreference.updateMany({ where: { userId: preference.userId, ...due }, data: { lastSentAt: now } });
         if (!claim.count) return { claimed: false, pushed: false };
         if (!preference.viaPush) return { claimed: true, pushed: false };
-        // A retry after a failed e-mail finds this week's notice already there: no second notice, no second push.
+        // A re-run in the same week after a failed e-mail finds this week's notice already there: no second notice, no second push.
         const existing = await tx.notification.findFirst({ where: { userId: preference.userId, groupKey }, select: { id: true } });
         if (existing) return { claimed: true, pushed: false };
         await createNotificationOnce(tx, {
@@ -239,8 +252,9 @@ export async function processWeekendDigest(options: { now?: Date; budgetMs?: num
         report.emailed += 1;
       } catch {
         report.emailFailed += 1;
-        // Give the week back so the next run retries the e-mail. Only this run's own claim is undone (lastSentAt still
-        // equals `now`), and the push side stays deduplicated by groupKey above.
+        // Undo the claim so the person is eligible again on the next weekly cron run (a new weekend, not a resend of
+        // this one). Only this run's own claim is undone (lastSentAt still equals `now`); a manual re-run in the same
+        // week stays deduplicated on the push side by groupKey above.
         await prisma.digestPreference
           .updateMany({ where: { userId: preference.userId, lastSentAt: now }, data: { lastSentAt: preference.lastSentAt } })
           .catch(() => undefined);
