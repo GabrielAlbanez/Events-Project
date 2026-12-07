@@ -433,7 +433,7 @@ function approvalMessage(status: string | undefined): string {
 type CreateOutcome =
   | { kind: "blocked"; message: string }
   | { kind: "existing"; order: OrderRow }
-  | { kind: "created"; order: OrderRow; payerEmail: string; eventName: string };
+  | { kind: "created" | "resume"; order: OrderRow; payerEmail: string; eventName: string };
 
 export async function createTicketOrder(rawInput: unknown, resolveAccountHolder: ResolveCurrentUser, deps?: TicketDeps): Promise<TicketResult<TicketOrderView>> {
   const d = resolveDeps(deps);
@@ -457,7 +457,13 @@ export async function createTicketOrder(rawInput: unknown, resolveAccountHolder:
       await tx.ticketOrder.updateMany({ where: { eventId: event.id, status: "PENDING", expiresAt: { lte: now } }, data: { status: "EXPIRED" } });
       const existing = await tx.ticketOrder.findFirst({ where: { eventId: event.id, buyerId: user.id, status: { in: ["PAID", "PENDING"] } }, select: orderSelect });
       if (existing?.status === "PAID") return { kind: "blocked", message: "Você já tem ingresso para este evento. Confira em Meus ingressos." };
-      if (existing) return { kind: "existing", order: existing };
+      if (existing?.pixCopyPaste && existing.pixQrBase64) return { kind: "existing", order: existing };
+      if (existing) {
+        // Open order whose Pix never reached the buyer (failed store or interrupted call): finish the Pix step
+        // with the same order id, so Mercado Pago returns the same payment instead of creating a second one.
+        if (!buyer?.email) return { kind: "blocked", message: "Cadastre um e-mail na sua conta para receber o Pix." };
+        return { kind: "resume", order: existing, payerEmail: buyer.email, eventName: event.nome };
+      }
       const blocked = ticketEligibility({ event, buyerId: user.id, sellerConnected: await sellerConnected(tx, event.userId), buyerEmailVerified: buyer?.verified ?? false, now });
       if (blocked) return { kind: "blocked", message: blocked.message };
       if (!buyer?.email) return { kind: "blocked", message: "Cadastre um e-mail na sua conta para receber o Pix." };

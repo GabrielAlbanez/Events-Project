@@ -519,6 +519,23 @@ async function checkService() {
   assert.equal(mp.calls.filter((call) => call.url.endsWith("/v1/payments") && call.method === "POST").length, 1, "no duplicate Pix");
   assert.equal((await service.getTicketPurchaseState("event-1", as("buyer"), deps)).data.state, "pending");
 
+  // Stuck order: the Pix was never stored (no QR). Asking again must finish the Pix step with the same order and
+  // the same Mercado Pago payment, not return "continua válido" with no QR and not create a second payment.
+  order.pixCopyPaste = null;
+  order.pixQrBase64 = null;
+  const postsBefore = mp.calls.filter((call) => call.url.endsWith("/v1/payments") && call.method === "POST").length;
+  const resumed = await service.createTicketOrder({ eventId: "event-1" }, as("buyer"), deps);
+  assert.equal(resumed.success, true, resumed.message);
+  assert.deepEqual([resumed.data.id, resumed.data.pixCopyPaste, resumed.data.pixQrBase64], [order.id, "00020126pix-9001", "iVBORw0KGgo9001"], "same order gets its QR back");
+  assert.equal(db.ticketOrder.rows.length, 1, "no second order");
+  assert.equal(mp.calls.filter((call) => call.url.endsWith("/v1/payments") && call.method === "POST").length, postsBefore + 1, "one Pix call to resume");
+  assert.equal(mp.calls.filter((call) => call.url.endsWith("/v1/payments") && call.method === "POST").at(-1).headers["x-idempotency-key"], order.id);
+  assert.equal(order.mpPaymentId, "9001");
+  assert.equal(order.pixCopyPaste, "00020126pix-9001", "QR stored on the order");
+  const readyAgain = await service.createTicketOrder({ eventId: "event-1" }, as("buyer"), deps);
+  assert.equal(readyAgain.data.pixCopyPaste, "00020126pix-9001");
+  assert.equal(mp.calls.filter((call) => call.url.endsWith("/v1/payments") && call.method === "POST").length, postsBefore + 1, "ready order does not call Mercado Pago");
+
   // Race for the last seat: capacity 2, one pending + two buyers at the same time -> exactly one wins.
   const [first, second] = await Promise.all([
     service.createTicketOrder({ eventId: "event-1" }, as("buyer2"), deps),
