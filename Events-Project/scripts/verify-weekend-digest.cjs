@@ -31,21 +31,25 @@ function loader(mocks) {
 
 /** Minimal in-memory Prisma double covering the queries the digest uses. */
 function database(seed) {
-  const db = { ...seed, notifications: [], signals: [] };
+  const db = { ...seed, notifications: [], signals: [], signalQueries: 0 };
   const inList = (value, filter) => !filter || (filter.in ? filter.in.includes(value) : value === filter);
   const due = (row, where) => !where.OR || where.OR.some((clause) => (clause.lastSentAt === null ? row.lastSentAt === null : row.lastSentAt !== null && row.lastSentAt < clause.lastSentAt.lt));
   const prisma = {
     events: { findMany: async ({ where }) => db.events.filter((e) => e.status === where.status && e.dataInicio >= where.dataInicio.gte && e.dataInicio <= where.dataInicio.lte).map(({ status, ...row }) => row) },
-    follow: { findMany: async ({ where }) => db.follows.filter((f) => f.userId === where.userId && inList(f.promoterId, where.promoterId)) },
-    favorite: { findMany: async ({ where }) => db.favorites.filter((f) => f.userId === where.userId && inList(f.eventId, where.eventId)) },
-    eventRegistration: { findMany: async ({ where }) => db.registrations.filter((r) => r.userId === where.userId && inList(r.eventId, where.eventId) && inList(r.status, where.status)) },
+    follow: { findMany: async ({ where }) => { db.signalQueries += 1; return db.follows.filter((f) => inList(f.userId, where.userId) && inList(f.promoterId, where.promoterId)); } },
+    favorite: { findMany: async ({ where }) => { db.signalQueries += 1; return db.favorites.filter((f) => inList(f.userId, where.userId) && inList(f.eventId, where.eventId)); } },
+    eventRegistration: { findMany: async ({ where }) => { db.signalQueries += 1; return db.registrations.filter((r) => inList(r.userId, where.userId) && inList(r.eventId, where.eventId) && inList(r.status, where.status)); } },
     user: { findUnique: async ({ where }) => db.users.find((u) => u.id === where.id) ?? null },
     digestPreference: {
       findMany: async ({ where, take }) => db.prefs
         .filter((p) => due(p, where) && (!where.userId?.gt || p.userId > where.userId.gt))
         .sort((a, b) => a.userId.localeCompare(b.userId)).slice(0, take)
         .map((p) => ({ ...p, user: db.users.find((u) => u.id === p.userId) })),
-      updateMany: async ({ where, data }) => { const rows = db.prefs.filter((p) => p.userId === where.userId && due(p, where)); rows.forEach((p) => Object.assign(p, data)); return { count: rows.length }; },
+      updateMany: async ({ where, data }) => {
+        const sameSent = (p) => !(where.lastSentAt instanceof Date) || (p.lastSentAt instanceof Date && p.lastSentAt.getTime() === where.lastSentAt.getTime());
+        const rows = db.prefs.filter((p) => p.userId === where.userId && due(p, where) && sameSent(p));
+        rows.forEach((p) => Object.assign(p, data)); return { count: rows.length };
+      },
       deleteMany: async ({ where }) => { const before = db.prefs.length; db.prefs = db.prefs.filter((p) => p.userId !== where.userId); return { count: before - db.prefs.length }; },
       findUnique: async ({ where }) => db.prefs.find((p) => p.userId === where.userId) ?? null,
       count: async (args) => db.prefs.filter((p) => !args?.where?.userId || p.userId === args.where.userId).length,
@@ -134,8 +138,9 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.equal(digest.digestMessage(picked), "Evento c-followed, Evento b-saved e mais 3");
     assert.equal(digest.digestMessage(picked.slice(0, 2)), "Evento c-followed e Evento b-saved");
 
-    sent.length = 0;
+    sent.length = 0; db.signalQueries = 0;
     const first = await digest.processWeekendDigest({ now: THURSDAY_18H });
+    assert.equal(db.signalQueries, 3, "follows, saves and registrations loaded once per batch (no N+1)");
     assert.deepEqual(first, { users: 3, pushed: 1, emailed: 1, skippedFew: 1, emailFailed: 0, partial: false }, "u1 push+email, u2 has no verified e-mail and no push, u3 (Santos) has 1 event");
     assert.equal(db.notifications.length, 1);
     const n = db.notifications[0];
@@ -168,6 +173,38 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     const r2 = await run2("lib/services/weekendDigest.ts").processWeekendDigest({ now: THURSDAY_18H });
     assert.equal(r2.pushed, 1); assert.equal(r2.emailed, 0); assert.equal(sent.length, 0);
     mailConfigured = true;
+
+    // SMTP failure: the week is given back and the next run retries the e-mail, without a second notice or push.
+    const db4 = database(seed());
+    let failNext = true; sent.length = 0;
+    const flakyMail = { isMailConfigured: () => true, sendMail: async (message) => { if (failNext) { failNext = false; throw new Error("smtp down"); } sent.push(message); } };
+    const digest4 = loader({ "@/lib/prisma": { __esModule: true, default: db4.prisma }, "@/lib/mail/transport": flakyMail })("lib/services/weekendDigest.ts");
+    const failed = await digest4.processWeekendDigest({ now: THURSDAY_18H });
+    assert.deepEqual([failed.pushed, failed.emailed, failed.emailFailed], [1, 0, 1], "push went out, e-mail failed");
+    assert.equal(db4.prefs.find((p) => p.userId === "u1").lastSentAt, null, "claim undone: lastSentAt back to its previous value");
+    assert.equal(db4.notifications.length, 1); assert.equal(db4.signals.length, 1);
+    const retryAt = new Date(THURSDAY_18H.getTime() + 3_600_000);
+    const retry = await digest4.processWeekendDigest({ now: retryAt });
+    assert.deepEqual([retry.pushed, retry.emailed, retry.emailFailed], [0, 1, 0], "retry sends only the e-mail");
+    assert.equal(db4.notifications.length, 1, "no duplicate notice (groupKey)"); assert.equal(db4.signals.length, 1, "no second push signal");
+    assert.equal(db4.prefs.find((p) => p.userId === "u1").lastSentAt.toISOString(), retryAt.toISOString());
+    assert.equal(sent.length, 1); assert.equal(sent[0].to, "u1@example.com");
+    // A previous week's lastSentAt is restored as it was, not cleared.
+    const db5 = database(seed());
+    const lastWeek = new Date("2026-12-03T21:00:00Z");
+    db5.prefs.find((p) => p.userId === "u1").lastSentAt = lastWeek;
+    failNext = true;
+    await loader({ "@/lib/prisma": { __esModule: true, default: db5.prisma }, "@/lib/mail/transport": flakyMail })("lib/services/weekendDigest.ts").processWeekendDigest({ now: THURSDAY_18H });
+    assert.equal(db5.prefs.find((p) => p.userId === "u1").lastSentAt.toISOString(), lastWeek.toISOString());
+
+    // Time budget: 40 s by default, configurable within sane bounds; the route keeps the note about the plan limit.
+    assert.equal(digest.digestTimeBudget({}), 40_000);
+    assert.equal(digest.digestTimeBudget({ DIGEST_TIME_BUDGET_MS: "30000" }), 30_000);
+    for (const bad of ["abc", "-5", "500", "999999", "4.5e4", ""]) assert.equal(digest.digestTimeBudget({ DIGEST_TIME_BUDGET_MS: bad }), 40_000, "invalid budget ignored: " + bad);
+    const cronSource = fs.readFileSync("app/api/cron/weekend-digest/route.ts", "utf8");
+    assert.match(cronSource, /maxDuration = 60/); assert.match(cronSource, /confirm the Vercel plan duration limit/);
+    const partial = await loader({ "@/lib/prisma": { __esModule: true, default: database(seed()).prisma }, "@/lib/mail/transport": mail })("lib/services/weekendDigest.ts").processWeekendDigest({ now: THURSDAY_18H, budgetMs: -1 });
+    assert.equal(partial.partial, true, "a run over budget stops cleanly and reports partial");
 
     // Nobody without a preference gets anything (opt-in only).
     const db3 = database({ ...seed(), prefs: [] });
@@ -232,6 +269,11 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.equal((await settings.saveDigestSettings({ enabled: true, city: "Campinas, SP", viaPush: false, viaEmail: false }, as("u2"))).success, false, "at least one channel");
     assert.equal((await settings.saveDigestSettings({ enabled: true, city: "Campinas, SP", viaPush: false, viaEmail: true }, as("u2"))).success, false, "e-mail needs a verified address");
     assert.equal((await settings.saveDigestSettings({ enabled: true, city: "Campinas, SP", viaPush: true, viaEmail: false }, as(null))).success, false, "needs a session");
+    mailConfigured = false;
+    const noSmtp = await settings.saveDigestSettings({ enabled: true, city: "Campinas, SP", viaPush: true, viaEmail: true }, as("u1"));
+    assert.equal(noSmtp.success, false, "e-mail channel refused without SMTP"); assert.match(noSmtp.message, /indisponível/);
+    assert.equal(db.prefs.length, 0, "nothing saved");
+    mailConfigured = true;
     const saved = await settings.saveDigestSettings({ enabled: true, city: "Campinas, SP", viaPush: true, viaEmail: false }, as("u2"));
     assert.equal(saved.success, true); assert.ok(db.prefs[0].consentAt instanceof Date, "consent time recorded");
     assert.equal(await settings.hasDigestPreference(as("u2")), true);
@@ -251,5 +293,5 @@ const THURSDAY_18H = new Date("2026-12-10T21:00:00Z");
     assert.ok(vercel.crons.some((c) => c.path === "/api/cron/event-reminders"), "existing reminder cron kept");
   }
 
-  console.log("PASS weekend digest: SP weekend window per event timezone, followed > saved > date, < 2 events sends nothing, cron idempotent, signed one-click unsubscribe, 503/401 cron auth, validated opt-in settings, additive migration.");
+  console.log("PASS weekend digest: SP weekend window per event timezone, followed > saved > date, < 2 events sends nothing, cron idempotent, batched signals, SMTP failure retried without a second push, 40 s configurable budget, signed one-click unsubscribe, 503/401 cron auth, validated opt-in settings, additive migration.");
 })().catch((error) => { console.error(error); process.exit(1); });

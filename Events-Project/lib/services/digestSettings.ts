@@ -67,6 +67,8 @@ export async function saveDigestSettings(input: unknown, resolveCurrentUser: Res
       return { success: true, message: "Resumo do fim de semana desligado.", preference: null };
     }
     if (!data.viaPush && !data.viaEmail) return { success: false, message: "Escolha pelo menos um canal: notificação ou e-mail.", preference: null };
+    // Without SMTP the e-mail would never go out: refuse it instead of saving a channel that silently does nothing.
+    if (data.viaEmail && !isMailConfigured()) return { success: false, message: "O envio por e-mail está indisponível no momento. Desmarque o e-mail e use a notificação.", preference: null };
     const [current, cities, account] = await Promise.all([
       prisma.digestPreference.findUnique({ where: { userId: user.id }, select: { city: true } }),
       digestCities(),

@@ -19,8 +19,22 @@ export const DIGEST_BATCH_SIZE = 200;
 /** Anyone sent within this many days is skipped: running the cron twice in a week never sends twice. */
 export const DIGEST_COOLDOWN_DAYS = 6;
 const DAY_MS = 86_400_000;
-const TIME_BUDGET_MS = 45_000;
+/**
+ * Work budget per cron run, kept well under the route's `maxDuration = 60` so the last batch and the response fit.
+ * TODO(ops): confirm the duration limit of the Vercel plan before relying on 60 s; on a lower limit, lower
+ * `DIGEST_TIME_BUDGET_MS` (env, in ms) or `maxDuration` together. A run that hits the budget stops cleanly with
+ * `partial: true`, and the next run picks up whoever was left (they are still due).
+ */
+export const DEFAULT_DIGEST_TIME_BUDGET_MS = 40_000;
+const MAX_DIGEST_TIME_BUDGET_MS = 50_000;
 const CANDIDATE_LIMIT = 3_000;
+
+/** Budget from `DIGEST_TIME_BUDGET_MS` when it is a sane number of ms (1 s to 50 s), else the 40 s default. */
+export function digestTimeBudget(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.DIGEST_TIME_BUDGET_MS?.trim();
+  const value = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return Number.isSafeInteger(value) && value >= 1_000 && value <= MAX_DIGEST_TIME_BUDGET_MS ? value : DEFAULT_DIGEST_TIME_BUDGET_MS;
+}
 
 export type WeekendWindow = { friday: string; sunday: string; start: Date; end: Date };
 export type DigestEvent = { id: string; nome: string; dataInicio: string; startTime: string | null; timezone: string; endereco: string; userId: string | null; start: Date };
@@ -90,28 +104,39 @@ async function loadWeekendEvents(window: WeekendWindow, now: Date): Promise<Dige
   return weekendEvents(rows, window, now);
 }
 
-async function signalsFor(userId: string, events: DigestEvent[]): Promise<RankSignals> {
+const emptySignals = (): RankSignals => ({ followed: new Set(), saved: new Set(), going: new Set() });
+type MutableSignals = { followed: Set<string>; saved: Set<string>; going: Set<string> };
+
+/**
+ * Follows, saves and registrations of many people at once: 3 queries per batch instead of 3 per person.
+ * Only the weekend's events in the batch's cities (and their promoters) are looked up, so the rows stay few.
+ */
+async function signalsForUsers(userIds: string[], events: DigestEvent[]): Promise<Map<string, RankSignals>> {
+  const result = new Map<string, MutableSignals>(userIds.map((id) => [id, { followed: new Set(), saved: new Set(), going: new Set() }]));
   const ids = events.map((event) => event.id);
   const promoters = Array.from(new Set(events.map((event) => event.userId).filter((id): id is string => Boolean(id))));
-  if (!ids.length) return { followed: new Set(), saved: new Set(), going: new Set() };
+  if (!userIds.length || !ids.length) return result;
   const [follows, favorites, registrations] = await Promise.all([
-    promoters.length ? prisma.follow.findMany({ where: { userId, promoterId: { in: promoters } }, select: { promoterId: true } }) : Promise.resolve([]),
-    prisma.favorite.findMany({ where: { userId, eventId: { in: ids } }, select: { eventId: true } }),
-    prisma.eventRegistration.findMany({ where: { userId, eventId: { in: ids }, status: { in: ["CONFIRMED", "CHECKED_IN"] } }, select: { eventId: true } }),
+    promoters.length ? prisma.follow.findMany({ where: { userId: { in: userIds }, promoterId: { in: promoters } }, select: { userId: true, promoterId: true } }) : Promise.resolve([]),
+    prisma.favorite.findMany({ where: { userId: { in: userIds }, eventId: { in: ids } }, select: { userId: true, eventId: true } }),
+    prisma.eventRegistration.findMany({ where: { userId: { in: userIds }, eventId: { in: ids }, status: { in: ["CONFIRMED", "CHECKED_IN"] } }, select: { userId: true, eventId: true } }),
   ]);
-  return {
-    followed: new Set(follows.map((row) => row.promoterId)),
-    saved: new Set(favorites.map((row) => row.eventId)),
-    going: new Set(registrations.map((row) => row.eventId)),
-  };
+  for (const row of follows) result.get(row.userId)?.followed.add(row.promoterId);
+  for (const row of favorites) result.get(row.userId)?.saved.add(row.eventId);
+  for (const row of registrations) result.get(row.userId)?.going.add(row.eventId);
+  return result;
 }
 
-/** Up to 5 weekend events in the city for this person, ranked. Fewer than 2 means "send nothing this week". */
-export async function pickWeekendEvents(city: string, userId: string, options: { now?: Date; events?: DigestEvent[] } = {}): Promise<DigestEvent[]> {
+/**
+ * Up to 5 weekend events in the city for this person, ranked. Fewer than 2 means "send nothing this week".
+ * The cron passes `signals` already loaded for the whole batch; alone, it loads them for this one person.
+ */
+export async function pickWeekendEvents(city: string, userId: string, options: { now?: Date; events?: DigestEvent[]; signals?: RankSignals } = {}): Promise<DigestEvent[]> {
   const now = options.now ?? new Date();
   const all = options.events ?? (await loadWeekendEvents(weekendWindow(now), now));
   const local = all.filter((event) => inCity(event.endereco, city));
-  return rankWeekendEvents(local, await signalsFor(userId, local));
+  const signals = options.signals ?? (await signalsForUsers([userId], local)).get(userId) ?? emptySignals();
+  return rankWeekendEvents(local, signals);
 }
 
 export const cityLabel = (city: string) => city.split(",")[0]?.trim() || city;
@@ -141,13 +166,14 @@ function isSuspended(user: { suspendedAt: Date | null; suspendedUntil: Date | nu
 /**
  * Cron entry point. Walks the preferences in batches of 200 (by userId) inside a time budget; whoever was sent in the
  * last 6 days is skipped, and `lastSentAt` is claimed in the same transaction that creates the notification, so two
- * overlapping runs never send twice. The e-mail goes after the commit: at most once, never blocking the push.
+ * overlapping runs never send twice. The e-mail goes after the commit; when it fails, the claim is undone so the next
+ * run retries it, while the push stays deduplicated by groupKey (no second notice).
  * The report carries only counters.
  */
 export async function processWeekendDigest(options: { now?: Date; budgetMs?: number } = {}): Promise<DigestReport> {
   const now = options.now ?? new Date();
   const startedAt = Date.now();
-  const budget = options.budgetMs ?? TIME_BUDGET_MS;
+  const budget = options.budgetMs ?? digestTimeBudget();
   const window = weekendWindow(now);
   const cutoff = new Date(now.getTime() - DIGEST_COOLDOWN_DAYS * DAY_MS);
   const due = { OR: [{ lastSentAt: null }, { lastSentAt: { lt: cutoff } }] };
@@ -164,34 +190,40 @@ export async function processWeekendDigest(options: { now?: Date; budgetMs?: num
       where: { ...due, ...(cursor ? { userId: { gt: cursor } } : {}) },
       orderBy: { userId: "asc" },
       take: DIGEST_BATCH_SIZE,
-      select: { userId: true, city: true, viaPush: true, viaEmail: true, user: { select: { email: true, emailVerified: true, suspendedAt: true, suspendedUntil: true } } },
+      select: { userId: true, city: true, viaPush: true, viaEmail: true, lastSentAt: true, user: { select: { email: true, emailVerified: true, suspendedAt: true, suspendedUntil: true } } },
     });
     if (!batch.length) break;
     cursor = batch[batch.length - 1].userId;
+    const batchCities = Array.from(new Set(batch.map((preference) => preference.city)));
+    const batchEvents = events.filter((event) => batchCities.some((city) => inCity(event.endereco, city)));
+    const signals = await signalsForUsers(batch.map((preference) => preference.userId), batchEvents);
     for (const preference of batch) {
       if (Date.now() - startedAt > budget) { report.partial = true; break; }
       report.users += 1;
       if (isSuspended(preference.user, now)) continue;
       const email = preference.viaEmail && preference.user.emailVerified === true && preference.user.email && mailReady && origin ? preference.user.email : null;
       if (!preference.viaPush && !email) continue;
-      const picked = await pickWeekendEvents(preference.city, preference.userId, { now, events });
+      const picked = await pickWeekendEvents(preference.city, preference.userId, { now, events: batchEvents, signals: signals.get(preference.userId) ?? emptySignals() });
       if (picked.length < DIGEST_MIN_EVENTS) { report.skippedFew += 1; continue; }
       const title = `Seu fim de semana em ${cityLabel(preference.city)}`;
       const href = digestHref(preference.city);
-      const claimed = await prisma.$transaction(async (tx) => {
+      const groupKey = `weekend-digest:${preference.userId}:${window.friday}`;
+      const outcome = await prisma.$transaction(async (tx) => {
         const claim = await tx.digestPreference.updateMany({ where: { userId: preference.userId, ...due }, data: { lastSentAt: now } });
-        if (!claim.count) return false;
-        if (preference.viaPush) {
-          await createNotificationOnce(tx, {
-            ...notificationCopy({ userId: preference.userId, type: "EVENT_REMINDER" as const, href, title, message: digestMessage(picked) }),
-            groupKey: `weekend-digest:${preference.userId}:${window.friday}`,
-          });
-          await tx.communitySignal.create({ data: { room: `user:${preference.userId}` } });
-        }
-        return true;
+        if (!claim.count) return { claimed: false, pushed: false };
+        if (!preference.viaPush) return { claimed: true, pushed: false };
+        // A retry after a failed e-mail finds this week's notice already there: no second notice, no second push.
+        const existing = await tx.notification.findFirst({ where: { userId: preference.userId, groupKey }, select: { id: true } });
+        if (existing) return { claimed: true, pushed: false };
+        await createNotificationOnce(tx, {
+          ...notificationCopy({ userId: preference.userId, type: "EVENT_REMINDER" as const, href, title, message: digestMessage(picked) }),
+          groupKey,
+        });
+        await tx.communitySignal.create({ data: { room: `user:${preference.userId}` } });
+        return { claimed: true, pushed: true };
       });
-      if (!claimed) continue;
-      if (preference.viaPush) report.pushed += 1;
+      if (!outcome.claimed) continue;
+      if (outcome.pushed) report.pushed += 1;
       if (!email || !origin) continue;
       const token = signDigestToken(preference.userId);
       if (!token) continue;
@@ -207,6 +239,11 @@ export async function processWeekendDigest(options: { now?: Date; budgetMs?: num
         report.emailed += 1;
       } catch {
         report.emailFailed += 1;
+        // Give the week back so the next run retries the e-mail. Only this run's own claim is undone (lastSentAt still
+        // equals `now`), and the push side stays deduplicated by groupKey above.
+        await prisma.digestPreference
+          .updateMany({ where: { userId: preference.userId, lastSentAt: now }, data: { lastSentAt: preference.lastSentAt } })
+          .catch(() => undefined);
       }
     }
     if (report.partial || batch.length < DIGEST_BATCH_SIZE) break;

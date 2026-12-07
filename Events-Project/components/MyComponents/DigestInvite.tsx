@@ -22,8 +22,9 @@ export async function inviteToDigest(city: string | null | undefined): Promise<v
   if (!city || checking || alreadyShown()) return;
   checking = true;
   try {
-    const hasPreference = await hasDigestPreference().catch(() => true);
-    if (alreadyShown()) return;
+    // A failed check (offline, server error) says nothing about the preference: skip this time, try again on a later save.
+    const hasPreference = await hasDigestPreference().catch(() => null);
+    if (hasPreference === null || alreadyShown()) return;
     markShown();
     if (hasPreference) return;
     const href = `/notificacoes?${DIGEST_CITY_PARAM}=${encodeURIComponent(city)}#${DIGEST_SECTION_ID}`;

@@ -3,6 +3,7 @@ import { processWeekendDigest } from "@/lib/services/weekendDigest";
 import { verifyBearerSecret } from "@/lib/ticketSecurity";
 
 export const dynamic = "force-dynamic";
+// TODO(ops): confirm the Vercel plan duration limit; the digest works inside DIGEST_TIME_BUDGET_MS (40 s by default).
 export const maxDuration = 60;
 
 const noStore = { "Cache-Control": "no-store" };
