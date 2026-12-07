@@ -425,6 +425,8 @@ model EventMetric {
   day          String
   views        Int    @default(0)
   ticketClicks Int    @default(0)
+  shares       Int    @default(0)
+  shareVisits  Int    @default(0)
   event        Events @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([eventId, day])
