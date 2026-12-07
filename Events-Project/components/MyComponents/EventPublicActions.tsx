@@ -91,6 +91,8 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
   const registrationRead = useRef(0);
   const registrationApplied = useRef(0);
   const registrationFloor = useRef(0);
+  const shareOrigin = useRef<{ eventId: string; fromShare: boolean } | null>(null);
+  const viewRecorded = useRef<string | null>(null);
   const [panelOutOfView, setPanelOutOfView] = useState(false);
   useEffect(() => {
     // The mobile CTA bar appears only after the full actions panel scrolls away, so actions never show twice.
@@ -101,19 +103,25 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    // Read once: a visit that came from a shared link (?ref=share). The marker is then removed from the address bar,
-    // so a reload or a new share never repeats it. With consent granted later, the visit still counts as from a share.
-    // Only on the event page itself: drawers and modals on other pages never read or touch the address bar.
-    const onEventPage = window.location.pathname === "/eventos/" + encodeURIComponent(eventId);
-    const params = new URLSearchParams(window.location.search);
-    const fromShare = onEventPage && params.get("ref") === "share";
-    if (onEventPage && params.has("ref")) {
-      params.delete("ref");
-      const query = params.toString();
-      window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+    // Read once per event into a ref: a visit that came from a shared link (?ref=share). The marker is then removed
+    // from the address bar, so a reload or a new share never repeats it. The ref survives the second effect run of
+    // StrictMode (dev), which would otherwise find the marker already gone. With consent granted later, the visit
+    // still counts as from a share. Only on the event page itself: drawers and modals elsewhere never touch the URL.
+    if (shareOrigin.current?.eventId !== eventId) {
+      const onEventPage = window.location.pathname === "/eventos/" + encodeURIComponent(eventId);
+      const params = new URLSearchParams(window.location.search);
+      shareOrigin.current = { eventId, fromShare: onEventPage && params.get("ref") === "share" };
+      if (onEventPage && params.has("ref")) {
+        params.delete("ref");
+        const query = params.toString();
+        window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+      }
     }
+    const fromShare = shareOrigin.current.fromShare;
+    // Idempotent: one view per event per mount, however many times the effect or the consent event runs.
     const recordView = () => {
-      if (!hasMetricConsent()) return;
+      if (viewRecorded.current === eventId || !hasMetricConsent()) return;
+      viewRecorded.current = eventId;
       trackEngagement(eventId, fromShare ? { action: "view", ref: "share" } : { action: "view" });
     };
     recordView();

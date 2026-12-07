@@ -74,7 +74,7 @@ function load(file, overrides = {}) {
     assert.equal(writes.events.length, 0, "Events has no share counter");
     assert.deepEqual(writes.upserts[0].update, { shares: { increment: 1 } });
     assert.equal(writes.upserts[0].create.shares, 1);
-    assert.match(share.cookieWrites[0][1], /^0:0:\d+$/, "cookie stores view:ticket:share");
+    assert.match(share.cookieWrites[0][1], /^0:0:\d+:0$/, "cookie stores view:ticket:share:shareVisit");
     reset();
 
     const recent = `0:0:${Date.now() - 10_000}`;
@@ -91,11 +91,28 @@ function load(file, overrides = {}) {
     assert.deepEqual(writes.upserts[0].update, { views: { increment: 1 } });
     reset();
 
-    await post({ action: "view", ref: "share" }, { stamp: `${Date.now() - 60_000}:0` });
-    assert.equal(writes.upserts.length, 0, "share visit follows the 1 h view rule (old cookie format still read)");
+    // A normal view in the last hour no longer hides an arrival from a share: its own window, its own cookie slot.
+    const viewedBefore = Date.now() - 60_000;
+    const afterView = await post({ action: "view", ref: "share" }, { stamp: `${viewedBefore}:0` });
+    assert.equal(writes.upserts.length, 1, "share visit counted even after a recent normal view (old view:ticket cookie still read)");
+    assert.deepEqual(writes.upserts[0].update, { shareVisits: { increment: 1 } }, "the view itself stays under the 1 h rule");
+    assert.equal(writes.upserts[0].create.views, 0); assert.equal(writes.upserts[0].create.shareVisits, 1);
+    assert.equal(writes.events.length, 0, "Events.views untouched when the view is not counted");
+    const [keptView, , , shareVisitStamp] = afterView.cookieWrites[0][1].split(":").map(Number);
+    assert.equal(keptView, viewedBefore, "the view stamp is kept"); assert.ok(shareVisitStamp > viewedBefore);
+    reset();
+    await post({ action: "view", ref: "share" }, { stamp: `${viewedBefore}:0:0:${Date.now() - 60_000}` });
+    assert.equal(writes.upserts.length, 0, "a second share visit within 1 h is not counted");
+    await post({ action: "view" }, { stamp: `0:0:0:${Date.now() - 60_000}` });
+    assert.deepEqual(writes.upserts[0].update, { views: { increment: 1 } }, "a recent share visit does not block a normal view");
+    reset();
+    const threePart = await post({ action: "view", ref: "share" }, { stamp: `0:0:${Date.now() - 10_000}` });
+    assert.deepEqual(writes.upserts[0].update, { views: { increment: 1 }, shareVisits: { increment: 1 } }, "view:ticket:share cookie (no shareVisit slot) still reads");
+    assert.match(threePart.cookieWrites[0][1], /^\d+:0:\d+:\d+$/);
+    reset();
     const oldFormat = await post({ action: "share" }, { stamp: `${Date.now() - 60_000}:0` });
     assert.equal(writes.upserts.length, 1, "old view:ticket cookie has no share stamp yet");
-    assert.match(oldFormat.cookieWrites[0][1], /^\d+:0:\d+$/);
+    assert.match(oldFormat.cookieWrites[0][1], /^\d+:0:\d+:0$/);
   }
 
   // Organizer sums.
@@ -113,6 +130,14 @@ function load(file, overrides = {}) {
     assert.match(actions, /wa\.me\/\?text=/);
     assert.match(actions, /Mensagem e link copiados/);
     assert.match(actions, /history\.replaceState/);
+    // StrictMode (dev) runs the effect twice: the share origin is read once into a ref before the URL is cleaned, and
+    // the view is recorded at most once per event per mount.
+    const effect = actions.slice(actions.indexOf("shareOrigin.current?.eventId !== eventId"), actions.indexOf("window.addEventListener(METRIC_CONSENT_EVENT, recordView)"));
+    assert.ok(effect.length > 0, "view effect found");
+    assert.ok(effect.indexOf("shareOrigin.current = {") < effect.indexOf("history.replaceState"), "origin captured before the URL is cleaned");
+    assert.match(effect, /const fromShare = shareOrigin\.current\.fromShare;/, "later runs reuse the captured origin");
+    assert.match(effect, /if \(viewRecorded\.current === eventId \|\| !hasMetricConsent\(\)\) return;\s*viewRecorded\.current = eventId;/, "idempotent view");
+    assert.match(actions, /const shareOrigin = useRef<\{ eventId: string; fromShare: boolean \} \| null>\(null\);/);
     const page = fs.readFileSync("app/eventos/[id]/page.tsx", "utf8");
     assert.match(page, /shareText=\{shareText\}/);
     assert.ok(!/ref=share/.test(page.match(/generateMetadata[\s\S]*?\n}/)[0]), "canonical stays without ?ref");
@@ -123,5 +148,5 @@ function load(file, overrides = {}) {
     assert.ok(!/DROP|UPDATE|DELETE|ALTER COLUMN/i.test(sql.replace(/^--.*$/gm, "")), "migration is additive only");
   }
 
-  console.log("PASS share tracking: share text, ?ref=share link, share/visit counters with consent and anti-repeat, organizer card.");
+  console.log("PASS share tracking: share text, ?ref=share link, share/visit counters with consent and separate anti-repeat windows, StrictMode-safe view, organizer card.");
 })().catch((error) => { console.error(error); process.exitCode = 1; });
