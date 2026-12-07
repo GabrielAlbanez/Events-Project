@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BarChart3, CalendarCheck, Info, Star, Trophy, UserPlus, Users } from "lucide-react";
+import { BarChart3, CalendarCheck, Info, Share2, Star, Trophy, UserPlus, Users } from "lucide-react";
 import { getPromoterInsights } from "@/app/(actions)/engagement/action";
 import { eventStatusLabels, type EventStatus } from "@/types/features";
 import { publicSiteUrl } from "@/lib/publicUrl";
-import { INSIGHTS_PERIODS, buildEmbedSnippet, formatRate, insightsPeriodLabels, parseInsightsPeriod, promoterCalendarUrl, type InsightsPeriod } from "@/lib/organizerInsights";
+import { INSIGHTS_PERIODS, buildEmbedSnippet, formatRate, hasShareActivity, insightsPeriodLabels, parseInsightsPeriod, promoterCalendarUrl, type InsightsPeriod } from "@/lib/organizerInsights";
 import { DailyViewsChart, FunnelChart } from "@/components/MyComponents/insights/InsightsCharts";
 import { FeedbackThemes } from "@/components/MyComponents/insights/FeedbackThemes";
 import { OrganizerTips } from "@/components/MyComponents/insights/OrganizerTips";
@@ -139,6 +139,17 @@ function ResultsBody({ data, period, themes }: { data: PromoterInsights; period:
               <div className="mt-8"><DailyViewsChart points={data.daily} caption={`Visualizações por dia ${period === "all" ? "nos últimos 30 dias" : periodText}`} /></div>
             </section>
           </div>
+
+          {hasShareActivity(data.shares) && (
+            <section aria-labelledby="shares-title" className="flex items-start gap-4 rounded-[22px] border bg-card p-5 sm:p-6 shadow-[var(--em-shadow-card)]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-brand"><Share2 className="h-5 w-5" aria-hidden="true" /></span>
+              <div className="min-w-0">
+                <h2 id="shares-title" className="text-xl font-semibold">Compartilhamentos*</h2>
+                <p className="mt-1 text-lg font-semibold tabular-nums">{number(data.shares.shares)} {data.shares.shares === 1 ? "compartilhamento" : "compartilhamentos"} · {number(data.shares.shareVisits)} {data.shares.shareVisits === 1 ? "visita vinda deles" : "visitas vindas deles"}</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">Registrado {periodText}. Conta apenas visitantes que aceitaram o cookie de métricas; não fazemos estimativas.</p>
+              </div>
+            </section>
+          )}
 
           {!data.viewer.viewingOther && <OrganizerTips period={period} />}
           <FeedbackThemes themes={themes} />

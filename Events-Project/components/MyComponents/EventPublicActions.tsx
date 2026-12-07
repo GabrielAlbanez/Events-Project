@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { Bookmark, Share2, CalendarPlus, CircleSlash, Flag, Hourglass, TicketCheck, Users, ExternalLink, BadgeCheck } from "lucide-react";
+import { Bookmark, Share2, CalendarPlus, CircleSlash, Flag, Hourglass, TicketCheck, Users, ExternalLink, BadgeCheck, MessageCircle } from "lucide-react";
+import { shareUrl } from "@/lib/shareText";
 import { getFavoriteState, toggleFavorite, setEventReminder, toggleFollow } from "@/app/(actions)/engagement/action";
 import CheckInPass from "./CheckInPass";
 import TicketPurchase, { type TicketApproval } from "./tickets/TicketPurchase";
@@ -55,9 +56,12 @@ function remoteChangeNotice(previous: RegistrationStatus | undefined, next: Regi
 export const registrationPrivacyNotice = "Ao confirmar, seu nome e e-mail ficam visíveis para a organização do evento.";
 export const approvalPrivacyNotice = "Ao pedir para participar, seu nome e e-mail ficam visíveis para a organização do evento.";
 
-type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null };
+type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** Share message built on the server (lib/shareText). Drawers/modals may omit it and keep the generic text. */ shareText?: string; /** Event name used as the share title. */ shareTitle?: string };
 
-export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId }: EventPublicActionsProps) {
+const FALLBACK_SHARE_TITLE = "Evento no EventMap";
+const trackEngagement = (eventId: string, payload: { action: "view" | "ticket" | "share"; ref?: "share" }) => { void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true }).catch(() => undefined); };
+
+export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, shareText, shareTitle }: EventPublicActionsProps) {
   const { status, data: session } = useSession();
   const socketConnected = useSocketStatus();
   const isOwner = viewerIsOwner ?? (status === "authenticated" && Boolean(ownerId) && session?.user?.id === ownerId);
@@ -97,9 +101,20 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    // Read once: a visit that came from a shared link (?ref=share). The marker is then removed from the address bar,
+    // so a reload or a new share never repeats it. With consent granted later, the visit still counts as from a share.
+    // Only on the event page itself: drawers and modals on other pages never read or touch the address bar.
+    const onEventPage = window.location.pathname === "/eventos/" + encodeURIComponent(eventId);
+    const params = new URLSearchParams(window.location.search);
+    const fromShare = onEventPage && params.get("ref") === "share";
+    if (onEventPage && params.has("ref")) {
+      params.delete("ref");
+      const query = params.toString();
+      window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+    }
     const recordView = () => {
       if (!hasMetricConsent()) return;
-      void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "view" }), keepalive: true }).catch(() => undefined);
+      trackEngagement(eventId, fromShare ? { action: "view", ref: "share" } : { action: "view" });
     };
     recordView();
     window.addEventListener(METRIC_CONSENT_EVENT, recordView);
@@ -192,15 +207,28 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       setReportPending(false);
     }
   }
+  // Counted only after a completed share, only with metrics consent (same rule as trackTicket).
+  const trackShare = () => { if (hasMetricConsent()) trackEngagement(eventId, { action: "share" }); };
   async function share() {
-    const url = new URL('/eventos/' + encodeURIComponent(eventId), window.location.origin).href;
-    try { if (navigator.share) await navigator.share({ title: "Evento no EventMap", url }); else { await navigator.clipboard.writeText(url); notify("Link do evento copiado.", "success"); } }
+    const url = shareUrl(window.location.origin, eventId);
+    try {
+      if (navigator.share) await navigator.share(shareText ? { title: shareTitle || FALLBACK_SHARE_TITLE, text: shareText, url } : { title: shareTitle || FALLBACK_SHARE_TITLE, url });
+      else { await navigator.clipboard.writeText(shareText ? shareText + "\n" + url : url); notify(shareText ? "Mensagem e link copiados" : "Link do evento copiado.", "success"); }
+      trackShare();
+    }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) notify("Não foi possível compartilhar. Copie o endereço desta página.", "error"); }
   }
+  // Desktop only: on phones the native share sheet already offers WhatsApp.
+  const shareOnWhatsApp = () => {
+    const url = shareUrl(window.location.origin, eventId);
+    // With noopener the browser returns no window handle, so opening WhatsApp counts as the share.
+    window.open("https://wa.me/?text=" + encodeURIComponent((shareText ? shareText + "\n" : "") + url), "_blank", "noopener,noreferrer");
+    trackShare();
+  };
   const toggleSave = () => startTransition(async () => { try { const result = await toggleFavorite(eventId); notify(result.message, result.success ? "success" : "error"); if (result.success && typeof result.saved === "boolean") { setSaved(result.saved); if (result.saved) setSavePulse(value => value + 1); else setReminder(null); } } catch { notify("Não foi possível salvar. Tente novamente.", "error"); } });
   const loginHref = `/login?callbackUrl=${encodeURIComponent(`/eventos/${eventId}`)}`;
   const hasExternalTickets = Boolean(ticketUrl && /^https?:\/\//i.test(ticketUrl));
-  const trackTicket = () => { if (!hasMetricConsent()) return; void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ticket" }), keepalive: true }).catch(() => undefined); };
+  const trackTicket = () => { if (hasMetricConsent()) trackEngagement(eventId, { action: "ticket" }); };
   const registrationOpen = eventStatus !== "CANCELLED" && eventStatus !== "ENDED";
   // Visitors only need seat counters; signed-in people also get socket signals, so polling is just a fallback.
   useRegistrationLive({ refresh: refreshRegistrationLive, intervalMs: status !== "authenticated" ? 60000 : socketConnected ? 20000 : 15000, enabled: showParticipation && registrationOpen && status !== "loading" });
@@ -285,6 +313,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     <div className="flex flex-wrap gap-2">
       {status === "authenticated" ? <button type="button" disabled={pending} aria-pressed={saved} className={tile} onClick={toggleSave}><PopIcon pulse={savePulse}><Bookmark className={saved ? "h-4 w-4 fill-current" : "h-4 w-4"} /></PopIcon><span className="sm:hidden">{saved ? "Salvo" : "Salvar"}</span><span className="hidden sm:inline">{saved ? "Salvo na minha agenda" : "Salvar evento"}</span></button> : <Link className={tile} href={loginHref}><Bookmark className="h-4 w-4 sm:hidden" aria-hidden="true" /><span className="sm:hidden">Salvar<span className="sr-only"> (entrar na conta)</span></span><span className="hidden sm:inline">Entrar para salvar</span></Link>}
       <button type="button" onClick={() => void share()} className={tile}><Share2 className="h-4 w-4" aria-hidden="true" />Compartilhar</button>
+      <button type="button" onClick={shareOnWhatsApp} className={`${button} hidden sm:inline-flex`}><MessageCircle className="h-4 w-4" aria-hidden="true" />WhatsApp<span className="sr-only"> (abre em nova aba)</span></button>
       <a className={tile} href={'/api/event-calendar/' + encodeURIComponent(eventId)}><CalendarPlus className="h-4 w-4" aria-hidden="true" /><span className="sm:hidden">Calendário<span className="sr-only"> (arquivo .ics)</span></span><span className="hidden sm:inline">Adicionar ao calendário (.ics)</span></a>
       {googleCalendarUrl && <a className={tile} href={googleCalendarUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /><span aria-hidden="true"><span className="sm:hidden">Google</span><span className="hidden sm:inline">Google Agenda</span></span><span className="sr-only">Google Agenda (abre em nova aba)</span></a>}
       {showParticipation && ticketUrl && /^https?:\/\//i.test(ticketUrl) && <a className={button + " order-first basis-full bg-primary text-primary-foreground sm:order-none sm:basis-auto"} href={ticketUrl} target="_blank" rel="noopener noreferrer" onClick={trackTicket}>{isFree ? "Consultar acesso no site do organizador ↗" : "Comprar ingresso no site do organizador ↗"}</a>}
