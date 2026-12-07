@@ -75,10 +75,18 @@ test("ui.rotating-examples", () => {
   for (const example of examples.filter(item => !item.startsWith("O que você"))) assert.notEqual(understandSearch(example, CATS, CITIES).kind, "off-topic", example);
   const ms = Number(src.match(/const EXAMPLE_MS = (\d+);/)?.[1]);
   assert.ok(ms >= 2000 && ms <= 2600, `troca a cada ~2,5 s (${ms} ms)`);
-  // Rotation stays silent for screen readers and stops on focus/typing, at the last example and under reduced motion.
-  assert.match(src, /if \(touched \|\| example >= examples\.length - 1 \|\| window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) return;/);
-  assert.match(src, /\{!text && <span aria-hidden="true" className=\{styles\.example\}>/);
-  assert.match(src, /onFocus=\{\(\) => setTouched\(true\)\}/);
+  // Endless loop, silent for screen readers; pauses on focus, typed text, hidden tab and reduced motion, resumes once blurred and empty.
+  assert.match(src, /setExample\(value => \(value \+ 1\) % examples\.length\)/, "volta ao primeiro exemplo depois do último");
+  assert.doesNotMatch(src, /example >= examples\.length - 1/, "não para mais no último exemplo");
+  assert.match(src, /const rotating = !focused && !text && !reducedMotion && !tabHidden;/);
+  assert.match(src, /if \(!rotating\) return;\n\s*const timer = window\.setTimeout\([^\n]*EXAMPLE_MS\);\n\s*return \(\) => window\.clearTimeout\(timer\);\n\s*\}, \[example, rotating\]\);/, "um timer por exemplo, sempre limpo");
+  assert.match(src, /document\.addEventListener\("visibilitychange", sync\)/, "aba escondida pausa");
+  assert.match(src, /document\.removeEventListener\("visibilitychange", sync\)/);
+  assert.match(src, /media\.removeEventListener\("change", sync\)/);
+  assert.match(src, /const shownExample = reducedMotion \? examples\.length - 1 : example;/, "movimento reduzido: só o convite final, parado");
+  assert.equal(examples.at(-1), "O que você quer fazer hoje?");
+  assert.match(src, /\{!text && <span aria-hidden="true" className=\{styles\.example\}><span key=\{shownExample\}>\{examples\[shownExample\]\}<\/span><\/span>\}/);
+  assert.match(src, /onFocus=\{\(\) => setFocused\(true\)\} onBlur=\{\(\) => setFocused\(false\)\}/);
 });
 
 test("local.refuses-what-is-not-a-search", () => {

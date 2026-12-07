@@ -40,7 +40,7 @@ const suggestions: ReadonlyArray<{ label: string; query: string; icon: LucideIco
   { label: "Grátis em Campinas", query: "Eventos gratuitos em Campinas", icon: Ticket },
   { label: "Tecnologia", query: "Eventos de tecnologia", icon: Laptop },
 ];
-/** Shown one after the other in the empty field; the pass ends on the last one. Each fits a 390px phone without ellipsis (≤ 29 characters). */
+/** Shown one after the other, in a loop, in the empty field. Each fits a 390px phone without ellipsis (≤ 29 characters). */
 const examples = [
   "O que você quer fazer?",
   "Samba no sábado, até 50 reais",
@@ -74,12 +74,26 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
   /** Whether the home filters came from this search: only then clearing the text clears them too. */
   const applied = useRef(false);
   const [example, setExample] = useState(0);
-  const [touched, setTouched] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
   useEffect(() => {
-    if (touched || example >= examples.length - 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setTimeout(() => setExample(value => value + 1), EXAMPLE_MS);
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => { setReducedMotion(media.matches); setTabHidden(document.hidden); };
+    sync();
+    media.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => { media.removeEventListener("change", sync); document.removeEventListener("visibilitychange", sync); };
+  }, []);
+  // Loops while the field is idle; pauses on focus, typed text or a hidden tab, and resumes once blurred and empty.
+  const rotating = !focused && !text && !reducedMotion && !tabHidden;
+  useEffect(() => {
+    if (!rotating) return;
+    const timer = window.setTimeout(() => setExample(value => (value + 1) % examples.length), EXAMPLE_MS);
     return () => window.clearTimeout(timer);
-  }, [example, touched]);
+  }, [example, rotating]);
+  /** Reduced motion: no rotation, only the closing invitation. */
+  const shownExample = reducedMotion ? examples.length - 1 : example;
   const controller = useRef<AbortController | null>(null);
   const revealRef = useRef(onReveal);
   useEffect(() => { revealRef.current = onReveal; }, [onReveal]);
@@ -149,8 +163,8 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
       <div className={styles.field}>
         <Search size={22} aria-hidden="true" className={styles.icon} />
         <div className={styles.inputBox}>
-          {!text && <span aria-hidden="true" className={styles.example}><span key={example}>{examples[example]}</span></span>}
-          <input id={`${ids}-q`} value={text} onFocus={() => setTouched(true)} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" aria-describedby={`${ids}-note ${ids}-status`} />
+          {!text && <span aria-hidden="true" className={styles.example}><span key={shownExample}>{examples[shownExample]}</span></span>}
+          <input id={`${ids}-q`} value={text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" aria-describedby={`${ids}-note ${ids}-status`} />
         </div>
         {(text || found) && !busy && <button type="button" onClick={clear} aria-label="Limpar busca" className={styles.clear}><X size={18} aria-hidden="true" /></button>}
         <button type="submit" disabled={busy} className={styles.submit}><span className={styles.submitText}>{busy ? "Buscando" : "Buscar"}</span><span aria-hidden="true" className={styles.arrow}>{busy ? <span className={styles.bars}><i /><i /><i /></span> : <ArrowRight size={20} />}</span></button>
