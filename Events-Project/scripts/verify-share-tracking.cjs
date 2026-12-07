@@ -91,6 +91,16 @@ function load(file, overrides = {}) {
     assert.deepEqual(writes.upserts[0].update, { views: { increment: 1 } });
     reset();
 
+    // An event link from the weekend digest (?ref=digest) is a known origin, counted as a normal view, never as a share visit.
+    const digestRef = await post({ action: "view", ref: "digest" });
+    assert.equal(digestRef.status, 200);
+    assert.deepEqual(writes.upserts[0].update, { views: { increment: 1 } }, "digest arrival: one view, no shareVisits");
+    assert.equal(writes.upserts[0].create.shareVisits, 0);
+    reset();
+    await post({ action: "view", ref: "digest" }, { stamp: `${Date.now() - 60_000}:0` });
+    assert.equal(writes.upserts.length, 0, "digest arrival stays under the 1 h view rule (no bypass like share visits)");
+    reset();
+
     // A normal view in the last hour no longer hides an arrival from a share: its own window, its own cookie slot.
     const viewedBefore = Date.now() - 60_000;
     const afterView = await post({ action: "view", ref: "share" }, { stamp: `${viewedBefore}:0` });
@@ -132,12 +142,13 @@ function load(file, overrides = {}) {
     assert.match(actions, /history\.replaceState/);
     // StrictMode (dev) runs the effect twice: the share origin is read once into a ref before the URL is cleaned, and
     // the view is recorded at most once per event per mount.
-    const effect = actions.slice(actions.indexOf("shareOrigin.current?.eventId !== eventId"), actions.indexOf("window.addEventListener(METRIC_CONSENT_EVENT, recordView)"));
+    const effect = actions.slice(actions.indexOf("visitOrigin.current?.eventId !== eventId"), actions.indexOf("window.addEventListener(METRIC_CONSENT_EVENT, recordView)"));
     assert.ok(effect.length > 0, "view effect found");
-    assert.ok(effect.indexOf("shareOrigin.current = {") < effect.indexOf("history.replaceState"), "origin captured before the URL is cleaned");
-    assert.match(effect, /const fromShare = shareOrigin\.current\.fromShare;/, "later runs reuse the captured origin");
+    assert.ok(effect.indexOf("visitOrigin.current = {") < effect.indexOf("history.replaceState"), "origin captured before the URL is cleaned");
+    assert.match(effect, /visitOrigin\.current = \{ eventId, ref: onEventPage && isVisitRef\(ref\) \? ref : null \};/, "only known origins (share, digest) are reported");
+    assert.match(effect, /const visitRef = visitOrigin\.current\.ref;/, "later runs reuse the captured origin");
     assert.match(effect, /if \(viewRecorded\.current === eventId \|\| !hasMetricConsent\(\)\) return;\s*viewRecorded\.current = eventId;/, "idempotent view");
-    assert.match(actions, /const shareOrigin = useRef<\{ eventId: string; fromShare: boolean \} \| null>\(null\);/);
+    assert.match(actions, /const visitOrigin = useRef<\{ eventId: string; ref: VisitRef \| null \} \| null>\(null\);/);
     const page = fs.readFileSync("app/eventos/[id]/page.tsx", "utf8");
     assert.match(page, /shareText=\{shareText\}/);
     assert.ok(!/ref=share/.test(page.match(/generateMetadata[\s\S]*?\n}/)[0]), "canonical stays without ?ref");

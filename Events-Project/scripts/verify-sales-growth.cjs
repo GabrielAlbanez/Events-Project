@@ -45,6 +45,7 @@ function load(file, prisma) {
       eventHistory: { findMany: async ({ where }) => where.createdAt.lt ? [{ promoterId: "old" }] : [{ promoterId: "old" }, { promoterId: "new" }, { promoterId: "new" }, { promoterId: null }] },
       ticketOrder: { findMany: async () => [{ unitCents: 4000, quantity: 2, discountCents: 500, feeCents: 750 }, { unitCents: 1000, quantity: 1, discountCents: 0, feeCents: 100 }] },
       eventPromotion: { findMany: async () => [{ amountCents: 2900 }, { amountCents: 5900 }] },
+      digestPreference: { count: async (args) => (args?.where?.lastSentAt?.gte ? (assert.equal(args.where.lastSentAt.gte.toISOString(), "2026-11-26T15:00:00.000Z"), 3) : 7) },
     };
     const { getGrowthFunnel } = load("lib/services/growthFunnel.ts", prisma);
     const f = await getGrowthFunnel(7, new Date("2026-12-03T15:00:00Z"));
@@ -53,6 +54,7 @@ function load(file, prisma) {
     assert.deepEqual(f.daily.at(-1), { day: "2026-12-03", organizerPage: 5, ctaClicks: 3 });
     assert.deepEqual(f.organizers, { active: 2, firstEvent: 1 }); assert.equal(f.events.created, 4);
     assert.deepEqual(f.revenue, { paidOrders: 2, ticketsSold: 3, grossCents: 8500, feeCents: 850, promotionsSold: 2, promotionCents: 8800 });
+    assert.deepEqual(f.digest, { subscribers: 7, sentThisWeek: 3 }, "weekend digest: opt-ins and sends in the last 7 days");
   }
 
   // Organizer nudges: only real signals, never for past or already highlighted events.

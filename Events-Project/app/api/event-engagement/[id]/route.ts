@@ -4,8 +4,9 @@ import prisma from "@/lib/prisma";
 import { METRIC_CONSENT_COOKIE } from "@/lib/metricConsent";
 type EngagementAction="view"|"ticket"|"share";
 const ACTIONS:readonly EngagementAction[]=["view","ticket","share"];
-// Closed list of visit origins (same values as SHARE_REFS in lib/shareText.ts; kept here so the route has no extra imports).
-const REFS:readonly string[]=["share"];
+// Closed list of visit origins (same values as VISIT_REFS in lib/shareText.ts; kept here so the route has no extra imports).
+// Only "share" feeds shareVisits; "digest" (event link in the weekend e-mail) counts as a normal view under the 1 h rule.
+const REFS:readonly string[]=["share","digest"];
 type Stamp=EngagementAction|"shareVisit";
 // Anti-repeat window per visitor and event: 1 h for views, 60 s for ticket clicks and shares, and 1 h for visits from a
 // shared link, kept apart from the view window so a recent normal view never hides an arrival from a share.
@@ -25,7 +26,8 @@ export async function POST(request:NextRequest, props:{params: Promise<{id:strin
  if(!body||typeof body!=="object"||!("action" in body)||!(ACTIONS as readonly string[]).includes(String(body.action)))return NextResponse.json({success:false},{status:400});
  const action=body.action as EngagementAction;
  // Unknown ref values are ignored (no 400): only the closed list counts as a visit from a share.
- const fromShare=action==="view"&&"ref" in body&&typeof body.ref==="string"&&REFS.includes(body.ref);
+ const ref="ref" in body&&typeof body.ref==="string"&&REFS.includes(body.ref)?body.ref:null;
+ const fromShare=action==="view"&&ref==="share";
  const event=await prisma.events.findFirst({where:{id:params.id,status:{in:["PUBLISHED","CANCELLED","ENDED"]}},select:{id:true}});
  if(!event)return NextResponse.json({success:false},{status:404});
  const cookieName="eventmap_metric_"+params.id.replace(/[^a-zA-Z0-9]/g,"");

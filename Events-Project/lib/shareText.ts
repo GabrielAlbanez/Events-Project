@@ -9,6 +9,17 @@ export function isShareRef(value: unknown): value is ShareRef {
   return typeof value === "string" && (SHARE_REFS as readonly string[]).includes(value);
 }
 
+/**
+ * Visit origins the event page reports with its view: a shared link or an event link in the weekend digest e-mail.
+ * Only "share" feeds the share-visit counter; a "digest" arrival counts as a normal view (no digest counter column).
+ */
+export const VISIT_REFS = [...SHARE_REFS, "digest"] as const;
+export type VisitRef = (typeof VISIT_REFS)[number];
+
+export function isVisitRef(value: unknown): value is VisitRef {
+  return typeof value === "string" && (VISIT_REFS as readonly string[]).includes(value);
+}
+
 export type ShareTextInput = {
   nome: string;
   dataInicio: string;

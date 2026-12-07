@@ -7,6 +7,7 @@ import { CalendarDays, Check, Copy, ExternalLink, MapPin, Navigation, Ticket, X 
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { parseEventDate } from "@/lib/discoveryPeriod";
 import { googleCalendarLink } from "@/lib/googleCalendarLink";
+import { eventCity } from "@/lib/eventCity";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { animationConfig } from "@/components/animations/config";
 import { EventStatusBadge } from "@/components/ui/status-badge";
@@ -190,7 +191,7 @@ export default function DrawerEventos({ evento, onClose, onTraceRoute, isRouteTr
           </FadeInView>}
 
           {evento.id && <FadeInView delay={step * 3}>
-            <EventPublicActions ownerId={evento.userId} eventId={evento.id} ticketUrl={status === "CANCELLED" ? undefined : evento.linkParaCompra} eventStatus={status} isFree={evento.isFree} priceLabel={priceLabel} googleCalendarUrl={googleCalendarUrl} stickyBar={false} />
+            <EventPublicActions ownerId={evento.userId} eventId={evento.id} ticketUrl={status === "CANCELLED" ? undefined : evento.linkParaCompra} eventStatus={status} isFree={evento.isFree} priceLabel={priceLabel} googleCalendarUrl={googleCalendarUrl} stickyBar={false} city={eventCity(evento.endereco)} />
           </FadeInView>}
 
           {gallery.length > 0 && <section aria-labelledby={galleryTitleId}>

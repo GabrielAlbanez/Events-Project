@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, BadgeDollarSign, Calculator, Info, Presentation, Receipt, Sparkles } from "lucide-react";
+import { AlertCircle, BadgeDollarSign, CalendarHeart, Calculator, Info, Presentation, Receipt, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GROWTH_RANGES, type GrowthRange } from "@/lib/growth/marketing";
 import type { GrowthFunnel } from "@/lib/services/growthFunnel";
@@ -108,6 +108,7 @@ export function GrowthPanel() {
               {clickRate !== null && <span className="rounded-full bg-muted px-3 py-1">Taxa de clique no CTA: <strong>{clickRate.toLocaleString("pt-BR")}%</strong></span>}
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1"><Calculator className="size-3.5" aria-hidden="true" />Calculadora usada: <strong>{num(data.visits.calculator)}</strong></span>
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1"><Presentation className="size-3.5" aria-hidden="true" />Apresentação vista: <strong>{num(data.visits.pitch)}</strong></span>
+              {data.digest && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="Contagem atual de inscritos e de pessoas que receberam o resumo nos últimos 7 dias, independente do período escolhido."><CalendarHeart className="size-3.5" aria-hidden="true" />Resumo do fim de semana: <strong>{num(data.digest.subscribers)}</strong> {data.digest.subscribers === 1 ? "inscrito" : "inscritos"} · <strong>{num(data.digest.sentThisWeek)}</strong> {data.digest.sentThisWeek === 1 ? "pessoa recebeu" : "pessoas receberam"} nos últimos 7 dias</span>}
             </div>
           </div>
 

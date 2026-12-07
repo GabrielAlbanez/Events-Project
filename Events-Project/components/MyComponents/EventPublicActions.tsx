@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Bookmark, Share2, CalendarPlus, CircleSlash, Flag, Hourglass, TicketCheck, Users, ExternalLink, BadgeCheck, MessageCircle } from "lucide-react";
-import { shareUrl } from "@/lib/shareText";
+import { isVisitRef, shareUrl, type VisitRef } from "@/lib/shareText";
 import { getFavoriteState, toggleFavorite, setEventReminder, toggleFollow } from "@/app/(actions)/engagement/action";
 import CheckInPass from "./CheckInPass";
 import TicketPurchase, { type TicketApproval } from "./tickets/TicketPurchase";
 import EventPeoplePreview from "./EventPeoplePreview";
+import { inviteToDigest } from "./DigestInvite";
 import { hasMetricConsent, METRIC_CONSENT_EVENT } from "@/lib/metricConsent";
 import { RegistrationStatusBadge, type RegistrationStatus } from "@/components/ui/status-badge";
 import { PopIcon } from "@/components/animations/PopIcon";
@@ -56,12 +57,12 @@ function remoteChangeNotice(previous: RegistrationStatus | undefined, next: Regi
 export const registrationPrivacyNotice = "Ao confirmar, seu nome e e-mail ficam visíveis para a organização do evento.";
 export const approvalPrivacyNotice = "Ao pedir para participar, seu nome e e-mail ficam visíveis para a organização do evento.";
 
-type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** Share message built on the server (lib/shareText). Drawers/modals may omit it and keep the generic text. */ shareText?: string; /** Event name used as the share title. */ shareTitle?: string };
+type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** Share message built on the server (lib/shareText). Drawers/modals may omit it and keep the generic text. */ shareText?: string; /** Event name used as the share title. */ shareTitle?: string; /** "Campinas, SP" (eventCity of the address): offered once in the weekend-digest invite after saving or confirming. */ city?: string | null };
 
 const FALLBACK_SHARE_TITLE = "Evento no EventMap";
-const trackEngagement = (eventId: string, payload: { action: "view" | "ticket" | "share"; ref?: "share" }) => { void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true }).catch(() => undefined); };
+const trackEngagement = (eventId: string, payload: { action: "view" | "ticket" | "share"; ref?: VisitRef }) => { void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true }).catch(() => undefined); };
 
-export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, shareText, shareTitle }: EventPublicActionsProps) {
+export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, shareText, shareTitle, city }: EventPublicActionsProps) {
   const { status, data: session } = useSession();
   const socketConnected = useSocketStatus();
   const isOwner = viewerIsOwner ?? (status === "authenticated" && Boolean(ownerId) && session?.user?.id === ownerId);
@@ -91,7 +92,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
   const registrationRead = useRef(0);
   const registrationApplied = useRef(0);
   const registrationFloor = useRef(0);
-  const shareOrigin = useRef<{ eventId: string; fromShare: boolean } | null>(null);
+  const visitOrigin = useRef<{ eventId: string; ref: VisitRef | null } | null>(null);
   const viewRecorded = useRef<string | null>(null);
   const [panelOutOfView, setPanelOutOfView] = useState(false);
   useEffect(() => {
@@ -103,26 +104,28 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    // Read once per event into a ref: a visit that came from a shared link (?ref=share). The marker is then removed
-    // from the address bar, so a reload or a new share never repeats it. The ref survives the second effect run of
-    // StrictMode (dev), which would otherwise find the marker already gone. With consent granted later, the visit
-    // still counts as from a share. Only on the event page itself: drawers and modals elsewhere never touch the URL.
-    if (shareOrigin.current?.eventId !== eventId) {
+    // Read once per event into a ref: where the visit came from (?ref=share from a shared link, ?ref=digest from the
+    // weekend e-mail). The marker is then removed from the address bar, so a reload or a new share never repeats it.
+    // The ref survives the second effect run of StrictMode (dev), which would otherwise find the marker already gone.
+    // With consent granted later, the visit keeps its origin. Only on the event page itself: drawers and modals
+    // elsewhere never touch the URL.
+    if (visitOrigin.current?.eventId !== eventId) {
       const onEventPage = window.location.pathname === "/eventos/" + encodeURIComponent(eventId);
       const params = new URLSearchParams(window.location.search);
-      shareOrigin.current = { eventId, fromShare: onEventPage && params.get("ref") === "share" };
+      const ref = params.get("ref");
+      visitOrigin.current = { eventId, ref: onEventPage && isVisitRef(ref) ? ref : null };
       if (onEventPage && params.has("ref")) {
         params.delete("ref");
         const query = params.toString();
         window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
       }
     }
-    const fromShare = shareOrigin.current.fromShare;
+    const visitRef = visitOrigin.current.ref;
     // Idempotent: one view per event per mount, however many times the effect or the consent event runs.
     const recordView = () => {
       if (viewRecorded.current === eventId || !hasMetricConsent()) return;
       viewRecorded.current = eventId;
-      trackEngagement(eventId, fromShare ? { action: "view", ref: "share" } : { action: "view" });
+      trackEngagement(eventId, visitRef ? { action: "view", ref: visitRef } : { action: "view" });
     };
     recordView();
     window.addEventListener(METRIC_CONSENT_EVENT, recordView);
@@ -189,6 +192,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       const outcome = registrationOutcome(method, previousStatus, next.registration?.status, wasRequest);
       if (method === "POST" && outcome.type === "success" && previousStatus !== next.registration?.status) setRegistrationPulse(value => value + 1);
       notify(outcome.text, outcome.type);
+      if (method === "POST" && next.registration?.status === "CONFIRMED" && previousStatus !== "CONFIRMED") void inviteToDigest(city);
     } catch (error) {
       notify(actionError(error, "Não foi possível atualizar sua inscrição."), "error");
     } finally {
@@ -233,7 +237,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     window.open("https://wa.me/?text=" + encodeURIComponent((shareText ? shareText + "\n" : "") + url), "_blank", "noopener,noreferrer");
     trackShare();
   };
-  const toggleSave = () => startTransition(async () => { try { const result = await toggleFavorite(eventId); notify(result.message, result.success ? "success" : "error"); if (result.success && typeof result.saved === "boolean") { setSaved(result.saved); if (result.saved) setSavePulse(value => value + 1); else setReminder(null); } } catch { notify("Não foi possível salvar. Tente novamente.", "error"); } });
+  const toggleSave = () => startTransition(async () => { try { const result = await toggleFavorite(eventId); notify(result.message, result.success ? "success" : "error"); if (result.success && typeof result.saved === "boolean") { setSaved(result.saved); if (result.saved) { setSavePulse(value => value + 1); void inviteToDigest(city); } else setReminder(null); } } catch { notify("Não foi possível salvar. Tente novamente.", "error"); } });
   const loginHref = `/login?callbackUrl=${encodeURIComponent(`/eventos/${eventId}`)}`;
   const hasExternalTickets = Boolean(ticketUrl && /^https?:\/\//i.test(ticketUrl));
   const trackTicket = () => { if (hasMetricConsent()) trackEngagement(eventId, { action: "ticket" }); };

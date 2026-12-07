@@ -11,6 +11,8 @@ export type GrowthFunnel = {
   events: { created: number };
   revenue: { paidOrders: number; ticketsSold: number; grossCents: number; feeCents: number; promotionsSold: number; promotionCents: number };
   daily: Array<{ day: string; organizerPage: number; ctaClicks: number }>;
+  /** Weekend digest: current opt-ins and people sent a digest in the last 7 days (independent of the range). */
+  digest: { subscribers: number; sentThisWeek: number };
 };
 
 const DAY_MS = 86_400_000;
@@ -21,11 +23,13 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
   const toDay = dayKey(now.getTime());
   const fromDay = dayKey(now.getTime() - (days - 1) * DAY_MS);
   const from = new Date(`${fromDay}T00:00:00.000Z`);
-  const [metrics, created, orders, promotions] = await Promise.all([
+  const [metrics, created, orders, promotions, subscribers, sentThisWeek] = await Promise.all([
     prisma.marketingMetric.findMany({ where: { day: { gte: fromDay, lte: toDay } }, select: { day: true, key: true, count: true } }),
     prisma.eventHistory.findMany({ where: { action: "CREATED", createdAt: { gte: from } }, select: { promoterId: true } }),
     prisma.ticketOrder.findMany({ where: { status: "PAID", paidAt: { gte: from } }, select: { unitCents: true, quantity: true, discountCents: true, feeCents: true } }),
     prisma.eventPromotion.findMany({ where: { status: "ACTIVE", reviewedAt: { gte: from }, packageId: { not: ADMIN_PROMOTION_PACKAGE_ID } }, select: { amountCents: true } }),
+    prisma.digestPreference.count(),
+    prisma.digestPreference.count({ where: { lastSentAt: { gte: new Date(now.getTime() - 7 * DAY_MS) } } }),
   ]);
   const promoters = [...new Set(created.map((row) => row.promoterId).filter((id): id is string => !!id))];
   const earlier = promoters.length
@@ -56,5 +60,6 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
       promotionCents: promotions.reduce((sum, item) => sum + item.amountCents, 0),
     },
     daily: [...byDay].map(([day, value]) => ({ day, ...value })),
+    digest: { subscribers, sentThisWeek },
   };
 }

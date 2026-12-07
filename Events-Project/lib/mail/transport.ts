@@ -69,13 +69,22 @@ export class MailUnavailableError extends Error {
   constructor() { super("MAIL_NOT_CONFIGURED"); }
 }
 
-export type MailMessage = { to: string | string[]; bcc?: string[]; subject: string; text: string; html?: string };
+export type MailMessage = { to: string | string[]; bcc?: string[]; subject: string; text: string; html?: string; /** Extra headers such as List-Unsubscribe; names must be plain header tokens. */ headers?: Record<string, string> };
+
+function safeHeaders(headers: Record<string, string> | undefined): Record<string, string> | null {
+  if (!headers) return null;
+  const entries = Object.entries(headers)
+    .filter(([name]) => /^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(name))
+    .map(([name, value]) => [name, value.replace(/[\r\n]+/g, " ").slice(0, 2000)] as const);
+  return entries.length ? Object.fromEntries(entries) : null;
+}
 
 /** Sends one message. Header values are stripped of line breaks to prevent header injection. */
 export async function sendMail(message: MailMessage): Promise<void> {
   const config = resolveMailConfig();
   if (!config) throw new MailUnavailableError();
   const subject = message.subject.replace(/[\r\n]+/g, " ").slice(0, 150);
+  const headers = safeHeaders(message.headers);
   await transportFor(config).sendMail({
     from: config.from,
     to: message.to,
@@ -83,5 +92,6 @@ export async function sendMail(message: MailMessage): Promise<void> {
     subject,
     text: message.text,
     ...(message.html ? { html: message.html } : {}),
+    ...(headers ? { headers } : {}),
   });
 }
