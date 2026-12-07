@@ -7,6 +7,7 @@ import { getFavoriteState, toggleFavorite, setEventReminder, toggleFollow } from
 import CheckInPass from "./CheckInPass";
 import TicketPurchase, { type TicketApproval } from "./tickets/TicketPurchase";
 import EventPeoplePreview from "./EventPeoplePreview";
+import { inviteToDigest } from "./DigestInvite";
 import { hasMetricConsent, METRIC_CONSENT_EVENT } from "@/lib/metricConsent";
 import { RegistrationStatusBadge, type RegistrationStatus } from "@/components/ui/status-badge";
 import { PopIcon } from "@/components/animations/PopIcon";
@@ -55,9 +56,9 @@ function remoteChangeNotice(previous: RegistrationStatus | undefined, next: Regi
 export const registrationPrivacyNotice = "Ao confirmar, seu nome e e-mail ficam visíveis para a organização do evento.";
 export const approvalPrivacyNotice = "Ao pedir para participar, seu nome e e-mail ficam visíveis para a organização do evento.";
 
-type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null };
+type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** "Campinas, SP" (eventCity of the address): offered once in the weekend-digest invite after saving or confirming. */ city?: string | null };
 
-export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId }: EventPublicActionsProps) {
+export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, city }: EventPublicActionsProps) {
   const { status, data: session } = useSession();
   const socketConnected = useSocketStatus();
   const isOwner = viewerIsOwner ?? (status === "authenticated" && Boolean(ownerId) && session?.user?.id === ownerId);
@@ -166,6 +167,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       const outcome = registrationOutcome(method, previousStatus, next.registration?.status, wasRequest);
       if (method === "POST" && outcome.type === "success" && previousStatus !== next.registration?.status) setRegistrationPulse(value => value + 1);
       notify(outcome.text, outcome.type);
+      if (method === "POST" && next.registration?.status === "CONFIRMED" && previousStatus !== "CONFIRMED") void inviteToDigest(city);
     } catch (error) {
       notify(actionError(error, "Não foi possível atualizar sua inscrição."), "error");
     } finally {
@@ -197,7 +199,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     try { if (navigator.share) await navigator.share({ title: "Evento no EventMap", url }); else { await navigator.clipboard.writeText(url); notify("Link do evento copiado.", "success"); } }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) notify("Não foi possível compartilhar. Copie o endereço desta página.", "error"); }
   }
-  const toggleSave = () => startTransition(async () => { try { const result = await toggleFavorite(eventId); notify(result.message, result.success ? "success" : "error"); if (result.success && typeof result.saved === "boolean") { setSaved(result.saved); if (result.saved) setSavePulse(value => value + 1); else setReminder(null); } } catch { notify("Não foi possível salvar. Tente novamente.", "error"); } });
+  const toggleSave = () => startTransition(async () => { try { const result = await toggleFavorite(eventId); notify(result.message, result.success ? "success" : "error"); if (result.success && typeof result.saved === "boolean") { setSaved(result.saved); if (result.saved) { setSavePulse(value => value + 1); void inviteToDigest(city); } else setReminder(null); } } catch { notify("Não foi possível salvar. Tente novamente.", "error"); } });
   const loginHref = `/login?callbackUrl=${encodeURIComponent(`/eventos/${eventId}`)}`;
   const hasExternalTickets = Boolean(ticketUrl && /^https?:\/\//i.test(ticketUrl));
   const trackTicket = () => { if (!hasMetricConsent()) return; void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ticket" }), keepalive: true }).catch(() => undefined); };

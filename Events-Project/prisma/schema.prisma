@@ -31,7 +31,8 @@ model User {
   favorites         Favorite[]
   notifications     Notification[]
   subscriptions     PushSubscription[]
-  following         Follow[]               @relation("Follower")
+  digestPreference  DigestPreference?
+  following        Follow[]               @relation("Follower")
   followers         Follow[]               @relation("Promoter")
   registrations     EventRegistration[]
   eventSeries       EventSeries[]
@@ -401,6 +402,22 @@ model PushSubscription {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Opt-in weekly "weekend digest". A row exists only while the person wants it; turning it off deletes the row.
+model DigestPreference {
+  userId     String    @id
+  /// "Campinas, SP": the same value eventCity() produces.
+  city       String
+  viaPush    Boolean   @default(true)
+  viaEmail   Boolean   @default(false)
+  consentAt  DateTime  @default(now())
+  lastSentAt DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([city])
+  @@index([lastSentAt])
+  @@map("digest_preferences")
 }
 
 model EventMetric {
