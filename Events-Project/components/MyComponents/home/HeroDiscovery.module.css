@@ -1,7 +1,7 @@
 /* Search: one rounded card, three labelled fields split by inset dividers, lime submit. */
 .search { display:grid; grid-template-columns:minmax(190px,1.2fr) minmax(150px,1fr) minmax(110px,.9fr) auto; align-items:center; gap:0; width:min(100%,760px); margin-top:24px; padding:9px; border:1px solid hsl(var(--border)/.8); border-radius:26px; background:hsl(var(--card)); box-shadow:0 22px 44px -24px hsl(var(--foreground)/.22),0 2px 6px hsl(var(--foreground)/.04); }
 .field { position:relative; display:flex; flex-direction:column; justify-content:center; min-width:0; min-height:58px; padding:4px 14px; gap:2px; }
-.field + .field::before { content:""; position:absolute; left:0; top:6px; bottom:6px; width:1px; background:hsl(var(--border)); }
+.field + .field::before,.suggest + .field::before { content:""; position:absolute; left:0; top:6px; bottom:6px; width:1px; background:hsl(var(--border)); }
 .fieldSide { flex-direction:row; align-items:center; gap:10px; padding-left:16px; cursor:text; }
 .sideIcon { flex:none; color:hsl(var(--brand)); }
 .fieldStack { display:flex; flex-direction:column; min-width:0; gap:2px; flex:1; }
@@ -19,6 +19,10 @@
 .field:focus-within { border-radius:14px; box-shadow:inset 0 0 0 2px hsl(var(--ring)); }
 .searchButton { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:58px; margin-left:8px; padding:0 22px; border-radius:18px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:15.5px; font-weight:650; letter-spacing:-.01em; white-space:nowrap; transition:transform .2s,filter .2s; }
 .searchButton:hover { transform:translateY(-1px); filter:brightness(1.05); }
+/* Location suggestions: an in-flow, full-width row of the search grid right below the fields (row 2 at every width),
+   so it pushes the page down instead of floating under the mobile keyboard. Closed, the panel is hidden: no extra row. */
+.suggest { display:contents; }
+.suggestPanel { grid-column:1/-1; grid-row:2; min-width:0; }
 .searchButton:focus-visible,.carousel button:focus-visible,.detailsButton:focus-visible,.placeholder a:focus-visible,.categoryChip:focus-visible,.exploreAll:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:3px; }
 
 /* Explore by category */
@@ -116,6 +120,8 @@
 .skeletonBody > span:nth-child(4) { height:46px; width:150px; margin-top:auto; border-radius:999px; }
 .placeholder { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; width:100%; min-height:440px; padding:32px; overflow:hidden; border:1px solid hsl(var(--border)); border-radius:30px; background:hsl(var(--card)); text-align:center; color:hsl(var(--muted-foreground)); font-size:15px; box-shadow:0 44px 80px -40px hsl(var(--foreground)/.25); }
 .placeholder a { display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 20px; border:1px solid hsl(var(--border)); border-radius:999px; color:hsl(var(--foreground)); font-weight:600; }
+/* One row with no row gap from 1440px: space the open list from the fields. */
+@media(min-width:1440px) { .suggestPanel { margin-top:8px; } }
 @media(min-width:1024px) {
   /* The stacked back cards may lean 1–2°; the active card always stays upright. */
   .backCard[data-depth="1"] { transform:translateY(-18px) scale(.94) rotate(1.2deg); }
@@ -150,12 +156,12 @@
   .search { grid-template-columns:minmax(0,1fr) minmax(0,1fr); row-gap:8px; }
   .fieldSide { grid-column:1/-1; }
   .searchButton { grid-column:1/-1; margin-left:0; }
-  .fieldSide + .field::before { display:none; }
+  .fieldSide + .field::before,.suggest + .field::before { display:none; }
 }
 @media(max-width:639px) {
   .search { gap:6px; padding:8px; margin-top:20px; border-radius:22px; }
   .field { min-height:54px; padding:6px 12px; border:1px solid hsl(var(--border)); border-radius:14px; }
-  .field + .field::before { display:none; }
+  .field + .field::before,.suggest + .field::before { display:none; }
   .searchButton { min-height:52px; border-radius:15px; }
   .explore { margin-top:24px; }
   .exploreHead h2 { font-size:16px; }

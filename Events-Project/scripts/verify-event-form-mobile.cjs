@@ -73,7 +73,9 @@ for (const key of ["ArrowDown", "ArrowUp", "Enter", "Escape", "Tab"]) assert.ok(
 assert.match(combobox, /onMouseDown=\{event => event\.preventDefault\(\)\}/, "tap keeps focus on the input");
 assert.doesNotMatch(combobox, /onBlur=\{\(\) => (?:close|setOpen)/, "blur never closes the list before the tap lands");
 assert.match(combobox, /setTimeout\(\(\) => \{ timerRef\.current = null; void search/, "debounced search");
-assert.match(combobox, /if \(!tokenRef\.current\) tokenRef\.current = new places\.AutocompleteSessionToken\(\)/, "session token reused while typing");
+// The Places calls live in fetchPlaceOptions (shared with the home hero); the combobox hands it its session token.
+assert.match(places, /if \(!session\.current\) session\.current = new places\.AutocompleteSessionToken\(\)/, "session token reused while typing");
+assert.match(combobox, /fetchPlaceOptions\(query, tokenRef,/, "combobox keeps one session token across searches");
 assert.match(combobox, /tokenRef\.current = null;\n\s*setOptions\(\[\]\)/, "new session after a pick");
 assert.match(combobox, /removeEventListener\("pointerdown"/);
 assert.match(combobox, /viewport\?\.removeEventListener\("resize"/);

@@ -17,6 +17,8 @@ import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
 import { catalogOptions } from "@/lib/eventCity";
+import { cityFromQuery } from "@/lib/locationSuggestions";
+import type { HeroSearchValues } from "@/components/MyComponents/home/HeroDiscovery";
 import { prioritizeFeatured } from "@/lib/promotions";
 import { FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
@@ -173,11 +175,17 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     const known = new Set(events.map((event) => eventCity(event.endereco)).filter((name): name is string => Boolean(name)));
     return (address: string | null | undefined) => resolveCity(eventCity(address), known);
   }, [events]);
+  /** Cities parsed from the published addresses, most frequent first (a display/filter hint, never geocoded). */
+  /** Same builder as the AI search on the server (lib/eventCity), so both see the same lists. */
+  const options = useMemo(() => catalogOptions(events), [events]);
+  const cities = options.cities;
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
+    // "Campinas, SP" (picked in the hero or typed) names an agenda city: match by city, since addresses read "Campinas - SP".
+    const queryCity = cityFromQuery(search, cities);
     return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!city || cityOf(event.endereco) === city) &&
-      (!query || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
-  }, [events, period, search, discovery, city, cityOf, meaning]);
+      (!query || (queryCity !== null && cityOf(event.endereco) === queryCity) || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
+  }, [events, period, search, discovery, city, cityOf, cities, meaning]);
   // With an origin, nearest first (events without coordinates last); paid highlights still lead.
   const listedEvents = useMemo(() => {
     const origin = discovery.origin;
@@ -249,10 +257,6 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     return () => { cancelled = true; };
   }, [mapsLoaded, discovery.origin, userPlace, shortAddress]);
   const hasFeatured = listedEvents.some((event) => event.featured);
-  /** Cities parsed from the published addresses, most frequent first (a display/filter hint, never geocoded). */
-  /** Same builder as the AI search on the server (lib/eventCity), so both see the same lists. */
-  const options = useMemo(() => catalogOptions(events), [events]);
-  const cities = options.cities;
   /** Real categories present in the catalog, most frequent first. */
   const categories = options.categories;
   /** "Buscar com IA" asked for "perto de mim": only then does clearing it also drop the location. */
@@ -350,12 +354,20 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     revealResults(mobile);
   });
 
-  const handleQuickSearch = ({ location, period: selectedPeriod, category }: { location: string; period: Period; category: string }) => {
+  const handleQuickSearch = ({ location, period: selectedPeriod, category, origin }: HeroSearchValues) => {
     const query = location.trim().slice(0, 100);
     const selectedCategory = category.slice(0, 80);
     setSearch(query);
     setPeriod(selectedPeriod);
-    setDiscovery(current => ({ ...current, category: selectedCategory }));
+    if (origin) {
+      // Google place picked in the hero: same origin path as "Sua localização" (memory only, never URL or storage).
+      locationRequest.current++;
+      setLocating(false);
+      setLocationError(null);
+      setCity("");
+      setDiscovery(current => ({ ...current, category: selectedCategory, origin: { lat: origin.lat, lng: origin.lng }, travelMinutes: null, travelDurations: {} }));
+      setUserPlace({ label: origin.label.slice(0, 100) || null });
+    } else setDiscovery(current => ({ ...current, category: selectedCategory }));
     const mobile = window.matchMedia("(max-width: 767px)").matches;
     if (mobile) { setSheetExpanded(true); setFiltersOpen(false); }
     const url = new URL(window.location.href);

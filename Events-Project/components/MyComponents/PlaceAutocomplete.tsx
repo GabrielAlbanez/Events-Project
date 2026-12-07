@@ -175,7 +175,30 @@ type SuggestionsLibrary = {
     fetchAutocompleteSuggestions: (request: { input: string; sessionToken: object; includedRegionCodes: string[]; language: string; region: string }) => Promise<{ suggestions: PlaceSuggestion[] }>;
   };
 };
-type PlaceOption = { id: string; label: string; suggestion: PlaceSuggestion };
+export type PlaceOption = { id: string; label: string; suggestion: PlaceSuggestion };
+
+/**
+ * Google Places (New) predictions in Brazil for `query`. `session` keeps one billing session until a place is
+ * fetched; returns null when `isCurrent` says a newer request replaced this one. Throws when Places is unavailable.
+ */
+export async function fetchPlaceOptions(query: string, session: { current: object | null }, isCurrent: () => boolean = () => true): Promise<PlaceOption[] | null> {
+  if (!window.google?.maps) throw new Error("MAPS_UNAVAILABLE");
+  const places = (await withAddressTimeout(google.maps.importLibrary("places"))) as unknown as SuggestionsLibrary;
+  if (!isCurrent()) return null;
+  if (!session.current) session.current = new places.AutocompleteSessionToken();
+  const { suggestions } = await withAddressTimeout(places.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: query, sessionToken: session.current, includedRegionCodes: ["br"], language: "pt-BR", region: "br" }));
+  if (!isCurrent()) return null;
+  return suggestions.flatMap((suggestion, index) => suggestion.placePrediction ? [{ id: `${index}-${suggestion.placePrediction.text.text}`, label: suggestion.placePrediction.text.text, suggestion }] : []);
+}
+
+/** Address and coordinates of a picked prediction (the only Place Details call). Throws when Google gives no location. */
+export async function resolvePlaceOption(option: PlaceOption): Promise<SelectedPlace> {
+  if (!option.suggestion.placePrediction) throw new Error("PLACE_PREDICTION_UNAVAILABLE");
+  const place = option.suggestion.placePrediction.toPlace();
+  await withAddressTimeout(place.fetchFields({ fields: ["formattedAddress", "location"] }));
+  if (!place.location) throw new Error("PLACE_LOCATION_UNAVAILABLE");
+  return { address: place.formattedAddress || option.label, lat: place.location.lat(), lng: place.location.lng() };
+}
 
 type PlaceSearchComboboxProps = {
   id?: string;
@@ -278,13 +301,8 @@ export function PlaceSearchCombobox({ id, value, placeholder = "Buscar endereço
 
   const search = async (query: string, request: number) => {
     try {
-      if (!window.google?.maps) throw new Error("MAPS_UNAVAILABLE");
-      const places = (await withAddressTimeout(google.maps.importLibrary("places"))) as unknown as SuggestionsLibrary;
-      if (!mountedRef.current || request !== requestRef.current) return;
-      if (!tokenRef.current) tokenRef.current = new places.AutocompleteSessionToken();
-      const { suggestions } = await withAddressTimeout(places.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: query, sessionToken: tokenRef.current, includedRegionCodes: ["br"], language: "pt-BR", region: "br" }));
-      if (!mountedRef.current || request !== requestRef.current) return;
-      const next = suggestions.flatMap((suggestion, index) => suggestion.placePrediction ? [{ id: `${index}-${suggestion.placePrediction.text.text}`, label: suggestion.placePrediction.text.text, suggestion }] : []);
+      const next = await fetchPlaceOptions(query, tokenRef, () => mountedRef.current && request === requestRef.current);
+      if (!next) return;
       setOptions(next);
       setNoResults(next.length === 0);
       setActiveIndex(-1);
@@ -320,15 +338,13 @@ export function PlaceSearchCombobox({ id, value, placeholder = "Buscar endereço
     setSearching(false);
     setError(null);
     try {
-      const place = option.suggestion.placePrediction.toPlace();
-      await withAddressTimeout(place.fetchFields({ fields: ["formattedAddress", "location"] }));
+      const place = await resolvePlaceOption(option);
       if (!mountedRef.current || request !== requestRef.current) return;
-      if (!place.location) throw new Error("PLACE_LOCATION_UNAVAILABLE");
       // fetchFields ends the billing session: the next search starts a new one.
       tokenRef.current = null;
       setOptions([]);
       close();
-      onPlaceSelect({ address: place.formattedAddress || option.label, lat: place.location.lat(), lng: place.location.lng() });
+      onPlaceSelect(place);
     } catch {
       if (mountedRef.current && request === requestRef.current) {
         tokenRef.current = null;
