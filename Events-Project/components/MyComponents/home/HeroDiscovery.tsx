@@ -12,25 +12,71 @@ import { countUpValue, isHomeIntroPlaying } from "@/lib/homeIntro";
 import { loadLayoutFeatures } from "@/components/animations/config";
 import { HomeEventImage } from "./HomeEventImage";
 import { FeaturedBadge, FeaturedRing } from "@/components/MyComponents/FeaturedBadge";
+import type { SelectedPlace } from "@/components/MyComponents/PlaceAutocomplete";
+import { catalogOptions } from "@/lib/eventCity";
+import { agendaCityFor, type AgendaSuggestion } from "@/lib/locationSuggestions";
+import { trackMarketing } from "@/lib/growth/trackMarketing";
+import { LocationSuggest } from "./LocationSuggest";
 import styles from "./HeroDiscovery.module.css";
 
-export type HeroSearchValues = { location: string; period: DiscoveryPeriod; category: string };
+/** A Google place picked in the hero (map already enabled): the home sorts events from it, like "Sua localização". */
+export type HeroSearchOrigin = { lat: number; lng: number; label: string };
+/** `city`: agenda city of a picked neighborhood/street ("Centro" alone would match every city's Centro). */
+export type HeroSearchValues = { location: string; period: DiscoveryPeriod; category: string; origin?: HeroSearchOrigin; city?: string };
 
 export function HeroSearch({ events, period, searchValue, categoryValue, onSearch }: { events: Evento[]; period: DiscoveryPeriod; searchValue: string; categoryValue: string; onSearch: (values: HeroSearchValues) => void }) {
   const fieldId = useId();
   const [location, setLocation] = useState(searchValue);
   const [selectedPeriod, setSelectedPeriod] = useState<DiscoveryPeriod>(period);
   const [category, setCategory] = useState(categoryValue);
+  /** Text of the last picked suggestion (a submit of exactly that text is not "free text"). */
+  const pickedRef = useRef<string | null>(null);
+  /** Last Google pick: a later submit of its label repeats the same search instead of matching the long address. */
+  const googlePickRef = useRef<{ label: string; location: string; origin: HeroSearchOrigin } | null>(null);
+  /** Search text the parent will echo back after a Google pick: the field keeps showing the place label instead. */
+  const echoRef = useRef<string | null>(null);
   useEffect(() => setSelectedPeriod(period), [period]);
-  useEffect(() => setLocation(searchValue), [searchValue]);
+  useEffect(() => {
+    const echo = echoRef.current;
+    echoRef.current = null;
+    if (echo !== null && echo === searchValue) return;
+    setLocation(searchValue);
+  }, [searchValue]);
   useEffect(() => setCategory(categoryValue), [categoryValue]);
   const categories = useMemo(() => Array.from(new Set([...events.map(event => event.category), categoryValue].filter((value): value is string => typeof value === "string" && Boolean(value.trim())))).sort((a, b) => a.localeCompare(b, "pt-BR")), [events, categoryValue]);
+  const cities = useMemo(() => catalogOptions(events).cities, [events]);
+  const pickAgenda = (suggestion: AgendaSuggestion) => {
+    pickedRef.current = suggestion.query.trim();
+    googlePickRef.current = null;
+    setLocation(suggestion.query);
+    onSearch({ location: suggestion.query, period: selectedPeriod, category, ...(suggestion.kind === "place" && suggestion.detail ? { city: suggestion.detail } : {}) });
+    trackMarketing("location_suggest_pick_local");
+  };
+  const pickPlace = (place: SelectedPlace, label: string) => {
+    const text = label.slice(0, 100);
+    const city = agendaCityFor(place.address, cities) ?? "";
+    const origin: HeroSearchOrigin = { lat: place.lat, lng: place.lng, label: text };
+    pickedRef.current = text.trim();
+    googlePickRef.current = { label: text.trim(), location: city, origin };
+    // Only a real change is echoed back by the parent; an unchanged value would leave a stale skip behind.
+    echoRef.current = city !== searchValue ? city : null;
+    setLocation(text);
+    onSearch({ location: city, period: selectedPeriod, category, origin });
+    trackMarketing("location_suggest_pick_google");
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSearch({ location: location.trim().slice(0, 100), period: selectedPeriod, category });
+    const text = location.trim().slice(0, 100);
+    const googlePick = googlePickRef.current;
+    if (googlePick && text === googlePick.label) {
+      onSearch({ location: googlePick.location, period: selectedPeriod, category, origin: googlePick.origin });
+      return;
+    }
+    if (text && text !== pickedRef.current) trackMarketing("location_search_free_text");
+    onSearch({ location: text, period: selectedPeriod, category });
   };
   return <form className={styles.search} onSubmit={submit} aria-label="Buscar eventos">
-    <label className={`${styles.field} ${styles.fieldSide}`}><MapPin size={19} aria-hidden="true" className={styles.sideIcon} /><span className={styles.fieldStack}><span className={styles.fieldLabel}>Local ou cidade</span><input value={location} onChange={event => setLocation(event.target.value)} maxLength={100} placeholder="Onde você quer ir?" /></span></label>
+    <LocationSuggest id={`${fieldId}-location`} value={location} events={events} onValueChange={setLocation} onPickAgenda={pickAgenda} onPickPlace={pickPlace} />
     <div className={styles.field}><label htmlFor={`${fieldId}-period`} className={styles.fieldLabel}><Calendar size={16} aria-hidden="true" />Quando</label><Select value={selectedPeriod} onValueChange={value => setSelectedPeriod(value as DiscoveryPeriod)}><SelectTrigger id={`${fieldId}-period`} className={styles.selectTrigger}><SelectValue /></SelectTrigger><SelectContent className={styles.selectContent}><SelectItem className={styles.selectItem} value="todos">Qualquer data</SelectItem><SelectItem className={styles.selectItem} value="hoje">Hoje</SelectItem><SelectItem className={styles.selectItem} value="fim-de-semana">Fim de semana</SelectItem><SelectItem className={styles.selectItem} value="mes">Este mês</SelectItem></SelectContent></Select></div>
     <div className={styles.field}><label htmlFor={`${fieldId}-category`} className={styles.fieldLabel}><LayoutGrid size={16} aria-hidden="true" />Categoria</label><Select value={category ? `category:${category}` : "all"} onValueChange={value => setCategory(value === "all" ? "" : value.slice("category:".length))}><SelectTrigger id={`${fieldId}-category`} className={styles.selectTrigger}><SelectValue /></SelectTrigger><SelectContent className={styles.selectContent}><SelectItem className={styles.selectItem} value="all">Todas</SelectItem>{categories.map(value => <SelectItem className={styles.selectItem} key={value} value={`category:${value}`}>{value.trim()}</SelectItem>)}</SelectContent></Select></div>
     <button type="submit" className={styles.searchButton}><Search size={20} aria-hidden="true" />Buscar eventos</button>
