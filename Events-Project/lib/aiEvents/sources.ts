@@ -21,6 +21,21 @@ export function importedBadge(sourceUrl: string): string {
 }
 
 /**
+ * Fonte mostrada no selo "Curadoria EventMap": nome da plataforma conhecida (ex.: Sympla) ou o domínio de origem
+ * sem "www.". Só links http(s); qualquer outro valor não gera fonte.
+ */
+export function curationSourceLabel(sourceUrl: string | null | undefined): string | null {
+  if (!sourceUrl) return null;
+  let url: URL;
+  try { url = new URL(sourceUrl); } catch { return null; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const platform = platformOf(url.href);
+  if (platform.id) return platform.label;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  return host || null;
+}
+
+/**
  * Links de páginas de evento da Ticket360 presentes no HTML ou nos dados da página (inclusive com "\/").
  * Host fixo e id/slug restritos: não depende do canonicalizador do provider, que importa este módulo.
  */
