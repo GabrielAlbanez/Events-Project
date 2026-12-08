@@ -44,6 +44,7 @@ const OFFLINE_EXTRA = [
   "verify-aeo-site.cjs",
   "verify-post-event-report.cjs",
   "verify-agenda-mobile-controls.cjs",
+  "verify-agenda-filters-sheet.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.
