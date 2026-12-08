@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { processSearchAlerts } from "@/lib/ai/searchAlerts";
 import { processDueEventReminders } from "@/lib/services/eventReminders";
+import { processPostEventReports } from "@/lib/services/postEventReport";
 import { verifyBearerSecret } from "@/lib/ticketSecurity";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,9 @@ export async function GET(request: NextRequest) {
     const reminders = await processDueEventReminders();
     // The alerts never hide or break the reminders.
     const alerts = await processSearchAlerts(prisma).catch(() => { console.warn("search-alerts", "status=error"); return null; });
-    return NextResponse.json({ ...reminders, alerts }, { headers: noStore });
+    // Same rule for the post-event reports: notice always, e-mail only when SMTP is configured.
+    const postEventReports = await processPostEventReports().catch(() => { console.warn("post-event-report", "status=error"); return null; });
+    return NextResponse.json({ ...reminders, alerts, postEventReports }, { headers: noStore });
   } catch {
     console.warn("event-reminders-cron-failed");
     return NextResponse.json({ error: "failed" }, { status: 500, headers: noStore });
