@@ -163,6 +163,8 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
 
   const filteredOfTotal = hasActiveFilters && publishedEventCount > resultEventCount;
   const datesNote = publicResultCount > resultEventCount ? ` em ${publicResultCount} datas` : "";
+  /** Calendar mode shows its own month count; in cards mode the count is new information only after filtering. */
+  const showResultCount = viewMode === "cards" && filteredOfTotal;
   return (
     <div ref={pageRef} className="em-page mx-auto flex min-h-full w-full max-w-7xl flex-col px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-7 lg:px-10 lg:pt-9" data-decor="ring">
       <FadeInView className="mb-3 w-full sm:mb-4">
@@ -228,9 +230,11 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
             </div>
           </div>
           <div className="mt-3 w-full sm:mt-4">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-              <p role="status" aria-live="polite" className="text-sm text-muted-foreground"><strong className="text-base font-bold tabular-nums text-foreground">{resultEventCount}</strong> {filteredOfTotal ? `de ${publishedEventCount} eventos` : resultEventCount === 1 ? "evento" : "eventos"}{datesNote}</p>
-              <ViewModeToggle mode={viewMode} onChange={setViewMode} />
+            {/* Phones: the toggle takes the whole first line. The result count only shows when filters narrowed the list
+                (otherwise the header already shows the same number); screen readers always hear it. */}
+            <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+              <p role="status" aria-live="polite" className={showResultCount ? "text-sm text-muted-foreground" : "sr-only"}><strong className="text-base font-bold tabular-nums text-foreground">{resultEventCount}</strong> {resultEventCount === 1 ? "evento" : "eventos"}{filteredOfTotal ? (resultEventCount === 1 ? " encontrado" : " encontrados") : ""}{datesNote}</p>
+              <ViewModeToggle mode={viewMode} onChange={setViewMode} className="w-full sm:ml-auto sm:w-auto" />
             </div>
             {appliedChips.length > 0 && <ul aria-label="Filtros aplicados" className={`${styles.chipRow} mb-3`}>
               {appliedChips.map(chip => <li key={chip.key}><button type="button" onClick={chip.clear} aria-label={`Remover filtro ${chip.label}`} className={`${pill} gap-1.5 border-border bg-card pl-4 pr-3 text-xs text-foreground hover:border-primary/40 hover:bg-primary/5`}>{chip.label}<X className="h-3.5 w-3.5" aria-hidden="true" /></button></li>)}

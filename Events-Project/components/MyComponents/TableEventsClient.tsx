@@ -28,6 +28,10 @@ const shortDay = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "shor
 const longDay = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 const dayFromKey = (key: string) => { const [year, month, day] = key.split("-").map(Number); return new Date(year, month - 1, day); };
 const compactDay = (key: string) => shortDay.format(dayFromKey(key)).replace(/\./g, "").replace(" de ", " ");
+/** "Quarta-feira, 9 de dez": phones get the abbreviated month so the day heading stays on one line. */
+const mediumDay = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "short" });
+const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("pt-BR") + text.slice(1);
+const dayHeading = (key: string, format: Intl.DateTimeFormat) => capitalize(format.format(dayFromKey(key)).replace(/\./g, ""));
 
 /** Banner usable as a CSS background (same rule as HomeEventImage); null falls back to the sharp image only. */
 function backdropUrl(banner: string | null | undefined): string | null {
@@ -148,8 +152,11 @@ function AgendaSections({ events }: { events: Evento[] }) {
       <div className={stickyHeading}>
         <h2 id={"agenda-" + section.id} className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span className={"text-lg font-bold tracking-[-0.02em] sm:text-xl " + (section.id === "encerrados" ? "text-muted-foreground" : "text-foreground")}>{section.label}</span>
-          {hint && <span className="text-sm font-medium text-muted-foreground first-letter:uppercase">{hint}</span>}
-          <span className="text-sm text-muted-foreground"><span aria-hidden="true">· </span>{section.groups.length} {section.groups.length === 1 ? "evento" : "eventos"}</span>
+          {/* Hint and count wrap as one piece: "· N eventos" never ends up alone on a line. */}
+          <span className="flex min-w-0 max-w-full items-baseline gap-x-2.5">
+            {hint && <span className="min-w-0 truncate text-sm font-medium text-muted-foreground first-letter:uppercase">{hint}</span>}
+            <span className="shrink-0 text-sm text-muted-foreground"><span aria-hidden="true">· </span>{section.groups.length} {section.groups.length === 1 ? "evento" : "eventos"}</span>
+          </span>
         </h2>
       </div>
       <PresenceGrid className={"mt-2 grid gap-5 sm:grid-cols-2 xl:grid-cols-3 " + (spotlight ? span : "")} itemClassName="min-w-0" items={items} getKey={groupKey} renderItem={item => <AgendaEventCard group={item.group} spotlight={item.spotlight} priority={item.spotlight} />} />
@@ -166,6 +173,7 @@ function localDay(date: Date): string {
   return localMonth(date) + "-" + String(date.getDate()).padStart(2, "0");
 }
 const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
+const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long" });
 function shiftMonth(month: string, amount: number): string {
   const [year, value] = month.split("-").map(Number);
   return localMonth(new Date(year, value - 1 + amount, 1));
@@ -173,7 +181,7 @@ function shiftMonth(month: string, amount: number): string {
 export type EventViewMode = "cards" | "calendar";
 /** Eventos/Calendário segmented control; the agenda page renders it in its own toolbar. */
 export function ViewModeToggle({ mode, onChange, className = "" }: { mode: EventViewMode; onChange: (mode: EventViewMode) => void; className?: string }) {
-  return <div role="group" aria-label="Visualização de eventos" className={"inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-card p-1 shadow-[var(--em-shadow-card)] " + className}>{(["cards", "calendar"] as const).map(value => { const Icon = value === "cards" ? LayoutGrid : CalendarDays; return <button key={value} type="button" aria-pressed={mode === value} onClick={() => onChange(value)} className={"inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors sm:px-4 " + focusRing + " " + (mode === value ? segmentActive : segmentIdle)}><Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />{value === "cards" ? "Eventos" : "Calendário"}</button>; })}</div>;
+  return <div role="group" aria-label="Visualização de eventos" className={"inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-card p-1 shadow-[var(--em-shadow-card)] " + className}>{(["cards", "calendar"] as const).map(value => { const Icon = value === "cards" ? LayoutGrid : CalendarDays; return <button key={value} type="button" aria-pressed={mode === value} onClick={() => onChange(value)} className={"inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors sm:flex-none sm:px-4 " + focusRing + " " + (mode === value ? segmentActive : segmentIdle)}><Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />{value === "cards" ? "Eventos" : "Calendário"}</button>; })}</div>;
 }
 
 /** One row per date (recurring events are not merged here), grouped by day within the chosen month. */
@@ -188,7 +196,14 @@ function CalendarList({ events, month, onMonthChange, sticky }: { events: Evento
     const key = day.slice(0, 10);
     const relative = key === todayKey ? "Hoje" : key === tomorrowKey ? "Amanhã" : null;
     return <li key={day}>
-      <h2 className={"flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm " + (sticky ? stickyHeading : "mb-3")}>{relative && <span className="inline-flex items-center rounded-full bg-cta px-2.5 py-0.5 text-xs font-bold text-cta-foreground">{relative}</span>}<span className="text-base font-bold tracking-tight text-foreground first-letter:uppercase">{longDay.format(dayFromKey(key))}</span><span className="text-muted-foreground"><span aria-hidden="true">· </span>{items.length} {items.length === 1 ? "evento" : "eventos"}</span></h2>
+      {/* Phones: the "Hoje"/"Amanhã" chip on its own line, then date and count on one line (abbreviated month, truncated if needed). */}
+      <h2 className={"flex flex-col items-start gap-1 text-sm sm:flex-row sm:items-baseline sm:gap-x-2 " + (sticky ? stickyHeading : "mb-3")}>
+        {relative && <span className="inline-flex shrink-0 items-center rounded-full bg-cta px-2.5 py-0.5 text-xs font-bold text-cta-foreground">{relative}</span>}
+        <span className="flex w-full min-w-0 items-baseline gap-x-2 sm:w-auto">
+          <span className="min-w-0 truncate text-base font-bold tracking-tight text-foreground"><span className="sm:hidden">{dayHeading(key, mediumDay)}</span><span className="max-sm:hidden">{dayHeading(key, longDay)}</span></span>
+          <span className="shrink-0 text-muted-foreground"><span aria-hidden="true">· </span>{items.length} {items.length === 1 ? "evento" : "eventos"}</span>
+        </span>
+      </h2>
       <ul className={"space-y-2.5" + (sticky ? " mt-1" : "")}>{items.map(event => {
         const category = visibleCategory(event.category);
         const price = eventPrice(event);
@@ -221,15 +236,26 @@ export default function TableEventsClient({ events, mode: controlledMode, onMode
   const published = useMemo(() => events.filter(event => event.validate && event.status !== "CANCELLED"), [events]);
   const showBar = !controlled || mode === "calendar";
   const currentMonth = localMonth();
+  /** Dates listed in the chosen month (same rows as the calendar list), e.g. "12 eventos em dezembro". */
+  const monthCount = useMemo(() => published.filter(event => event.dataInicio.slice(0, 7) === month).length, [published, month]);
+  const monthDate = dayFromKey(month + "-01");
+  const monthCountText = `${monthCount} ${monthCount === 1 ? "evento" : "eventos"} em ${monthName.format(monthDate)}`;
   return <section className="space-y-5">
     {showBar && <div className="flex flex-wrap items-center justify-between gap-3">
       {!controlled && <ViewModeToggle mode={mode} onChange={setMode} />}
-      {mode === "calendar" && <div role="group" aria-label="Mês" className="inline-flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-[var(--em-shadow-card)]">
-        <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior" className={"grid h-11 w-11 place-items-center rounded-full text-foreground/80 hover:bg-muted " + focusRing}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
-        <p aria-live="polite" className="min-w-[10.5rem] px-1 text-center text-sm font-semibold first-letter:uppercase">{monthLabel.format(dayFromKey(month + "-01"))}</p>
-        <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês" className={"grid h-11 w-11 place-items-center rounded-full text-foreground/80 hover:bg-muted " + focusRing}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
-      </div>}
-      {mode === "calendar" && month !== currentMonth && <button type="button" onClick={() => setMonth(currentMonth)} className={"min-h-11 rounded-full px-3 text-sm font-semibold text-brand underline-offset-4 hover:underline " + focusRing}>Voltar para este mês</button>}
+      {mode === "calendar" && <>
+        <div role="group" aria-label="Mês" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-card p-1 shadow-[var(--em-shadow-card)]">
+          <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior" className={"grid h-11 w-11 place-items-center rounded-full text-foreground/80 hover:bg-muted " + focusRing}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
+          <p className="min-w-[8.25rem] whitespace-nowrap text-center text-sm font-semibold first-letter:uppercase sm:min-w-[10.5rem] sm:px-1">{monthLabel.format(monthDate)}</p>
+          <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês" className={"grid h-11 w-11 place-items-center rounded-full text-foreground/80 hover:bg-muted " + focusRing}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+        </div>
+        {/* Screen readers hear the new month and its count when the month changes. */}
+        <p aria-live="polite" className="sr-only">{capitalize(monthLabel.format(monthDate))}: {monthCountText}</p>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 text-right">
+          {monthCount > 0 && <span aria-hidden="true" className="text-xs leading-snug text-muted-foreground sm:text-sm">{monthCountText}</span>}
+          {month !== currentMonth && <button type="button" onClick={() => setMonth(currentMonth)} className={"min-h-11 rounded-full px-2 text-sm font-semibold text-brand underline-offset-4 hover:underline sm:px-3 " + focusRing}>Voltar para este mês</button>}
+        </div>
+      </>}
     </div>}
     {published.length === 0 ? <p className="rounded-[22px] border border-dashed border-border bg-card p-8 text-center text-muted-foreground">Nenhum evento encontrado. Experimente outros filtros.</p>
       : mode === "cards" ? (layout === "agenda" ? <AgendaSections events={published} /> : <EventCards events={published} />)
