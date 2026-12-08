@@ -207,13 +207,15 @@ function findAll(node, predicate, found = []) {
   assert.match(picker, /window\.addEventListener\("scroll", reposition, true\)/, "follows the row while the sheet scrolls");
   assert.match(picker, /window\.removeEventListener\("scroll", reposition, true\)/, "scroll listener cleaned up");
   let catalogResult;
-  const home = load("app/page.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx }, "@/components/MyComponents/home/HomeDiscoveryClient": { __esModule: true, default: "HomeDiscoveryClient" }, "@/lib/eventQueries": { listPublicCatalog: () => catalogResult() }, "@/types": {} });
+  const initialEventsModule = load("lib/initialEvents.ts", { "@/lib/eventQueries": { listPublicCatalog: () => catalogResult() }, "@/types": {} });
+  const home = load("app/page.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" }, "@/components/MyComponents/home/HomeDiscoveryClient": { __esModule: true, default: "HomeDiscoveryClient" }, "@/lib/initialEvents": initialEventsModule, "@/lib/publicUrl": { publicSiteUrl: () => new URL("https://eventmap.example") }, "@/lib/cityPageContent": { jsonLd: value => JSON.stringify(value) }, "@/lib/siteStructuredData": { homeStructuredData: () => ({ "@graph": [] }) } });
+  const homeClient = node => findAll(node, child => child.type === "HomeDiscoveryClient")[0];
   catalogResult = async () => [{ id: "ok", validate: true, status: "PUBLISHED", validatedAt: new Date("2026-01-02T03:04:05Z") }, { id: "pending", validate: false, status: "PUBLISHED" }, { id: "gone", validate: true, status: "CANCELLED" }];
-  const rendered = await home.default();
-  assert.equal(rendered.type, "HomeDiscoveryClient");
+  const rendered = homeClient(await home.default());
+  assert.ok(rendered, "home renders HomeDiscoveryClient");
   assert.deepEqual(rendered.props.initialEvents, [{ id: "ok", validate: true, status: "PUBLISHED", validatedAt: "2026-01-02T03:04:05.000Z" }], "same visibility rule and JSON shape as /api/AllEvents");
   catalogResult = async () => { throw new Error("database down"); };
-  assert.equal((await home.default()).props.initialEvents, null, "database failure falls back to the client fetch");
+  assert.equal(homeClient(await home.default()).props.initialEvents, null, "database failure falls back to the client fetch");
   // Same assertions as test:realtime, executed against the effect's new home.
   const realtime = spawnSync(process.execPath, ["-e", `const fs=require("fs");const original=fs.readFileSync;fs.readFileSync=function(file,...rest){return original.call(this,file==="app/page.tsx"?"components/MyComponents/home/HomeDiscoveryClient.tsx":file,...rest);};require("./scripts/verify-home-realtime.cjs");`], { cwd: root, encoding: "utf8" });
   assert.equal(realtime.status, 0, "home realtime effect: " + realtime.stderr + realtime.stdout);

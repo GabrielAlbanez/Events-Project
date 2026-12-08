@@ -41,6 +41,7 @@ const OFFLINE_EXTRA = [
   "verify-promotion-report-ui.cjs",
   "verify-ios-notifications.cjs",
   "verify-glass-chat.cjs",
+  "verify-aeo-site.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.

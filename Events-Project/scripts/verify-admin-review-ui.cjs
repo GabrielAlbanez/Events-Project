@@ -120,7 +120,8 @@ assert.equal(queue.formatPrice({ isFree: false, priceCents: 0 }), "Preço não i
 assert.equal(queue.formatSchedule({ dataInicio: "", dataFim: "" }), "Data não informada");
 
 // Wiring
-const page = read("app/(publicRoutes)/EventsCreated/page.tsx");
+// The agenda's interactive part lives in AgendaClient; page.tsx is the server wrapper that pre-renders events.
+const page = read("app/(publicRoutes)/EventsCreated/AgendaClient.tsx");
 const workspace = read("components/MyComponents/admin/AdminReviewWorkspace.tsx");
 const detail = read("components/MyComponents/admin/AdminReviewDetail.tsx");
 const dialogs = read("components/MyComponents/admin/AdminReviewDialogs.tsx");
