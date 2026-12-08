@@ -10,7 +10,7 @@ import { AdminReviewWorkspace } from "@/components/MyComponents/admin/AdminRevie
 import PublicEventFilters, { DiscoveryFilter, emptyDiscoveryFilter, filterDiscovery } from "@/components/MyComponents/PublicEventFilters";
 import { AlertCircle, CalendarDays, MapPin, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { matchesPeriod, type DiscoveryPeriod } from "@/lib/discoveryPeriod";
-import { groupRecurringEvents, localDayKey } from "@/lib/agendaGroups";
+import { agendaToday, groupRecurringEvents } from "@/lib/agendaGroups";
 import { categoryVisual } from "@/components/MyComponents/home/discoveryVisuals";
 import styles from "./agenda.module.css";
 import { FadeInView } from "@/components/animations/FadeInView";
@@ -137,7 +137,7 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   const publicResultCount = visibleEvents.length;
   /** Real published catalog (same rule as the list) for the header count and the category pills. */
   const publishedEvents = useMemo(() => events.filter(event => event.validate && event.status !== "CANCELLED"), [events]);
-  const today = localDayKey(new Date());
+  const today = agendaToday();
   /** Cards count merged recurring dates as one event, like the list shows them. */
   const resultEventCount = useMemo(() => groupRecurringEvents(visibleEvents, today).length, [visibleEvents, today]);
   const publishedEventCount = useMemo(() => groupRecurringEvents(publishedEvents, today).length, [publishedEvents, today]);

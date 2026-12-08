@@ -55,6 +55,17 @@ const pad = (value: number) => String(value).padStart(2, "0");
 export function localDayKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+/** Events are dated in Brasília time (`timezone: "America/Sao_Paulo"`), so the agenda's "today" is too. */
+export const AGENDA_TIME_ZONE = "America/Sao_Paulo";
+const agendaDayParts = new Intl.DateTimeFormat("en-US", { timeZone: AGENDA_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+/**
+ * Today (YYYY-MM-DD) in Brasília time. The server (UTC) and the browser get the same key, so the agenda sections
+ * in the server HTML match the hydrated page, also between 21:00 and midnight.
+ */
+export function agendaToday(now: Date = new Date()): string {
+  const parts = Object.fromEntries(agendaDayParts.formatToParts(now).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 /** Local day key of an event date string, or null when it cannot be read. */
 export function eventDayKey(value: string | null | undefined): string | null {
   if (!value) return null;

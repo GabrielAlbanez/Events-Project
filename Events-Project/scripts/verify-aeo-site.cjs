@@ -39,6 +39,18 @@ const cityPageContent = load("lib/cityPageContent.ts", { "@/lib/citySlug": load(
   assert.ok(agendaClient.startsWith('"use client"'));
   assert.match(agendaClient, /useState<Evento\[\]>\(initialEvents \?\? \[\]\)/, "server events are shown on first paint");
   assert.match(agendaClient, /useState\(initialEvents === null\)/, "skeleton only without server events");
+  // Server (UTC) and browser (BRT) must pick the same "today", or the sections in the HTML differ from the hydrated page.
+  const agendaGroups = load("lib/agendaGroups.ts", { "@/lib/discoveryPeriod": load("lib/discoveryPeriod.ts") });
+  assert.equal(agendaGroups.agendaToday(new Date("2026-12-08T02:30:00Z")), "2026-12-07", "23:30 in Brasília is still the 7th, whatever the server zone");
+  assert.equal(agendaGroups.agendaToday(new Date("2026-12-08T03:00:00Z")), "2026-12-08", "midnight in Brasília starts the 8th");
+  assert.equal(agendaGroups.agendaToday(new Date("2026-12-07T15:00:00Z")), "2026-12-07");
+  const boundary = { id: "b", nome: "Show", dataInicio: "2026-12-07", dataFim: "2026-12-07" };
+  assert.equal(agendaGroups.agendaSectionOf(boundary, agendaGroups.agendaToday(new Date("2026-12-08T02:30:00Z"))), "hoje", "event of the 7th stays in Hoje at 23:30 BRT");
+  for (const file of ["app/(publicRoutes)/EventsCreated/AgendaClient.tsx", "components/MyComponents/TableEventsClient.tsx"]) {
+    const source = read(file);
+    assert.match(source, /const today = agendaToday\(\);/, file + " uses the Brasília day");
+    assert.doesNotMatch(source, /localDayKey\(new Date\(\)\)/, file + " no longer uses the machine's zone for today");
+  }
   const events = [{ id: "e1", nome: "Festival de Inverno", validate: true, status: "PUBLISHED" }];
   const agendaDeps = base => ({ "react/jsx-runtime": { jsx, jsxs: jsx }, "@/lib/initialEvents": { loadInitialEvents: async () => events }, "@/lib/publicUrl": base, "./AgendaClient": { __esModule: true, default: "AgendaClient" } });
   const agenda = load("app/(publicRoutes)/EventsCreated/page.tsx", agendaDeps(publicUrl));

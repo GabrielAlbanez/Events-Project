@@ -7,7 +7,7 @@ import { PresenceGrid } from "@/components/animations/PresenceGrid";
 import { EventDateBlock } from "@/components/MyComponents/EventDateBlock";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { FeaturedBadge, FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
-import { buildAgendaSections, canFeatureSection, distinctDates, eventDayKey, groupRecurringEvents, localDayKey, shortLocation, stripTrailingDates, type AgendaGroup, type AgendaSection } from "@/lib/agendaGroups";
+import { agendaToday, buildAgendaSections, canFeatureSection, distinctDates, eventDayKey, groupRecurringEvents, shortLocation, stripTrailingDates, type AgendaGroup, type AgendaSection } from "@/lib/agendaGroups";
 
 const groupKey = (item: { group: AgendaGroup<Evento> }) => item.group.key;
 const wholePrice = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -136,7 +136,7 @@ function sectionHint(section: AgendaSection<Evento>): string | null {
 
 /** Cards mode of the public agenda: recurring dates merged, grouped in "Hoje / Este fim de semana / ..." sections. */
 function AgendaSections({ events }: { events: Evento[] }) {
-  const today = localDayKey(new Date());
+  const today = agendaToday();
   const sections = useMemo(() => buildAgendaSections(groupRecurringEvents(events, today), today), [events, today]);
   const spotlightSection = sections.find(section => canFeatureSection(section.id))?.id;
   return <div className="space-y-6 sm:space-y-8">{sections.map(section => {
