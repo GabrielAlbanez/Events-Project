@@ -57,6 +57,8 @@ const events = [
   assert.ok(!locationSuggestions(events, "bl").some((s) => /^bl/i.test(s.label)), "apartment block codes are not places");
   assert.deepEqual(locationSuggestions(events, "emilio").map((s) => [s.label, s.count]), [["Rua Doutor Emílio Ribas", 2]]);
   assert.equal(locationSuggestions(events, "pinas").length, 0, "matches only at word start");
+  // An address with no street ("Campinas, SP") does not repeat the city as a place.
+  assert.deepEqual(locationSuggestions([...events, { endereco: "Campinas, SP" }], "campinas").map((s) => [s.kind, s.label, s.count]), [["city", "Campinas, SP", 6]]);
 
   // Too short or nothing in the agenda → no list.
   assert.deepEqual(locationSuggestions(events, "c"), []);
@@ -85,6 +87,11 @@ const events = [
   assert.match(home, /\(queryCity !== null && cityOf\(event\.endereco\) === queryCity\) \|\| eventText\(event\)/);
   assert.match(home, /if \(origin\) \{[\s\S]*?setDiscovery\(current => \(\{ \.\.\.current, category: selectedCategory, origin: \{ lat: origin\.lat, lng: origin\.lng \}/, "Google pick uses the existing origin path");
   assert.ok(!/searchParams\.set\([^)]*origin/.test(home), "coordinates never go to the URL");
+  assert.match(home, /origin: \{ lat: origin\.lat, lng: origin\.lng \}, radius: ""/, "a Google pick drops the radius of an earlier origin");
+  assert.match(home, /if \(placeCity && cities\.includes\(placeCity\)\) \{ heroCity\.current = placeCity; pickCity\(placeCity\); \}/, "neighborhood pick stays in its city");
+  assert.match(home, /else if \(heroCity\.current\) \{ if \(heroCity\.current === city\) setCity\(""\); heroCity\.current = ""; \}/, "next hero search drops only that city");
+  const hero = read("components/MyComponents/home/HeroDiscovery.tsx");
+  assert.match(hero, /suggestion\.kind === "place" && suggestion\.detail \? \{ city: suggestion\.detail \}/);
   const { catalogOptions, resolveCity, eventCity } = load("lib/eventCity.ts");
   const { cityFromQuery } = load("lib/locationSuggestions.ts");
   const { cities } = catalogOptions(events);

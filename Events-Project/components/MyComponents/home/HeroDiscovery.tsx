@@ -21,7 +21,8 @@ import styles from "./HeroDiscovery.module.css";
 
 /** A Google place picked in the hero (map already enabled): the home sorts events from it, like "Sua localização". */
 export type HeroSearchOrigin = { lat: number; lng: number; label: string };
-export type HeroSearchValues = { location: string; period: DiscoveryPeriod; category: string; origin?: HeroSearchOrigin };
+/** `city`: agenda city of a picked neighborhood/street ("Centro" alone would match every city's Centro). */
+export type HeroSearchValues = { location: string; period: DiscoveryPeriod; category: string; origin?: HeroSearchOrigin; city?: string };
 
 export function HeroSearch({ events, period, searchValue, categoryValue, onSearch }: { events: Evento[]; period: DiscoveryPeriod; searchValue: string; categoryValue: string; onSearch: (values: HeroSearchValues) => void }) {
   const fieldId = useId();
@@ -48,7 +49,7 @@ export function HeroSearch({ events, period, searchValue, categoryValue, onSearc
     pickedRef.current = suggestion.query.trim();
     googlePickRef.current = null;
     setLocation(suggestion.query);
-    onSearch({ location: suggestion.query, period: selectedPeriod, category });
+    onSearch({ location: suggestion.query, period: selectedPeriod, category, ...(suggestion.kind === "place" && suggestion.detail ? { city: suggestion.detail } : {}) });
     trackMarketing("location_suggest_pick_local");
   };
   const pickPlace = (place: SelectedPlace, label: string) => {

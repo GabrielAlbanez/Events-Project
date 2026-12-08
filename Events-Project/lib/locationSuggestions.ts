@@ -35,7 +35,8 @@ function placesOf(address: string, city: string | null): string[] {
   const cityName = city ? normalizeLocation(city.slice(0, city.lastIndexOf(", "))) : "";
   const found: string[] = [];
   const street = parts[0]?.split(" - ")[0]?.trim();
-  if (street && /[a-zA-ZÀ-ÿ]{3}/.test(street) && !/\d/.test(street)) found.push(street);
+  // "Campinas, SP" (no street) would list the city again as a place.
+  if (street && /[a-zA-ZÀ-ÿ]{3}/.test(street) && !/\d/.test(street) && normalizeLocation(street) !== cityName) found.push(street);
   for (const part of parts.slice(0, -1)) {
     const segments = part.split(" - ").map((segment) => segment.trim());
     if (segments.length < 2) continue;

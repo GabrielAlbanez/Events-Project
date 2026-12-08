@@ -263,6 +263,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const aiNearMe = useRef(false);
   /** City picked by an AI search: a new search or clearing drops only that one. */
   const aiCity = useRef("");
+  /** City fixed by a neighborhood/street picked in the hero: the next hero search without one drops only that city. */
+  const heroCity = useRef("");
   const applyAiSearch = (intent: SearchIntent) => {
     const price = intent.preco.replace(",", ".").trim();
     const keyword = intent.q.trim().slice(0, 100);
@@ -354,20 +356,27 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     revealResults(mobile);
   });
 
-  const handleQuickSearch = ({ location, period: selectedPeriod, category, origin }: HeroSearchValues) => {
+  const handleQuickSearch = ({ location, period: selectedPeriod, category, origin, city: placeCity }: HeroSearchValues) => {
     const query = location.trim().slice(0, 100);
     const selectedCategory = category.slice(0, 80);
     setSearch(query);
     setPeriod(selectedPeriod);
     if (origin) {
       // Google place picked in the hero: same origin path as "Sua localização" (memory only, never URL or storage).
+      // The radius of an earlier origin is dropped, like clearMyLocation does, so the list does not empty silently.
       locationRequest.current++;
       setLocating(false);
       setLocationError(null);
       setCity("");
-      setDiscovery(current => ({ ...current, category: selectedCategory, origin: { lat: origin.lat, lng: origin.lng }, travelMinutes: null, travelDurations: {} }));
+      heroCity.current = "";
+      setDiscovery(current => ({ ...current, category: selectedCategory, origin: { lat: origin.lat, lng: origin.lng }, radius: "", travelMinutes: null, travelDurations: {} }));
       setUserPlace({ label: origin.label.slice(0, 100) || null });
-    } else setDiscovery(current => ({ ...current, category: selectedCategory }));
+    } else {
+      setDiscovery(current => ({ ...current, category: selectedCategory }));
+      // Neighborhood/street picked from the agenda: keep it in its city ("Centro" exists in every city).
+      if (placeCity && cities.includes(placeCity)) { heroCity.current = placeCity; pickCity(placeCity); }
+      else if (heroCity.current) { if (heroCity.current === city) setCity(""); heroCity.current = ""; }
+    }
     const mobile = window.matchMedia("(max-width: 767px)").matches;
     if (mobile) { setSheetExpanded(true); setFiltersOpen(false); }
     const url = new URL(window.location.href);
