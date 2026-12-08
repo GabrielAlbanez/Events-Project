@@ -26,9 +26,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const entry = (path: string, lastModified?: string): MetadataRoute.Sitemap[number] =>
     ({ url: new URL(path, origin).href, ...(lastModified ? { lastModified } : {}) });
   // Organizer pages list their published events: their date is the newest update among those events.
+  // Admin-held events are "Curadoria EventMap" imports, so the admin account is not listed as an organizer.
   const promoterDates = new Map<string, (Date | string | null | undefined)[]>();
   for (const event of events) {
-    if (!event.userId || (event.user?.role !== "ADMIN" && event.user?.role !== "PROMOTER")) continue;
+    if (!event.userId || event.user?.role !== "PROMOTER") continue;
     promoterDates.set(event.userId, [...(promoterDates.get(event.userId) ?? []), event.updatedAt]);
   }
   // Home and agenda show the published catalog; the city index shows the city pages.

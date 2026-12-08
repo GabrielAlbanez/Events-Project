@@ -16,6 +16,8 @@ const read = file => fs.readFileSync(file, "utf8");
 const FUTURE = "2099-03-0", PAST = "2000-01-01";
 const promoter = { id: "promoter-1", name: "Casa de Shows", role: "PROMOTER" };
 const basic = { id: "basic-1", name: "Pessoa Comum", role: "BASIC" };
+// The admin account holds imported events ("Curadoria EventMap"): never listed as an organizer.
+const admin = { id: "admin-1", name: "Adminn", role: "ADMIN" };
 const row = (id, endereco, day, extra = {}) => ({
   id, nome: `Evento ${id}`, endereco, dataInicio: day, dataFim: day, startTime: "20:00", endTime: "23:00", timezone: "America/Sao_Paulo",
   status: "PUBLISHED", updatedAt: new Date("2026-12-01T10:00:00Z"), user: promoter, userId: promoter.id, ...extra,
@@ -24,7 +26,7 @@ const fixtures = [
   // Campinas: 3 upcoming published (one through a venue-prefixed address), plus one past and one pending that must not count.
   row("camp-3", "Rua A, 10 - Centro, Campinas - SP, 13000-000, Brasil", FUTURE + "3"),
   row("camp-1", "Rua B, 20, Campinas, SP", FUTURE + "1", { user: basic, userId: basic.id, updatedAt: new Date("2026-12-05T08:00:00Z") }),
-  row("camp-2", "Av. C, Arena Campinas - SP", FUTURE + "2"),
+  row("camp-2", "Av. C, Arena Campinas - SP", FUTURE + "2", { user: admin, userId: admin.id }),
   row("camp-past", "Rua D, 1, Campinas, SP", PAST),
   row("camp-pending", "Rua E, 2, Campinas, SP", FUTURE + "4", { status: "PENDING" }),
   // São José dos Campos: accents vary between addresses, one page per slug.
@@ -83,7 +85,7 @@ const prisma = { events: { async findMany(query) {
   const indexQueries = queries.filter(query => query.select && query.select.endereco).length;
   assert.equal(indexQueries, 1, "one query for every city, never one per city");
 
-  // City page: upcoming published events of the city only, by date; organizers only PROMOTER/ADMIN.
+  // City page: upcoming published events of the city only, by date; organizers only PROMOTER (the admin's import counts as an event, not as an organizer).
   const page = await services.getCityPage("campinas-sp");
   assert.ok(page);
   assert.deepEqual(page.events.map(event => event.id), ["camp-1", "camp-2", "camp-3"]);
@@ -156,6 +158,10 @@ const prisma = { events: { async findMany(query) {
     assert.ok(entry, city.slug); assert.equal(entry.lastModified, city.lastModified);
   }
   assert.ok(!urls.includes("https://example.invalid/cidades/sorocaba-sp"));
+  // Organizer pages: promoters only; the admin account (imports) and basic accounts get no public organizer link.
+  assert.ok(urls.includes(`https://example.invalid/promotores/${promoter.id}`));
+  assert.ok(!urls.includes(`https://example.invalid/promotores/${admin.id}`), "admin is not listed as an organizer");
+  assert.ok(!urls.includes(`https://example.invalid/promotores/${basic.id}`));
 
   // Internal links: event page near the address and footer (up to 8 cities + "Ver todas").
   const eventPage = read("app/eventos/[id]/page.tsx");

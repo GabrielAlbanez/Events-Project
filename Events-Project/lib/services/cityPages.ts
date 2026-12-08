@@ -47,7 +47,8 @@ export type CityPage = {
 
 type Group = { names: Map<string, number>; ids: string[]; lastModified: number; organizers: Map<string, { name: string | null; events: number }> };
 
-const isPublicOrganizer = (role: string | undefined) => role === "PROMOTER" || role === "ADMIN";
+// The admin account holds imported events ("Curadoria EventMap"): it is the platform, not an organizer.
+const isPublicOrganizer = (role: string | undefined) => role === "PROMOTER";
 
 /**
  * Pure grouping used by every city surface. Cities come from `eventCity` + `resolveCity`, the same rule as the home
