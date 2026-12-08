@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Evento } from "@/types";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -32,6 +32,21 @@ const pillActive = "border-cta-foreground/10 bg-cta text-cta-foreground shadow-s
 /** Unselected choice inside the filters sheet: outlined so it reads as a chip on the sheet surface. */
 const pillSheet = "border-border bg-card text-foreground hover:bg-muted";
 const focusableInSheet = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/**
+ * Tab and Shift+Tab cycle inside the open sheet. Runs on document, so it also catches focus that fell back to the
+ * body (a tap on plain text inside the sheet): that Tab goes to the first control, Shift+Tab to the last.
+ */
+function trapSheetTab(event: KeyboardEvent, sheet: HTMLElement | null) {
+  if (event.key !== "Tab" || !sheet) return;
+  const items = Array.from(sheet.querySelectorAll<HTMLElement>(focusableInSheet)).filter(item => item.getClientRects().length > 0);
+  if (items.length === 0) return;
+  const first = items[0], last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof Node && sheet.contains(active);
+  if (event.shiftKey && (!inside || active === first)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (!inside || active === last)) { event.preventDefault(); first.focus(); }
+}
 
 const PUBLIC_EVENTS = "/api/AllEvents";
 const ADMIN_EVENTS = "/api/admin/events";
@@ -131,7 +146,10 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   // The phone sheet closes through its backdrop instead, which also brings focus back to "Filtros".
   useEffect(() => {
     if (!filtersOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeFilters(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFilters();
+      else if (isPhone) trapSheetTab(event, filtersPanelRef.current);
+    };
     const onPointer = (event: PointerEvent) => {
       if (isPhone) return;
       const target = event.target as Node;
@@ -141,6 +159,8 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
     document.addEventListener("pointerdown", onPointer);
     return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onPointer); };
   }, [filtersOpen, isPhone, closeFilters]);
+  // Crossing 640px (rotation, resize) swaps sheet and popover: close it instead of reopening it in the other form.
+  useEffect(() => { setFiltersOpen(false); }, [isPhone]);
   // While the sheet is open the page behind it does not scroll (it scrolls inside the site shell, not the window),
   // and focus starts on its close button.
   useEffect(() => {
@@ -199,15 +219,6 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   const clearAll = () => { setSearchTerm(""); setPeriod("todos"); setDiscovery(emptyDiscoveryFilter); };
   /** Sheet "Limpar": period, category, price, distance and travel time; the typed search stays. */
   const clearSheetFilters = () => { setPeriod("todos"); setDiscovery(emptyDiscoveryFilter); setFiltersResetKey(key => key + 1); };
-  /** Tab and Shift+Tab cycle inside the open sheet. */
-  const trapSheetFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(focusableInSheet)).filter(item => item.getClientRects().length > 0);
-    if (items.length === 0) return;
-    const first = items[0], last = items[items.length - 1];
-    if (event.shiftKey && (document.activeElement === first || !event.currentTarget.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  };
 
   if (user?.role === "ADMIN") {
     return <AdminReviewWorkspace key={user.id} adminId={user.id} events={events} onEventsChange={setEvents} isLoading={isLoading} error={error} socketConnected={socketConnected} onRefresh={fetchEvents} onChanged={handleAdminChanged} />;
@@ -283,7 +294,7 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
                   so nothing typed or chosen is lost; filters apply at once and the footer shows the list count. */}
               {isPhone && createPortal(<div className={styles.sheetRoot} hidden={!filtersOpen}>
                 <div aria-hidden="true" className={styles.sheetBackdrop} onClick={closeFilters} />
-                <div ref={filtersPanelRef} id="agenda-more-filters" role="dialog" aria-modal="true" aria-labelledby="agenda-filters-title" className={styles.sheet} onKeyDown={trapSheetFocus}>
+                <div ref={filtersPanelRef} id="agenda-more-filters" role="dialog" aria-modal="true" aria-labelledby="agenda-filters-title" className={styles.sheet}>
                   <div aria-hidden="true" className={styles.sheetHandle} />
                   <div className={styles.sheetHeader}>
                     <h2 id="agenda-filters-title" className="text-lg font-bold tracking-tight">Filtros</h2>

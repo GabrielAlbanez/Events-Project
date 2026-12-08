@@ -23,7 +23,7 @@ assert.match(agenda, /<h2 id="agenda-filters-title"[^>]*>Filtros<\/h2>/);
 assert.match(agenda, /<\/div>, document\.body\)\}/);
 assert.match(css, /\.sheetRoot \{ position:fixed; inset:0; z-index:60;/);
 assert.match(css, /\.sheetRoot\[hidden\] \{ display:none; \}/, "hidden wins over the flex display");
-assert.match(css, /\.sheet \{[^}]*max-height:85dvh;/);
+assert.match(css, /\.sheet \{[^}]*max-height:85vh; max-height:85dvh;/, "vh fallback before dvh");
 assert.match(css, /\.sheetBody \{[^}]*overflow-y:auto; overscroll-behavior:contain;/);
 assert.match(css, /\.sheetFooter \{[^}]*calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)/, "footer clears the home indicator");
 assert.match(css, /@media \(prefers-reduced-motion:reduce\) \{ \.sheet,\.sheetBackdrop \{ animation:none; \} \}/);
@@ -32,11 +32,17 @@ assert.match(css, /@media \(prefers-reduced-motion:reduce\) \{ \.sheet,\.sheetBa
 assert.match(agenda, /const closeFilters = useCallback\(\(\) => \{ setFiltersOpen\(false\); filtersButtonRef\.current\?\.focus\(\); \}, \[\]\);/);
 assert.match(agenda, /className=\{styles\.sheetBackdrop\} onClick=\{closeFilters\}/);
 assert.match(agenda, /aria-label="Fechar filtros"[^>]*><X className="h-5 w-5"/);
-assert.match(agenda, /if \(event\.key === "Escape"\) closeFilters\(\);/);
+assert.match(agenda, /if \(event\.key === "Escape"\) closeFilters\(\);\s*else if \(isPhone\) trapSheetTab\(event, filtersPanelRef\.current\);/);
 assert.match(agenda, /if \(isPhone\) return;/, "the popover's outside-click rule does not close the sheet");
 // Focus trap and page lock.
-assert.match(agenda, /onKeyDown=\{trapSheetFocus\}/);
-assert.match(agenda, /if \(event\.key !== "Tab"\) return;/);
+// The trap runs on document (not on the dialog), so focus that fell back to <body> after a tap on plain text is caught.
+assert.doesNotMatch(agenda, /onKeyDown=\{trapSheetFocus\}/);
+assert.match(agenda, /if \(event\.key !== "Tab" \|\| !sheet\) return;/);
+assert.match(agenda, /const inside = active instanceof Node && sheet\.contains\(active\);/);
+assert.match(agenda, /if \(event\.shiftKey && \(!inside \|\| active === first\)\) \{ event\.preventDefault\(\); last\.focus\(\); \}/);
+assert.match(agenda, /else if \(!event\.shiftKey && \(!inside \|\| active === last\)\) \{ event\.preventDefault\(\); first\.focus\(\); \}/);
+// Crossing 640px with the filters open closes them instead of reopening them in the other form.
+assert.match(agenda, /useEffect\(\(\) => \{ setFiltersOpen\(false\); \}, \[isPhone\]\);/);
 assert.match(agenda, /const scroller = getScrollParent\(pageRef\.current\);/);
 assert.match(agenda, /if \(scroller\) scroller\.style\.overflow = "hidden";/);
 assert.match(agenda, /if \(scroller\) scroller\.style\.overflow = previousScroller;/, "page scroll restored on close");
@@ -49,7 +55,7 @@ assert.match(agenda, /<PublicEventFilters key=\{filtersResetKey\} variant="sheet
 // Footer: real list count (same resultEventCount as the list), "Nenhum evento" at 0; Limpar keeps the typed search.
 assert.match(agenda, /\{resultEventCount === 0 \? "Nenhum evento" : `Ver \$\{resultEventCount\} \$\{resultEventCount === 1 \? "evento" : "eventos"\}`\}/);
 assert.match(agenda, /const clearSheetFilters = \(\) => \{ setPeriod\("todos"\); setDiscovery\(emptyDiscoveryFilter\); setFiltersResetKey\(key => key \+ 1\); \};/);
-assert.doesNotMatch(agenda.slice(agenda.indexOf("const clearSheetFilters"), agenda.indexOf("const trapSheetFocus")), /setSearchTerm/);
+assert.doesNotMatch(agenda.slice(agenda.indexOf("const clearSheetFilters"), agenda.indexOf('if (user?.role === "ADMIN")')), /setSearchTerm/);
 // 44px targets: every pill (min-h-11) and the 44px close button.
 assert.match(agenda, /const pill = "inline-flex min-h-11 /);
 assert.match(agenda, /ref=\{sheetCloseRef\} type="button" onClick=\{closeFilters\} aria-label="Fechar filtros" className="grid h-11 w-11/);
