@@ -30,8 +30,9 @@ type PublicEventFiltersProps = {
  /** Below sm, collapse to a "Filtros" pill that fits a toolbar row and spans the row when open. From sm up nothing changes. */
  compact?: boolean;
  /** "panel" renders the fields without the collapsible summary (for a popover that owns the toggle) and leaves out
-  *  the category select, which that toolbar already offers as pills. Default "details" keeps the original accordion. */
- variant?: "details" | "panel";
+  *  the category select, which that toolbar already offers as pills. Default "details" keeps the original accordion.
+  *  "sheet" is "panel" for the phone bottom sheet, minus its "Limpar filtros" link: the sheet footer owns clearing. */
+ variant?: "details" | "panel" | "sheet";
 };
 
 export default function PublicEventFilters({ events, value, onChange, onOpen, compact = false, variant = "details" }: PublicEventFiltersProps) {
@@ -117,7 +118,8 @@ export default function PublicEventFilters({ events, value, onChange, onOpen, co
  }
 
  const activeFilters = [value.category, value.free, value.maxPrice, value.radius, value.travelMinutes !== null].filter(Boolean).length;
- const panel = variant === "panel";
+ const panel = variant === "panel" || variant === "sheet";
+ const sheet = variant === "sheet";
  const fields = (
   <>
    <div className={(panel ? "" : "mt-4 border-t border-border pt-4 ") + "grid min-w-0 gap-4 sm:grid-cols-2"}>
@@ -186,7 +188,7 @@ export default function PublicEventFilters({ events, value, onChange, onOpen, co
     </div>
    </div>
    {locationMessage && <p role="status" className="mt-3 text-xs text-muted-foreground">{locationMessage}</p>}
-   <button className="mt-4 rounded-md text-sm font-semibold text-brand underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" type="button" onClick={() => { generation.current++; setTravelLoading(false); onChange(emptyDiscoveryFilter); setLocationMessage(""); setTravelChoice(""); setTravelMessage(""); }}>Limpar filtros</button>
+   {!sheet && <button className="mt-4 rounded-md text-sm font-semibold text-brand underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" type="button" onClick={() => { generation.current++; setTravelLoading(false); onChange(emptyDiscoveryFilter); setLocationMessage(""); setTravelChoice(""); setTravelMessage(""); }}>Limpar filtros</button>}
   </>
  );
  if (panel) return <div className="min-w-0">{fields}</div>;

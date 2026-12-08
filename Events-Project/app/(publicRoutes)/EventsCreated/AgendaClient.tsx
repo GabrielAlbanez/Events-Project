@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Evento } from "@/types";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHideGlobalRealtimeNotice, useSocket, useSocketStatus } from "@/context/SocketContext";
@@ -16,6 +17,7 @@ import styles from "./agenda.module.css";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
 import { Button } from "@/components/ui/button";
+import { getScrollParent, useMediaQuery } from "@/components/MyComponents/landing/useLandingMotion";
 
 const periods: { label: string; value: DiscoveryPeriod }[] = [
   { label: "Todos", value: "todos" },
@@ -27,6 +29,24 @@ const pill = "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bo
 const pillIdle = "border-transparent bg-transparent text-foreground/80 hover:border-border hover:bg-muted/70";
 /** The one selected look of the agenda (period, category, filters, view toggle): filled lime, dark text. */
 const pillActive = "border-cta-foreground/10 bg-cta text-cta-foreground shadow-sm";
+/** Unselected choice inside the filters sheet: outlined so it reads as a chip on the sheet surface. */
+const pillSheet = "border-border bg-card text-foreground hover:bg-muted";
+const focusableInSheet = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/**
+ * Tab and Shift+Tab cycle inside the open sheet. Runs on document, so it also catches focus that fell back to the
+ * body (a tap on plain text inside the sheet): that Tab goes to the first control, Shift+Tab to the last.
+ */
+function trapSheetTab(event: KeyboardEvent, sheet: HTMLElement | null) {
+  if (event.key !== "Tab" || !sheet) return;
+  const items = Array.from(sheet.querySelectorAll<HTMLElement>(focusableInSheet)).filter(item => item.getClientRects().length > 0);
+  if (items.length === 0) return;
+  const first = items[0], last = items[items.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof Node && sheet.contains(active);
+  if (event.shiftKey && (!inside || active === first)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (!inside || active === last)) { event.preventDefault(); first.focus(); }
+}
 
 const PUBLIC_EVENTS = "/api/AllEvents";
 const ADMIN_EVENTS = "/api/admin/events";
@@ -57,6 +77,12 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   const sentinelRef = useRef<HTMLDivElement>(null);
   const filtersButtonRef = useRef<HTMLButtonElement>(null);
   const filtersPanelRef = useRef<HTMLDivElement>(null);
+  const sheetCloseRef = useRef<HTMLButtonElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
+  /** Below 640px "Filtros" opens a bottom sheet; from 640px up the popover stays as it was. False on the server and first paint. */
+  const isPhone = useMediaQuery("(max-width: 639px)");
+  /** Remounts the sheet's filter fields on "Limpar", so their own messages and the travel-time choice reset too. */
+  const [filtersResetKey, setFiltersResetKey] = useState(0);
 
   const fetchEvents = useCallback(async () => {
     const requestedIdentity = `${user?.id ?? "anonymous"}:${user?.role ?? "public"}`;
@@ -115,18 +141,53 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
     stuck.observe(sentinel);
     return () => { resize.disconnect(); stuck.disconnect(); };
   }, [showsToolbar]);
+  const closeFilters = useCallback(() => { setFiltersOpen(false); filtersButtonRef.current?.focus(); }, []);
   // The filters panel closes on Escape (focus back on its button) and on a click outside it.
+  // The phone sheet closes through its backdrop instead, which also brings focus back to "Filtros".
   useEffect(() => {
     if (!filtersOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setFiltersOpen(false); filtersButtonRef.current?.focus(); } };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeFilters();
+      else if (isPhone) trapSheetTab(event, filtersPanelRef.current);
+    };
     const onPointer = (event: PointerEvent) => {
+      if (isPhone) return;
       const target = event.target as Node;
       if (!filtersPanelRef.current?.contains(target) && !filtersButtonRef.current?.contains(target)) setFiltersOpen(false);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
     return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onPointer); };
-  }, [filtersOpen]);
+  }, [filtersOpen, isPhone, closeFilters]);
+  // Crossing 640px (rotation, resize) swaps sheet and popover: close it instead of reopening it in the other form.
+  useEffect(() => { setFiltersOpen(false); }, [isPhone]);
+  // While the sheet is open the page behind it does not scroll (it scrolls inside the site shell, not the window),
+  // and focus starts on its close button.
+  useEffect(() => {
+    if (!filtersOpen || !isPhone) return;
+    const scroller = getScrollParent(pageRef.current);
+    const previousScroller = scroller?.style.overflow ?? "";
+    const previousBody = document.body.style.overflow;
+    if (scroller) scroller.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    sheetCloseRef.current?.focus();
+    return () => {
+      if (scroller) scroller.style.overflow = previousScroller;
+      document.body.style.overflow = previousBody;
+    };
+  }, [filtersOpen, isPhone]);
+  // The chip carousel fades out on the right only while there is more to scroll (the fade itself is phone-only CSS).
+  useEffect(() => {
+    const chips = chipsRef.current;
+    if (!showsToolbar || !chips) return;
+    const update = () => { chips.dataset.fade = String(chips.scrollLeft + chips.clientWidth < chips.scrollWidth - 1); };
+    update();
+    chips.addEventListener("scroll", update, { passive: true });
+    const resize = new ResizeObserver(update);
+    resize.observe(chips);
+    Array.from(chips.children).forEach(child => resize.observe(child));
+    return () => { chips.removeEventListener("scroll", update); resize.disconnect(); };
+  }, [showsToolbar, events]);
 
   const filteredEvents = useMemo(() => filterDiscovery(events, discovery).filter((event) => {
     const query = searchTerm.trim().toLocaleLowerCase("pt-BR");
@@ -156,6 +217,8 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   const secondaryFilters = [discovery.free, discovery.maxPrice, discovery.radius && discovery.origin, discovery.travelMinutes !== null].filter(Boolean).length;
   const hasActiveFilters = Boolean(searchTerm.trim() || appliedChips.length || discovery.travelMinutes !== null);
   const clearAll = () => { setSearchTerm(""); setPeriod("todos"); setDiscovery(emptyDiscoveryFilter); };
+  /** Sheet "Limpar": period, category, price, distance and travel time; the typed search stays. */
+  const clearSheetFilters = () => { setPeriod("todos"); setDiscovery(emptyDiscoveryFilter); setFiltersResetKey(key => key + 1); };
 
   if (user?.role === "ADMIN") {
     return <AdminReviewWorkspace key={user.id} adminId={user.id} events={events} onEventsChange={setEvents} isLoading={isLoading} error={error} socketConnected={socketConnected} onRefresh={fetchEvents} onChanged={handleAdminChanged} />;
@@ -202,10 +265,10 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
               <label className={styles.field}>
                 <Search className={styles.fieldIcon} size={18} aria-hidden="true" />
                 <span className="sr-only">Buscar eventos</span>
-                <input type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder="Buscar por nome ou data" />
+                <input type="search" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} placeholder={isPhone ? "Buscar eventos" : "Buscar por nome ou data"} />
                 {searchTerm && <button type="button" className={styles.clear} onClick={() => setSearchTerm("")} aria-label="Limpar busca"><X className="h-4 w-4" aria-hidden="true" /></button>}
               </label>
-              <div className={styles.chips}>
+              <div ref={chipsRef} className={styles.chips}>
                 <div role="group" aria-label="Período" className="flex shrink-0 gap-1">
                   {periods.map(item => <button key={item.value} type="button" aria-pressed={period === item.value} onClick={() => setPeriod(item.value)} className={`${pill} ${period === item.value ? pillActive : pillIdle}`}>{item.label}</button>)}
                 </div>
@@ -216,17 +279,47 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
                   </div>
                 </>}
               </div>
-              <button ref={filtersButtonRef} type="button" aria-expanded={filtersOpen} aria-controls="agenda-more-filters" onClick={() => setFiltersOpen(open => !open)} className={`${pill} ${styles.filtersButton} ${secondaryFilters > 0 ? pillActive : filtersOpen ? "border-border bg-muted text-foreground" : "border-border bg-card text-foreground"}`}>
+              <button ref={filtersButtonRef} type="button" aria-expanded={filtersOpen} aria-controls="agenda-more-filters" aria-haspopup={isPhone ? "dialog" : undefined} onClick={() => setFiltersOpen(open => !open)} className={`${pill} ${styles.filtersButton} ${secondaryFilters > 0 ? pillActive : filtersOpen ? "border-border bg-muted text-foreground" : "border-border bg-card text-foreground"}`}>
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />Filtros
                 {secondaryFilters > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-cta-foreground px-1.5 text-[11px] font-bold text-cta">{secondaryFilters}<span className="sr-only"> {secondaryFilters === 1 ? "filtro ativo" : "filtros ativos"}</span></span>}
               </button>
-              <div ref={filtersPanelRef} id="agenda-more-filters" role="region" aria-label="Mais filtros" hidden={!filtersOpen} className={styles.panel}>
+              {!isPhone && <div ref={filtersPanelRef} id="agenda-more-filters" role="region" aria-label="Mais filtros" hidden={!filtersOpen} className={styles.panel}>
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <p className="text-base font-bold tracking-tight">Mais filtros</p>
                   <button type="button" onClick={() => { setFiltersOpen(false); filtersButtonRef.current?.focus(); }} aria-label="Fechar filtros" className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" aria-hidden="true" /></button>
                 </div>
                 <PublicEventFilters variant="panel" events={events} value={discovery} onChange={setDiscovery} />
-              </div>
+              </div>}
+              {/* Phones: a bottom sheet in <body>, above the bottom navigation. It stays mounted while closed (hidden),
+                  so nothing typed or chosen is lost; filters apply at once and the footer shows the list count. */}
+              {isPhone && createPortal(<div className={styles.sheetRoot} hidden={!filtersOpen}>
+                <div aria-hidden="true" className={styles.sheetBackdrop} onClick={closeFilters} />
+                <div ref={filtersPanelRef} id="agenda-more-filters" role="dialog" aria-modal="true" aria-labelledby="agenda-filters-title" className={styles.sheet}>
+                  <div aria-hidden="true" className={styles.sheetHandle} />
+                  <div className={styles.sheetHeader}>
+                    <h2 id="agenda-filters-title" className="text-lg font-bold tracking-tight">Filtros</h2>
+                    <button ref={sheetCloseRef} type="button" onClick={closeFilters} aria-label="Fechar filtros" className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-5 w-5" aria-hidden="true" /></button>
+                  </div>
+                  <div className={styles.sheetBody}>
+                    <div role="group" aria-labelledby="agenda-sheet-period" className="grid gap-2">
+                      <p id="agenda-sheet-period" className="text-xs font-semibold text-foreground">Quando</p>
+                      <div className="flex flex-wrap gap-2">{periods.map(item => <button key={item.value} type="button" aria-pressed={period === item.value} onClick={() => setPeriod(item.value)} className={`${pill} ${period === item.value ? pillActive : pillSheet}`}>{item.label}</button>)}</div>
+                    </div>
+                    {showCategories && <div role="group" aria-labelledby="agenda-sheet-category" className="mt-5 grid gap-2">
+                      <p id="agenda-sheet-category" className="text-xs font-semibold text-foreground">Categoria</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" aria-pressed={!discovery.category} onClick={() => clearDiscovery({ category: "" })} className={`${pill} ${!discovery.category ? pillActive : pillSheet}`}>Todas</button>
+                        {categories.map(category => { const { icon: Icon } = categoryVisual(category); const active = discovery.category === category; return <button key={category} type="button" aria-pressed={active} onClick={() => clearDiscovery({ category })} className={`${pill} font-medium ${active ? pillActive : pillSheet}`}><Icon className="h-4 w-4" aria-hidden="true" />{category}</button>; })}
+                      </div>
+                    </div>}
+                    <div className="mt-5 border-t border-border pt-5"><PublicEventFilters key={filtersResetKey} variant="sheet" events={events} value={discovery} onChange={setDiscovery} /></div>
+                  </div>
+                  <div className={styles.sheetFooter}>
+                    <button type="button" onClick={clearSheetFilters} className={`${pill} flex-1 justify-center ${pillSheet}`}>Limpar</button>
+                    <button type="button" onClick={closeFilters} className={`${pill} flex-[2] justify-center ${pillActive}`}>{resultEventCount === 0 ? "Nenhum evento" : `Ver ${resultEventCount} ${resultEventCount === 1 ? "evento" : "eventos"}`}</button>
+                  </div>
+                </div>
+              </div>, document.body)}
             </div>
           </div>
           <div className="mt-3 w-full sm:mt-4">
