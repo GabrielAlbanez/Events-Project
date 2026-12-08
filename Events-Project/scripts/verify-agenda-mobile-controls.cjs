@@ -1,5 +1,5 @@
 // Offline checks for the agenda controls on phones (spec 7): full-width view toggle with equal halves, no repeated count,
-// month navigation + month count on one line, screen-reader announcement on month change, day heading on one line.
+// month navigation on one line, month count announced to screen readers on month change, day heading on one line.
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
@@ -22,11 +22,13 @@ assert.match(agenda, /const showResultCount = viewMode === "cards" && filteredOf
 assert.match(agenda, /role="status" aria-live="polite" className=\{showResultCount \? "text-sm text-muted-foreground" : "sr-only"\}/);
 assert.doesNotMatch(agenda, /`de \$\{publishedEventCount\} eventos`/, "the filtered count no longer repeats the header total");
 
-// Line 2 (calendar): month navigation with 44px arrows, month count on the right, announced on change.
+// Line 2 (calendar): month navigation with 44px arrows; the month count is only announced (on screen it could repeat the header total).
 assert.match(table, /aria-label="Mês anterior" className=\{"grid h-11 w-11/);
 assert.match(table, /aria-label="Próximo mês" className=\{"grid h-11 w-11/);
 assert.match(table, /const monthCountText = `\$\{monthCount\} \$\{monthCount === 1 \? "evento" : "eventos"\} em \$\{monthName\.format\(monthDate\)\}`;/);
 assert.match(table, /<p aria-live="polite" className="sr-only">\{capitalize\(monthLabel\.format\(monthDate\)\)\}: \{monthCountText\}<\/p>/);
+assert.equal(table.match(/\{monthCountText\}/g).length, 1, "the month count is not rendered visibly as well");
+assert.match(table, /\{month !== currentMonth && <div className="flex min-w-0 flex-1 justify-end text-right">\s*<button type="button" onClick=\{\(\) => setMonth\(currentMonth\)\} className=\{"min-h-11/, "\"Voltar para este mês\" wraps in a flexible right column, on the month line");
 assert.match(table, /const showBar = !controlled \|\| mode === "calendar";/, "month navigation only in calendar mode");
 
 // Day heading: chip alone on top on phones, date + count on one line (truncate), abbreviated month on phones.

@@ -249,12 +249,13 @@ export default function TableEventsClient({ events, mode: controlledMode, onMode
           <p className="min-w-[8.25rem] whitespace-nowrap text-center text-sm font-semibold first-letter:uppercase sm:min-w-[10.5rem] sm:px-1">{monthLabel.format(monthDate)}</p>
           <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês" className={"grid h-11 w-11 place-items-center rounded-full text-foreground/80 hover:bg-muted " + focusRing}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
         </div>
-        {/* Screen readers hear the new month and its count when the month changes. */}
+        {/* Screen readers hear the new month and its count when the month changes. Not shown on screen:
+            when every date falls in the month it would repeat the total above the list. */}
         <p aria-live="polite" className="sr-only">{capitalize(monthLabel.format(monthDate))}: {monthCountText}</p>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 text-right">
-          {monthCount > 0 && <span aria-hidden="true" className="text-xs leading-snug text-muted-foreground sm:text-sm">{monthCountText}</span>}
-          {month !== currentMonth && <button type="button" onClick={() => setMonth(currentMonth)} className={"min-h-11 rounded-full px-2 text-sm font-semibold text-brand underline-offset-4 hover:underline sm:px-3 " + focusRing}>Voltar para este mês</button>}
-        </div>
+        {/* Flexible right column: on phones the label wraps inside it instead of dropping to a third line. */}
+        {month !== currentMonth && <div className="flex min-w-0 flex-1 justify-end text-right">
+          <button type="button" onClick={() => setMonth(currentMonth)} className={"min-h-11 rounded-full px-2 text-sm font-semibold text-brand underline-offset-4 hover:underline sm:px-3 " + focusRing}>Voltar para este mês</button>
+        </div>}
       </>}
     </div>}
     {published.length === 0 ? <p className="rounded-[22px] border border-dashed border-border bg-card p-8 text-center text-muted-foreground">Nenhum evento encontrado. Experimente outros filtros.</p>
