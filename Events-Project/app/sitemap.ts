@@ -6,25 +6,44 @@ import { cityPath } from "@/lib/cityPageContent";
 
 export const dynamic = "force-dynamic";
 
+/** Newest real date, or undefined: a page without a real date gets no lastModified (never the build or request time). */
+function newest(dates: (Date | string | null | undefined)[]): string | undefined {
+  const times = dates.map(date => (date ? new Date(date).getTime() : NaN)).filter(Number.isFinite);
+  return times.length ? new Date(Math.max(...times)).toISOString() : undefined;
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = publicSiteUrl();
   const [events, cities] = await Promise.all([
     prisma.events.findMany({
       where: { status: "PUBLISHED" },
-      select: { id: true, userId: true, user: { select: { role: true } } },
+      select: { id: true, userId: true, updatedAt: true, user: { select: { role: true } } },
       orderBy: { id: "asc" },
     }),
     // City pages are extra: if their list cannot be read, the rest of the sitemap is still served.
     listCityIndex().catch((): CityIndexItem[] => []),
   ]);
-  const promoters = Array.from(new Set(events.flatMap(event =>
-    event.userId && (event.user?.role === "ADMIN" || event.user?.role === "PROMOTER") ? [event.userId] : [])));
-  const pages: MetadataRoute.Sitemap = ["/", "/EventsCreated", "/conheca", "/cidades",
+  const entry = (path: string, lastModified?: string): MetadataRoute.Sitemap[number] =>
+    ({ url: new URL(path, origin).href, ...(lastModified ? { lastModified } : {}) });
+  // Organizer pages list their published events: their date is the newest update among those events.
+  const promoterDates = new Map<string, (Date | string | null | undefined)[]>();
+  for (const event of events) {
+    if (!event.userId || (event.user?.role !== "ADMIN" && event.user?.role !== "PROMOTER")) continue;
+    promoterDates.set(event.userId, [...(promoterDates.get(event.userId) ?? []), event.updatedAt]);
+  }
+  // Home and agenda show the published catalog; the city index shows the city pages.
+  const catalogDate = newest(events.map(event => event.updatedAt));
+  return [
+    entry("/", catalogDate),
+    entry("/EventsCreated", catalogDate),
+    entry("/conheca"),
+    entry("/cidades", newest(cities.map(city => city.lastModified))),
     ...events.flatMap(event => {
       const path = "/eventos/" + encodeURIComponent(event.id);
-      return [path, path + "/comunidade"];
+      // The community page changes with its posts, which have no single date here: no lastModified.
+      return [entry(path, newest([event.updatedAt])), entry(path + "/comunidade")];
     }),
-    ...promoters.map(id => "/promotores/" + encodeURIComponent(id))]
-    .map(path => ({ url: new URL(path, origin).href }));
-  return pages.concat(cities.map(city => ({ url: new URL(cityPath(city.slug), origin).href, lastModified: city.lastModified })));
+    ...Array.from(promoterDates, ([id, dates]) => entry("/promotores/" + encodeURIComponent(id), newest(dates))),
+    ...cities.map(city => entry(cityPath(city.slug), city.lastModified)),
+  ];
 }
