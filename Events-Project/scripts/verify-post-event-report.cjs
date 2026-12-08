@@ -10,6 +10,8 @@ const root = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 let db;
 const cache = new Map();
+/** Module stubs by import name, checked before the real module (used for the cron route). */
+const stubs = new Map();
 function load(file) {
   file = path.resolve(root, file);
   if (cache.has(file)) return cache.get(file).exports;
@@ -17,6 +19,7 @@ function load(file) {
   cache.set(file, mod);
   const source = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   new Function("require", "module", "exports", source)((name) => {
+    if (stubs.has(name)) return stubs.get(name);
     if (name === "@/lib/prisma") return { __esModule: true, get default() { return db; } };
     if (name === "nodemailer") return { __esModule: true, default: { createTransport: () => ({ sendMail: async () => { throw new Error("real SMTP is forbidden in offline tests"); } }) } };
     if (name.startsWith("@/")) return load(path.join(root, name.slice(2)) + ".ts");
@@ -35,7 +38,7 @@ const users = {
   staff: { id: "staff", role: "BASIC" }, stranger: { id: "stranger", role: "PROMOTER" },
 };
 const base = { status: "PUBLISHED", timezone: "America/Sao_Paulo", capacity: null, views: 0, ticketClicks: 0, ticketsEnabled: false, startTime: "18:00", endTime: null };
-function freshDb() {
+function freshDb(extra = []) {
   const events = [
     // Ended yesterday 19:00 in São Paulo = 13h before the cron.
     { ...base, id: "yesterday", nome: "Festa de Ontem", userId: "promo", dataInicio: "2099-03-09", dataFim: "2099-03-09", endTime: "19:00", views: 120, ticketClicks: 9, ticketsEnabled: true, capacity: 50 },
@@ -46,6 +49,7 @@ function freshDb() {
     { ...base, id: "too-old", nome: "Antigo", userId: "promo", dataInicio: "2099-03-08", dataFim: "2099-03-08", endTime: "12:00" },
     { ...base, id: "admin-import", nome: "Importado", userId: "admin", dataInicio: "2099-03-09", dataFim: "2099-03-09", endTime: "19:00" },
     { ...base, id: "cancelled", nome: "Cancelado", userId: "promo", status: "CANCELLED", dataInicio: "2099-03-09", dataFim: "2099-03-09", endTime: "19:00" },
+    ...extra,
   ];
   const metrics = [{ eventId: "yesterday", day: "2099-03-08", views: 70, ticketClicks: 5, shares: 4, shareVisits: 11 }, { eventId: "yesterday", day: "2099-03-09", views: 50, ticketClicks: 4, shares: 0, shareVisits: 0 }];
   const favorites = [{ eventId: "yesterday", userId: "a" }, { eventId: "yesterday", userId: "b" }];
@@ -120,6 +124,18 @@ function freshDb() {
   assert.equal(report.isInReportWindow({ ...ended, dataFim: "", dataInicio: "amanhã" }, at(13)), false, "invalid dates are ignored");
   assert.equal(report.postEventReportGroupKey("abc"), "post-event-report:abc");
 
+  // End date without an end time (the form allows a blank one): read as midday, so the report goes out on D+1, not D+2.
+  for (const blank of [null, "", "  "]) {
+    const noEndTime = event("2099-03-09", blank);
+    assert.equal(report.reportReferenceInstant(noEndTime).toISOString(), "2099-03-09T15:00:00.000Z", "blank end time = 12:00 in São Paulo");
+    assert.equal(report.isInReportWindow(noEndTime, NOW), true, "D+1 morning cron (2099-03-10 11:00Z) includes it");
+    assert.equal(report.isInReportWindow(noEndTime, new Date("2099-03-11T11:00:00.000Z")), false, "and the D+2 cron does not");
+  }
+  db = freshDb([{ ...base, id: "blank-end-time", nome: "Sem Horário de Término", userId: "promo", dataInicio: "2099-03-09", dataFim: "2099-03-09", startTime: "09:00", endTime: "" }]);
+  const blankRun = await report.processPostEventReports({ now, mailConfigured: () => false });
+  assert.ok(db.notifications.some((row) => row.groupKey === "post-event-report:blank-end-time"), "event with end date and blank end time is reported on the 2099-03-10 11:00Z cron");
+  assert.equal(blankRun.notified, 4);
+
   // Without SMTP: notices only, no error.
   db = freshDb();
   let sends = 0;
@@ -131,9 +147,10 @@ function freshDb() {
   const notice = db.notifications.find((row) => row.groupKey === "post-event-report:yesterday");
   assert.equal(notice.userId, "promo", "the notice goes to the event owner");
   assert.equal(notice.title, "Como foi Festa de Ontem");
-  assert.equal(notice.message, "120 visualizações · 18 check-ins", "two real numbers");
+  assert.equal(notice.message, "120 visualizações* · 18 check-ins. *Só de quem aceitou o cookie de métricas.", "two real numbers, with the cookie caveat of the e-mail and the page");
+  assert.ok(notice.message.length <= 160, "fits the notice body");
   assert.equal(notice.href, "/resultados/evento/yesterday");
-  assert.equal(db.notifications.find((row) => row.groupKey === "post-event-report:no-end").message, "1 visualização · 0 check-ins", "zero stays zero, singular wording");
+  assert.equal(db.notifications.find((row) => row.groupKey === "post-event-report:no-end").message, "1 visualização* · 0 check-ins. *Só de quem aceitou o cookie de métricas.", "zero stays zero, singular wording");
   assert.equal(db.signals.length, 3, "live refresh signal per notice");
 
   const again = await report.processPostEventReports({ now, mailConfigured: () => false });
@@ -200,6 +217,30 @@ function freshDb() {
   // Wiring and boundaries.
   const cron = read("app/api/cron/event-reminders/route.ts");
   assert.match(cron, /processPostEventReports\(\)\.catch\(/, "called from the existing cron and a failure never breaks the reminders");
+  // A failure in the reminders does not skip that day's reports (and vice versa).
+  stubs.set("next/server", { NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) } });
+  stubs.set("@/lib/ticketSecurity", { verifyBearerSecret: () => true });
+  stubs.set("@/lib/ai/searchAlerts", { processSearchAlerts: async () => ({ sent: 0 }) });
+  let remindersFail = true;
+  stubs.set("@/lib/services/eventReminders", { processDueEventReminders: async () => { if (remindersFail) throw new Error("reminders down"); return { sent: 2 }; } });
+  // The real service, at the test's cron time (the route itself uses the clock).
+  stubs.set("@/lib/services/postEventReport", { processPostEventReports: () => report.processPostEventReports({ now, mailConfigured: () => false }) });
+  const route = load("app/api/cron/event-reminders/route.ts");
+  const secret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = "test-secret";
+  const request = { headers: { get: () => "Bearer test-secret" } };
+  db = freshDb();
+  const failedDay = await route.GET(request);
+  assert.equal(failedDay.status, 500, "the reminder failure is still reported");
+  assert.equal(failedDay.body.postEventReports.notified, 3, "reports still run when the reminders fail");
+  remindersFail = false;
+  db = freshDb();
+  const normalDay = await route.GET(request);
+  assert.deepEqual([normalDay.status, normalDay.body.sent, normalDay.body.alerts.sent, normalDay.body.postEventReports.notified], [200, 2, 0, 3]);
+  db = { events: { findMany: async () => { throw new Error("db down"); } } };
+  const reportsDown = await route.GET(request);
+  assert.deepEqual([reportsDown.status, reportsDown.body.sent, reportsDown.body.postEventReports], [200, 2, null], "a report failure never breaks the reminders");
+  if (secret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = secret;
   assert.equal(JSON.parse(read("vercel.json")).crons.length, 3, "no new cron");
   const page = read("app/(private)/resultados/evento/[id]/page.tsx");
   assert.match(page, /notFound\(\)/); assert.match(page, /authPathWithReturn\("\/login"/);

@@ -38,9 +38,16 @@ export function postEventReportPath(eventId: string): string {
 
 type ReportTimes = { dataInicio: string; dataFim: string; startTime: string | null; endTime: string | null; timezone: string | null; status: string };
 
-/** End of the event; its start when it has no end date. */
+/** Assumed end time when the organizer left it blank (the form allows it): midday, so the report still goes out the next morning. */
+const BLANK_END_TIME = "12:00";
+
+/**
+ * End of the event; its start when it has no end date. A blank end time is read as midday, not as 23:59
+ * (eventEnd's default), or a daytime event would wait until D+2 for its report.
+ */
 export function reportReferenceInstant(event: ReportTimes): Date | null {
-  return eventEnd(event) ?? eventStart(event);
+  const endTime = event.endTime?.trim() ? event.endTime : BLANK_END_TIME;
+  return eventEnd({ ...event, endTime }) ?? eventStart(event);
 }
 
 export function isInReportWindow(event: ReportTimes, now: Date): boolean {
@@ -72,9 +79,12 @@ export function reportMetrics(insight: EventInsight, tickets: ReportTickets): Re
   return metrics;
 }
 
-/** Notification body: two real numbers, e.g. "120 visualizações · 18 check-ins". */
+/** Short form of CONSENT_NOTE for the notice, which has no room for the full sentence (160 characters). */
+export const HEADLINE_CONSENT_NOTE = "*Só de quem aceitou o cookie de métricas.";
+
+/** Notification body: two real numbers, e.g. "120 visualizações* · 18 check-ins. *Só de quem aceitou o cookie de métricas." */
 export function reportHeadline(insight: EventInsight): string {
-  return `${plural(insight.views, "visualização", "visualizações")} · ${plural(insight.checkIns, "check-in", "check-ins")}`;
+  return `${plural(insight.views, "visualização", "visualizações")}* · ${plural(insight.checkIns, "check-in", "check-ins")}. ${HEADLINE_CONSENT_NOTE}`;
 }
 
 /** Paid ticket quantity, read-only. Shown only when the event sold (or sells) tickets through EventMap. No amounts. */
