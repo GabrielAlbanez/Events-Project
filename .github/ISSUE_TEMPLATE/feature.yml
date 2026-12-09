@@ -33,4 +33,4 @@ body:
       label: Alternativas que você considerou
   - type: markdown
     attributes:
-      value: Veja também o [ROADMAP](../blob/main/ROADMAP.md) para saber se a ideia já está planejada.
+      value: Veja também o [ROADMAP](https://github.com/GabrielAlbanez/Events-Project/blob/main/ROADMAP.md) para saber se a ideia já está planejada.
