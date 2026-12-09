@@ -20,13 +20,15 @@ assert.match(actions, /className=\{`\$\{button\} order-first basis-full bg-prima
 assert.match(actions, /const showStickyBar = showParticipation && stickyBar && panelOutOfView/);
 
 // 2. Organizer link once: the source link hides on phones when it is the same page as the ticket link.
-assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && !ticketSale && \/\^https\?:\\\/\\\/\/i\.test\(event\.linkParaCompra \?\? ""\) \? event\.linkParaCompra : null;/);
+assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && event\.status !== "ENDED" && !ticketSale && \/\^https\?:\\\/\\\/\/i\.test\(event\.linkParaCompra \?\? ""\) \? event\.linkParaCompra : null;/);
 assert.match(page, /\(sourceRepeatsTicketLink \? " max-sm:hidden" : ""\)\}>Conferir página oficial ↗<\/a>/);
 const samePageSrc = page.match(/function samePage\(a: string, b: string\): boolean \{[\s\S]*?\n\}/);
 assert.ok(samePageSrc, "samePage helper");
 // eslint-disable-next-line no-new-func
-const samePage = new Function(`${samePageSrc[0].replace(/\(a: string, b: string\): boolean/, "(a, b)").replace(/\(url: URL\)/, "(url)")}; return samePage;`)();
-assert.equal(samePage("https://www.sympla.com.br/evento/x/1?utm=a", "https://sympla.com.br/evento/x/1/"), true);
+const samePage = new Function(`${samePageSrc[0].replace(/\(a: string, b: string\): boolean/, "(a, b)").replace(/\(url: URL\)/g, "(url)")}; return samePage;`)();
+assert.equal(samePage("https://www.sympla.com.br/evento/x/1?utm_source=a#t", "https://sympla.com.br/evento/x/1/"), true);
+assert.equal(samePage("https://site.com/evento?id=1", "https://site.com/evento?id=2"), false);
+assert.equal(samePage("https://site.com/evento?b=2&a=1", "https://site.com/evento?a=1&b=2&utm_medium=x"), true);
 assert.equal(samePage("https://sympla.com.br/evento/x/1", "https://sympla.com.br/evento/x/2"), false);
 assert.equal(samePage("https://instagram.com/p/1", "https://sympla.com.br/p/1"), false);
 assert.equal(samePage("not a url", "https://sympla.com.br"), false);
@@ -79,6 +81,9 @@ assert.match(page, /data-event-banner className="relative aspect-\[4\/3\] max-h-
 assert.match(page, /imgClassName="max-sm:h-auto max-sm:max-h-\[200px\]"/);
 assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 pt-0 sm:px-6 sm:pt-6 lg:px-10"/);
 assert.match(page, /<h1 id="event-title" className="em-title mt-2 break-words sm:mt-3">/);
+
+// Ended events have no "Participar" section, so the source link must stay.
+assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && event\.status !== "ENDED" && !ticketSale/);
 
 // 7. Payment and confirmation flows untouched: same handlers and the EventMap checkout still replaces the RSVP.
 assert.match(actions, /onClick=\{\(\) => void changeRegistration\("POST"\)\}/);

@@ -50,12 +50,13 @@ function formatEventDate(value: string): string {
 function absoluteUrl(value: string): string | undefined {
   try { const url = new URL(value, siteBase()); return ["http:", "https:"].includes(url.protocol) ? url.href : undefined; } catch { return undefined; }
 }
-/** Same page on the same site, ignoring query string, hash, letter case of the host and a trailing slash. */
+/** Same page on the same site: same host (without www), path and query; ignores utm_* tracking, hash, letter case of the host and a trailing slash. */
 function samePage(a: string, b: string): boolean {
   try {
     const [x, y] = [new URL(a), new URL(b)];
     const path = (url: URL) => url.pathname.replace(/\/+$/, "");
-    return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && path(x) === path(y);
+    const query = (url: URL) => { const params = new URLSearchParams(url.search); for (const key of [...params.keys()]) if (/^utm_/i.test(key)) params.delete(key); params.sort(); return params.toString(); };
+    return x.host.replace(/^www\./, "") === y.host.replace(/^www\./, "") && path(x) === path(y) && query(x) === query(y);
   } catch { return false; }
 }
 function formatPrice(isFree: boolean | undefined, priceCents: number | undefined): string {
@@ -128,7 +129,7 @@ export default async function PublicEvent(props: Props) {
   const officialSource = event.aiImport?.sourceUrl.startsWith("https://") ? absoluteUrl(event.aiImport.sourceUrl) : undefined;
   // The actions panel already links to linkParaCompra (except for the owner, cancelled events and EventMap checkout).
   // When the official source is that same page, phones show the link only once, in "Participar".
-  const ticketLink = !viewerIsOwner && event.status !== "CANCELLED" && !ticketSale && /^https?:\/\//i.test(event.linkParaCompra ?? "") ? event.linkParaCompra : null;
+  const ticketLink = !viewerIsOwner && event.status !== "CANCELLED" && event.status !== "ENDED" && !ticketSale && /^https?:\/\//i.test(event.linkParaCompra ?? "") ? event.linkParaCompra : null;
   const sourceRepeatsTicketLink = Boolean(officialSource && ticketLink && samePage(officialSource, ticketLink));
   // "Antes de participar": phones hide empty fields; with none filled, one line replaces the list.
   const practical = [{ label: "Organização responsável", value: event.organizerName }, { label: "Classificação etária", value: event.ageRating }, { label: "Recursos de acessibilidade", value: event.accessibilityInfo }, { label: "Condições de participação", value: event.participationInfo }].map((item) => ({ ...item, filled: Boolean(item.value?.trim()) }));
