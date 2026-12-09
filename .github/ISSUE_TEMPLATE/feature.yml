@@ -1,0 +1,36 @@
+name: Sugestão de funcionalidade
+description: Uma ideia para o EventMap
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual problema isso resolve?
+      description: Conte a situação, não a solução. Quem sente o problema e quando?
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Como você imagina a solução
+    validations:
+      required: true
+  - type: dropdown
+    id: publico
+    attributes:
+      label: Para quem
+      options:
+        - Visitante
+        - Participante
+        - Organizador
+        - Administração
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas que você considerou
+  - type: markdown
+    attributes:
+      value: Veja também o [ROADMAP](../blob/main/ROADMAP.md) para saber se a ideia já está planejada.
