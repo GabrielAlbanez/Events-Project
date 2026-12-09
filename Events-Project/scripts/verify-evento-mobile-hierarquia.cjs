@@ -20,7 +20,7 @@ assert.match(actions, /className=\{`\$\{button\} order-first basis-full bg-prima
 assert.match(actions, /const showStickyBar = showParticipation && stickyBar && panelOutOfView/);
 
 // 2. Organizer link once: the source link hides on phones when it is the same page as the ticket link.
-assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && event\.status !== "ENDED" && !ticketSale && \/\^https\?:\\\/\\\/\/i\.test\(event\.linkParaCompra \?\? ""\) \? event\.linkParaCompra : null;/);
+assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && !ticketSale && \/\^https\?:\\\/\\\/\/i\.test\(event\.linkParaCompra \?\? ""\) \? event\.linkParaCompra : null;/);
 assert.match(page, /\(sourceRepeatsTicketLink \? " max-sm:hidden" : ""\)\}>Conferir página oficial ↗<\/a>/);
 const samePageSrc = page.match(/function samePage\(a: string, b: string\): boolean \{[\s\S]*?\n\}/);
 assert.ok(samePageSrc, "samePage helper");
@@ -82,8 +82,8 @@ assert.match(page, /imgClassName="max-sm:h-auto max-sm:max-h-\[200px\]"/);
 assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 pt-0 sm:px-6 sm:pt-6 lg:px-10"/);
 assert.match(page, /<h1 id="event-title" className="em-title mt-2 break-words sm:mt-3">/);
 
-// Ended events have no "Participar" section, so the source link must stay.
-assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && event\.status !== "ENDED" && !ticketSale/);
+// The note must hold for every status, including ENDED, where "Participar deste evento" is not rendered.
+assert.match(page, /data-source-same-link className="[^"]*sm:hidden">A página oficial é o link do organizador nas ações acima\.<\/p>/);
 
 // 7. Payment and confirmation flows untouched: same handlers and the EventMap checkout still replaces the RSVP.
 assert.match(actions, /onClick=\{\(\) => void changeRegistration\("POST"\)\}/);
