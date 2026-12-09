@@ -194,7 +194,7 @@ check("event page: clear facts, calendar links, LGPD notice and mobile CTA reusi
   assert.doesNotMatch(page, /ParallaxCard/, "decorative parallax removed from the event header");
   // The global footer (ClientProviders) reserves the space of the fixed mobile bar through --event-cta-space.
   assert.doesNotMatch(page, /pb-32/, "page does not double the footer reservation");
-  assert.match(page, /showClaim && <ClaimEventCta eventId=\{event\.id\} eventName=\{event\.nome\} \/>/, "claim CTA near the organizer block");
+  assert.match(page, /showClaim && (?:<div className="max-sm:order-5">)?<ClaimEventCta eventId=\{event\.id\} eventName=\{event\.nome\} \/>/, "claim CTA near the organizer block");
   assert.match(page, /role === "ADMIN" && viewerId !== event\.userId/, "claim only for platform-held events, never for the publisher");
   assert.match(page, /select: \{ role: true \}[\s\S]*catch \{\s*return null;/, "role lookup failure only hides the CTA");
   const actions = read("components/MyComponents/EventPublicActions.tsx");

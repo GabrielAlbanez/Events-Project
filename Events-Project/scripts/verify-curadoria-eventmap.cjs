@@ -36,7 +36,7 @@ assert.match(credit, /\{source \? `Fonte: \$\{source\}` : "Cadastrado pela equip
 assert.doesNotMatch(credit, /ProfileAvatar|promotores|user\.name|href=/, "the credit carries no account data and no link");
 // Claim: same rule as before, rendered right after the credit.
 assert.match(page, /const showClaim = !preview && role === "ADMIN" && viewerId !== event\.userId;/);
-assert.match(page, /\{showClaim && <ClaimEventCta eventId=\{event\.id\} eventName=\{event\.nome\} \/>\}/);
+assert.match(page, /\{showClaim && (?:<div className="max-sm:order-5">)?<ClaimEventCta eventId=\{event\.id\} eventName=\{event\.nome\} \/>(?:<\/div>)?\}/);
 
 // City pages and sitemap: only promoters are public organizers.
 assert.match(read("lib/services/cityPages.ts"), /const isPublicOrganizer = \(role: string \| undefined\) => role === "PROMOTER";/);
