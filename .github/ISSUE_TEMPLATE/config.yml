@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ver o roadmap
+    url: https://github.com/GabrielAlbanez/Events-Project/blob/main/ROADMAP.md
+    about: Confira o que já está planejado antes de abrir uma sugestão.
+  - name: Relatar vulnerabilidade
+    url: https://github.com/GabrielAlbanez/Events-Project/security/advisories/new
+    about: Falhas de segurança devem ser enviadas em particular, nunca em issue pública.
