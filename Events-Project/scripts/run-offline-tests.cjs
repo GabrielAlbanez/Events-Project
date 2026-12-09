@@ -43,6 +43,7 @@ const OFFLINE_EXTRA = [
   "verify-glass-chat.cjs",
   "verify-aeo-site.cjs",
   "verify-curadoria-eventmap.cjs",
+  "verify-evento-mobile-hierarquia.cjs",
   "verify-post-event-report.cjs",
   "verify-agenda-mobile-controls.cjs",
   "verify-agenda-filters-sheet.cjs",

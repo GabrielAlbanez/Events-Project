@@ -119,7 +119,7 @@ function checkSummary() {
 
   const page = plain(read("app/eventos/[id]/page.tsx"));
   has(page, /import \{ EventAiSummary \} from "@\/components\/MyComponents\/ai\/EventAiSummary"/, "page imports the summary");
-  has(page, /<section aria-labelledby="event-about-title">\{event\.status === "PUBLISHED" && !preview && <EventAiSummary eventId=\{event\.id\} \/>\}<h2 id="event-about-title"/, "summary sits above 'Sobre o evento', published only, never on preview");
+  has(page, /<section aria-labelledby="event-about-title"(?: className="max-sm:order-1")?>\{event\.status === "PUBLISHED" && !preview && <EventAiSummary eventId=\{event\.id\} \/>\}<h2 id="event-about-title"/, "summary sits above 'Sobre o evento', published only, never on preview");
 }
 
 function checkBoundaries() {
