@@ -25,7 +25,8 @@ Obrigado por querer ajudar o EventMap. Este guia é curto de propósito. O fluxo
 
 ## Regras importantes
 
-- **Migrações do Prisma** precisam ser aditivas e compatíveis com a versão anterior, porque rodam no build da Vercel.
+- **Migrações do Prisma** precisam ser aditivas e compatíveis com a versão anterior, porque rodam no build da Vercel, **inclusive nos builds de preview**. Não envie ao GitHub uma branch com migração antes de ela estar pronta para produção. Detalhes em [Migrações de banco](docs/git-workflow.md#-migrações-de-banco) e em [papéis do banco](Events-Project/docs/database-roles.md).
+- **Variáveis de ambiente**: nunca escreva valores no repositório, nem em issues, PRs ou prints.
 - **Segredos** ficam só em variáveis de ambiente. Nunca em commits, prints ou logs.
 - **Prints** não podem mostrar contas, e-mails, notificações privadas nem ferramentas de desenvolvimento.
 

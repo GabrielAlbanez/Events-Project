@@ -51,7 +51,7 @@ flowchart LR
 Itens com trabalho já aberto. Várias branches abaixo estão há semanas sem commits: antes de seguir, vale confirmar se ainda fazem sentido.
 
 - [ ] Retomar Pix de pedido pendente sem QR Code (PR #17, `fix/pix-pedido-sem-qr-20261207`)
-- [ ] Atualizar `bcrypt` para a v6 e `nodemailer` para a v10 (`codex/deps-seguranca-b-20261201`)
+- [ ] Atualizar `bcrypt` para a v6 e `nodemailer` para a v10 (branch `codex/deps-seguranca-b-20261201`, ainda sem PR aberto)
 - [ ] Alinhar as assinaturas do QR de check-in entre web e mobile, com chave compartilhada dedicada (`codex/council-stability`)
 - [ ] Login Google nativo no app e distribuição de desenvolvimento no iOS via EAS (`codex/mobile-google-signin`)
 - [ ] Galerias de fotos compartilhadas com navegação (`feat/visualizador-de-fotos`)
