@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, ClipboardList, ListOrdered, MessageCircle, PackageSearch, Megaphone, RefreshCw, Star, UsersRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, CircleAlert, ClipboardList, ListOrdered, MessageCircle, PackageSearch, Megaphone, RefreshCw, Star, UsersRound } from "lucide-react";
 import { useCommunityChanges } from "@/hooks/useCommunityChanges";
 import type { CommunitySection } from "@/lib/community/liveChanges";
 import type { CommunityEventSnapshot } from "@/types/community";
@@ -15,8 +15,9 @@ import { cn } from "@/lib/utils";
 import { CommunityAction, CommunityCard, CommunityInteractionBoundary, CommunityStaleBanner } from "./CommunityUI";
 import { CommunityHubSkeleton, CommunityLiveStatus, CommunityShortcuts } from "./CommunityLiveTop";
 import { CommunityTabBar, communityTabId, type CommunityTab } from "./CommunityTabBar";
-import { questionCounts } from "@/lib/community/livePage";
-import { CommunityAnnouncements, CommunityFeedback, CommunityLostFound, CommunityPolls, CommunityProgram, CommunityQuestions, CommunityQueues, CommunityTeam } from "./CommunityEventSections";
+import { questionCounts, type QuestionFilter } from "@/lib/community/livePage";
+import { CommunityAnnouncements, CommunityFeedback, CommunityLostFound, CommunityPolls, CommunityProgram, CommunityQueues, CommunityTeam } from "./CommunityEventSections";
+import { CommunityQuestions } from "./CommunityQuestionsPanel";
 
 const sections = [
   { id: "announcements", label: "Avisos", icon: Megaphone, component: CommunityAnnouncements },
@@ -33,6 +34,7 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
   const resource = useCommunityResource<CommunityEventSnapshot>(`/api/community/events/${encodeURIComponent(eventId)}`);
   useToastMessage(resource.message, resource.message === COMMUNITY_SAVED_MESSAGE ? "success" : "error");
   const [selected, setSelected] = useState<CommunitySection>("announcements");
+  const [questionFilter, setQuestionFilter] = useState<QuestionFilter>("pending");
   useEffect(() => { setSelected("announcements"); }, [resource.identity]);
   const realtime = useCommunityRealtime({ eventId }, resource.refresh);
   const available = sections.filter(section => section.id !== "team" || resource.data?.permissions.manage || resource.data?.permissions.team);
@@ -45,6 +47,12 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
   const team = !!(resource.data?.permissions.team || resource.data?.permissions.manage);
   const pending = resource.data ? questionCounts(resource.data.questions).pending : 0;
   // Team: the Perguntas counter is the number of unanswered questions and does not reset on open. Everything else keeps "changes since last read".
+  // Opening Perguntas starts on "Sem resposta" when there is any; answering the last one does not switch the filter by itself.
+  const select = (id: CommunitySection) => {
+    if (id === "questions" && section.id !== "questions") setQuestionFilter(pending > 0 ? "pending" : "answered");
+    setSelected(id);
+  };
+  const openPending = () => { setQuestionFilter("pending"); setSelected("questions"); };
   const tabs: CommunityTab[] = available.map(({ id, label, icon }) => {
     const count = id === "questions" && team ? pending : changes.counts[id] ?? 0;
     const countText = id === "questions" && team ? (count > 99 ? "99+" : String(count)) : count >= 9 ? "9+" : String(count);
@@ -62,6 +70,7 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
       </div>
       <Button type="button" variant="outline" size="icon" aria-label="Atualizar agora" title="Atualizar agora" disabled={resource.loading || resource.refreshing || !resource.online} onClick={() => void resource.refresh()} className="shrink-0 rounded-full"><RefreshCw aria-hidden="true" className={cn("size-5", resource.refreshing && "animate-spin motion-reduce:animate-none")} /></Button>
     </header></FadeInView>
+    {team && pending > 0 && <button type="button" onClick={openPending} className="flex min-h-14 w-full items-center gap-3 rounded-[22px] border border-primary/25 bg-primary/5 px-4 py-2 text-left shadow-sm transition-colors motion-reduce:transition-none hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"><span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-brand"><CircleAlert className="size-5" /></span><span className="min-w-0 flex-1 text-sm font-semibold">{pending} {pending === 1 ? "pergunta sem resposta" : "perguntas sem resposta"}</span><ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" /></button>}
     {resource.data && <CommunityShortcuts eventId={eventId} team={resource.data.permissions.team || resource.data.permissions.manage} today={resource.data.event.today === true} />}
     <CommunityStaleBanner error={resource.error} hasData={!!resource.data} online={resource.online} refreshing={resource.refreshing} refresh={() => void resource.refresh()} />
     {resource.loading ? <CommunityHubSkeleton /> : resource.error && !resource.data ? <CommunityCard><p role="alert" className="text-sm">{resource.error}</p><CommunityAction busy={false} onClick={() => void resource.refresh()}>Tentar novamente</CommunityAction></CommunityCard> : resource.data && <>
@@ -72,10 +81,10 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
         const queue = notice.kind === "queue-called" ? snapshot.queues.find(item => item.id === notice.id) : null;
         const activity = notice.kind === "activity-live" ? snapshot.program.find(item => item.id === notice.id) : null;
         if (queue && (queue.state === "CLOSED" || queue.mine?.status !== "CALLED") || activity && activity.status !== "LIVE" || !queue && !activity) return null;
-        return <aside key={notice.kind + notice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><p className="min-w-0 break-words text-sm font-medium">{queue ? `Chegou sua vez em ${queue.title}. Confira as orientações da fila.` : `${activity?.title} começou. Confira a programação.`}</p><div className="flex flex-wrap gap-3"><button type="button" className="min-h-10 text-sm font-semibold text-brand underline underline-offset-4" onClick={() => setSelected(queue ? "queues" : "program")}>{queue ? "Ver fila" : "Ver programação"}</button><button type="button" className="min-h-10 text-sm text-muted-foreground underline underline-offset-4" onClick={() => changes.dismiss(notice)}>Dispensar aviso</button></div></aside>;
+        return <aside key={notice.kind + notice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><p className="min-w-0 break-words text-sm font-medium">{queue ? `Chegou sua vez em ${queue.title}. Confira as orientações da fila.` : `${activity?.title} começou. Confira a programação.`}</p><div className="flex flex-wrap gap-3"><button type="button" className="min-h-10 text-sm font-semibold text-brand underline underline-offset-4" onClick={() => select(queue ? "queues" : "program")}>{queue ? "Ver fila" : "Ver programação"}</button><button type="button" className="min-h-10 text-sm text-muted-foreground underline underline-offset-4" onClick={() => changes.dismiss(notice)}>Dispensar aviso</button></div></aside>;
       })}</div>
-      <CommunityTabBar tabs={tabs} selected={section.id} onSelect={setSelected} idPrefix={ids} panelId={panelId} />
-      <div ref={panel} key={section.id + ":" + resource.identity} id={panelId} role="tabpanel" aria-labelledby={communityTabId(ids, section.id)} tabIndex={0} className="rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} /></div>
+      <CommunityTabBar tabs={tabs} selected={section.id} onSelect={select} idPrefix={ids} panelId={panelId} />
+      <div ref={panel} key={section.id + ":" + resource.identity} id={panelId} role="tabpanel" aria-labelledby={communityTabId(ids, section.id)} tabIndex={0} className="rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{section.id === "questions" ? <CommunityQuestions data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} message={resource.message} filter={questionFilter} onFilterChange={setQuestionFilter} /> : <Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} />}</div>
     </>}
   </div></div></CommunityInteractionBoundary>;
 }

@@ -66,17 +66,18 @@ export const questionVisitKey = (eventId: string, userId: string) => `eventmap:c
 
 type VisitStorage = Pick<Storage, "getItem" | "setItem">;
 
-/** Last time this person opened Perguntas on this device, then records now. Missing, invalid or blocked storage falls back to 24 h. */
-export function takeQuestionVisit(storage: VisitStorage | null | undefined, key: string, now: number): number {
+/** Last time this person opened Perguntas on this device. Missing, invalid or blocked storage falls back to the last 24 h. */
+export function readQuestionVisit(storage: VisitStorage | null | undefined, key: string, now: number): number {
   const fallback = now - NEW_QUESTION_WINDOW_MS;
   if (!storage) return fallback;
-  let previous = fallback;
   try {
     const saved = Number(storage.getItem(key));
-    if (Number.isFinite(saved) && saved > 0 && saved <= now) previous = saved;
+    return Number.isFinite(saved) && saved > 0 && saved <= now ? saved : fallback;
   } catch { return fallback; }
-  try { storage.setItem(key, String(now)); } catch { /* private mode: keep the 24 h rule */ }
-  return previous;
+}
+
+export function saveQuestionVisit(storage: VisitStorage | null | undefined, key: string, now: number): void {
+  try { storage?.setItem(key, String(now)); } catch { /* private mode: the 24 h rule keeps working */ }
 }
 
 export const isNewQuestion = (question: CommunityQuestion, since: number) => !isAnswered(question) && (Date.parse(question.createdAt) || 0) > since;

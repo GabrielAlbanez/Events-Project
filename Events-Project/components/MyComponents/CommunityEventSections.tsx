@@ -17,13 +17,6 @@ export function CommunityAnnouncements({ data, busy, act }: SectionProps) {
   </CommunityCard>;
 }
 
-export function CommunityQuestions({ data, busy, act }: SectionProps) {
-  return <CommunityCard title="Converse com o organizador" description="Pergunte antes de sair de casa. As respostas ficam disponíveis para todos.">
-    {data.permissions.authenticated && <CommunityForm submit="Enviar pergunta" busy={busy} onSubmit={values => act({ action: "question.ask", text: stringValue(values, "text") })}><CommunityField name="text" label="Sua dúvida" type="textarea" maxLength={1000} placeholder="Ex.: Onde fica a entrada acessível?" /></CommunityForm>}
-    {data.questions.length ? [...data.questions].sort((left, right) => Number(right.highlighted) - Number(left.highlighted)).map(question => <article key={question.id} className="space-y-3 rounded-xl border p-4">{question.highlighted && <CommunityBadge>Resposta em destaque</CommunityBadge>}<h3 className="whitespace-pre-wrap break-words font-semibold">{question.text}</h3>{question.answer ? <div className="rounded-xl bg-primary/5 p-3"><p className="text-xs font-semibold text-brand">Resposta da organização</p><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{question.answer}</p></div> : <p className="text-sm text-muted-foreground">Aguardando resposta do organizador.</p>}{data.permissions.team && <details className="rounded-xl bg-muted/40 p-3"><summary className="cursor-pointer text-sm font-semibold">{question.answer ? "Editar resposta" : "Responder"}</summary><div className="mt-3"><CommunityForm submit="Publicar resposta" busy={busy} onSubmit={values => act({ action: "question.answer", id: question.id, answer: stringValue(values, "answer"), highlighted: values.get("highlighted") === "on" })} reset={false}><CommunityField name="answer" label="Resposta" type="textarea" maxLength={1000} defaultValue={question.answer} /><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="highlighted" defaultChecked={question.highlighted} className="size-4 accent-primary" />Destacar como dúvida frequente</label></CommunityForm></div></details>}</article>) : <CommunityEmpty>A conversa começa com sua primeira pergunta.</CommunityEmpty>}
-  </CommunityCard>;
-}
-
 export function CommunityPolls({ data, busy, act }: SectionProps) {
   const online = useCommunityInteractions();
   return <CommunityCard title="Sua opinião conta" description="Vote em uma opção por enquete e acompanhe o resultado ao vivo.">
