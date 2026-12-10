@@ -238,7 +238,7 @@ export function understandSearch(query: string, categories: string[], cities: st
   // word ("show quinta sertaneja") it may be a name, so it keeps "este mês" like any other date it could not read.
   // The fallback never widens to "todos" when the text asked for a date.
   const leftDate = !dia && DATE_WORD.test(day.text);
-  const cityWords = new Set(cities.map(city => plainWords(city.split(",")[0]).trim().split(" ")[0]).filter(Boolean));
+  const cityWords = new Set(cities.map(city => plainWords(city.split(",")[0]).trim()).filter(Boolean));
   const looseDay = leftDate ? findSearchDay(day.text, now, query, { followedBy: cityWords }).dia : "";
   const fallback = looseDay ? build(q, uniqueTerms, "todos", looseDay)
     : build(q, uniqueTerms, (asksDate || leftDate) && periodo === "todos" && !dia ? "mes" : periodo);

@@ -432,7 +432,12 @@ test("fallback.keeps-the-asked-date", async () => {
     const read = understandSearch(name, CATS, CITIES, THU);
     assert.deepEqual([read.kind, read.fallback.dia, read.fallback.periodo], ["partial", "", "mes"], name);
   }
-  // Seguido de cidade da agenda (inclusive de mais de uma palavra pelo 1º nome) ou de conector, é o dia.
+  // Cidade de mais de uma palavra conta só inteira: "nova geração" não é "Nova Odessa".
+  const many = ["Campinas, SP", "Nova Odessa, SP", "Santa Bárbara d'Oeste, SP"];
+  assert.equal(understandSearch("show sexta nova geração", CATS, many, THU).fallback.dia, "");
+  assert.equal(understandSearch("show sexta santa ceia", CATS, many, THU).fallback.dia, "");
+  assert.deepEqual([understandSearch("show sexta nova odessa", CATS, many, THU).fallback.dia, understandSearch("festa sexta santa barbara d'oeste", CATS, many, THU).fallback.dia], ["2026-12-11", "2026-12-11"]);
+  // Seguido de cidade da agenda ou de conector, é o dia.
   assert.equal(understandSearch("rock sabado valinhos", CATS, CITIES, THU).intent.periodo, "fim-de-semana");
   assert.equal(understandSearch("festa quinta valinhos", CATS, CITIES, THU).fallback.dia, "2026-12-10");
   const plain = understandSearch("lugar pra levar minha namorada", CATS, CITIES, THU);

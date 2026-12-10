@@ -74,9 +74,10 @@ const RULES: readonly Rule[] = [
     pattern: / (?:(proxim[oa]|nest[ae]|ness[ae]|est[ae]|ess[ae]|na|no) )?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: (feira))?(?: (que vem))?(?= )/g,
     resolve: (match, today, text, _slashed, followedBy) => {
       const [, before, name, feira, next] = match;
-      const following = text.slice(match.index + match[0].length).trim().split(" ")[0] ?? "";
+      const after = text.slice(match.index + match[0].length);
+      const following = after.trim().split(" ")[0] ?? "";
       if (!feira && WEEKDAY[name] >= 1 && WEEKDAY[name] <= 5 && ORDINAL_NOUN.has(following)) return null;
-      if (!feira && !next && following && !AFTER_WEEKDAY.has(following) && !followedBy.has(following) && !/^\d/.test(following)) return null;
+      if (!feira && !next && following && !AFTER_WEEKDAY.has(following) && ![...followedBy].some(phrase => after.startsWith(` ${phrase} `)) && !/^\d/.test(following)) return null;
       let ahead = (WEEKDAY[name] - utc(today).getUTCDay() + 7) % 7;
       if (ahead === 0 && (next || before === "proximo" || before === "proxima")) ahead = 7;
       return addDays(today, ahead);
@@ -95,8 +96,8 @@ const NO_WORDS: ReadonlySet<string> = new Set();
 
 export interface SearchDayOptions {
   /**
-   * More words that may follow a bare weekday, in the folded form (e.g. the first word of each agenda city, so
-   * "festa sexta campinas" reads the day). Only for the fallback without AI: a weekday followed by any other word
+   * More phrases that may follow a bare weekday, whole and in the folded form (e.g. each agenda city, so
+   * "festa sexta campinas" reads the day but "show sexta nova geracao" does not match "nova odessa"). Only for the fallback without AI: a weekday followed by any other word
    * ("show quinta sertaneja") may be a name, so it stays unread there too.
    */
   followedBy?: ReadonlySet<string>;
