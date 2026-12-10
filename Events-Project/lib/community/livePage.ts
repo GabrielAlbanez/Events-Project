@@ -1,0 +1,82 @@
+import type { CommunityAnnouncement, CommunityQuestion } from "@/types/community";
+
+/** Pure helpers for the live event page (status pill, question lists, "Nova" badge). No React, so they can be tested in Node. */
+export type LiveRealtime = "connecting" | "live" | "fallback" | "denied";
+export type LiveState = LiveRealtime | "offline" | "error";
+export type QuestionFilter = "pending" | "answered";
+
+const LIVE_LABELS: Record<LiveState, string> = {
+  live: "Ao vivo",
+  connecting: "Conectando...",
+  fallback: "Sem tempo real · atualiza sozinho",
+  denied: "Tempo real indisponível",
+  offline: "Sem rede",
+  error: "Falha ao atualizar",
+};
+
+export function liveState(online: boolean, error: string, realtime: LiveRealtime): LiveState {
+  if (!online) return "offline";
+  if (error) return "error";
+  return realtime;
+}
+
+export const liveLabel = (state: LiveState) => LIVE_LABELS[state];
+
+/** "agora", "há 20 s", "há 3 min", "há 2 h", "há 4 dias". Seconds step by 10, matching the 10 s refresh of the pill. */
+export function timeAgo(iso: string | null | undefined, now: number): string {
+  const at = iso ? Date.parse(iso) : Number.NaN;
+  if (Number.isNaN(at)) return "";
+  const seconds = Math.max(0, Math.floor((now - at) / 1000));
+  if (seconds < 10) return "agora";
+  if (seconds < 60) return `há ${Math.floor(seconds / 10) * 10} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `há ${days} ${days === 1 ? "dia" : "dias"}`;
+}
+
+const newest = (left: { createdAt: string }, right: { createdAt: string }) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0);
+export const isAnswered = (question: CommunityQuestion) => question.answer.trim().length > 0;
+
+export function questionCounts(questions: CommunityQuestion[]): Record<QuestionFilter, number> {
+  const answered = questions.filter(isAnswered).length;
+  return { pending: questions.length - answered, answered };
+}
+
+/** Team view: one filter, newest first. Questions being edited stay visible so a refresh never removes an open draft. */
+export function teamQuestions(questions: CommunityQuestion[], filter: QuestionFilter, keep: ReadonlySet<string> = new Set()): CommunityQuestion[] {
+  return questions.filter(question => keep.has(question.id) || (filter === "pending" ? !isAnswered(question) : isAnswered(question))).sort(newest);
+}
+
+/** Participant view: highlighted, then their own, then the rest; newest first inside each group. */
+export function participantQuestions(questions: CommunityQuestion[]): CommunityQuestion[] {
+  const rank = (question: CommunityQuestion) => question.highlighted ? 0 : question.mine ? 1 : 2;
+  return [...questions].sort((left, right) => rank(left) - rank(right) || newest(left, right));
+}
+
+/** Newest first on screen only; archived notices go to the end. */
+export function orderedAnnouncements(announcements: CommunityAnnouncement[]): CommunityAnnouncement[] {
+  return [...announcements].sort((left, right) => Number(left.archived) - Number(right.archived) || newest(left, right));
+}
+
+export const NEW_QUESTION_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const questionVisitKey = (eventId: string, userId: string) => `eventmap:community-questions-seen:${eventId}:${userId}`;
+
+type VisitStorage = Pick<Storage, "getItem" | "setItem">;
+
+/** Last time this person opened Perguntas on this device, then records now. Missing, invalid or blocked storage falls back to 24 h. */
+export function takeQuestionVisit(storage: VisitStorage | null | undefined, key: string, now: number): number {
+  const fallback = now - NEW_QUESTION_WINDOW_MS;
+  if (!storage) return fallback;
+  let previous = fallback;
+  try {
+    const saved = Number(storage.getItem(key));
+    if (Number.isFinite(saved) && saved > 0 && saved <= now) previous = saved;
+  } catch { return fallback; }
+  try { storage.setItem(key, String(now)); } catch { /* private mode: keep the 24 h rule */ }
+  return previous;
+}
+
+export const isNewQuestion = (question: CommunityQuestion, since: number) => !isAnswered(question) && (Date.parse(question.createdAt) || 0) > since;
