@@ -1,5 +1,5 @@
 import { eventInstant } from "../eventTime";
-import { matchesPeriod } from "../discoveryPeriod";
+import { matchesDay, matchesPeriod } from "../discoveryPeriod";
 import type { Evento } from "../../types";
 import type { SearchIntent } from "../../types/ai";
 
@@ -35,7 +35,7 @@ const COST: Record<SearchDifference, number> = { data: 1, preco: 1.2, cidade: 1.
 export function nearMatches(events: readonly Evento[], intent: SearchIntent, cityOf: (address: string | null | undefined) => string | null | undefined, now = new Date(), limit = 3): NearMatch[] {
   const wantsTopic = Boolean(intent.q || intent.categoria);
   const max = Number(intent.preco) || 0;
-  const asked = [wantsTopic, Boolean(intent.cidade), intent.gratis || max > 0, intent.periodo !== "todos"].filter(Boolean).length;
+  const asked = [wantsTopic, Boolean(intent.cidade), intent.gratis || max > 0, intent.periodo !== "todos" || Boolean(intent.dia)].filter(Boolean).length;
   return events.flatMap((event): Array<NearMatch & { cost: number; time: number }> => {
     const end = eventInstant(event.dataFim, event.endTime, event.timezone ?? undefined, "23:59");
     const start = eventInstant(event.dataInicio, event.startTime, event.timezone ?? undefined);
@@ -46,7 +46,8 @@ export function nearMatches(events: readonly Evento[], intent: SearchIntent, cit
     if (intent.cidade && cityOf(event.endereco) !== intent.cidade) differences.push("cidade");
     const overPrice = intent.gratis ? !event.isFree : max > 0 && !event.isFree && (event.priceCents == null || event.priceCents <= 0 || event.priceCents > max * 100);
     if (overPrice) differences.push("preco");
-    if (!matchesPeriod(event, intent.periodo, now)) differences.push("data");
+    // An asked day wins over the period (which is "todos" then): outside that day reads "outra data".
+    if (intent.dia ? !matchesDay(event, intent.dia) : !matchesPeriod(event, intent.periodo, now)) differences.push("data");
     // Another subject is only worth showing when everything else fits.
     if (differences.length >= asked || (differences.includes("tema") && differences.length > 1)) return [];
     return [{ event, differences, cost: differences.reduce((total, item) => total + COST[item], 0), time: start.getTime() }];
