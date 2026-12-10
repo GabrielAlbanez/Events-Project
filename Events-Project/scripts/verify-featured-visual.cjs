@@ -231,7 +231,7 @@ function checkHeroCarousel() {
   has(html, /<button[^>]*aria-label="Ir para o evento 1: Evento a"[^>]*aria-current="true"/, "first segment is current");
   has(html, /<div class="media"><img[^>]*\/><\/div><div class="panel">/, "artwork alone in the media box; text starts in the panel below");
   const panel = html.slice(html.indexOf('<div class="panel">'));
-  has(panel, /<h2 class="title">Evento a<\/h2>/, "title in the panel");
+  has(panel, /<h2 class="title" title="Evento a">Evento a<\/h2>/, "title in the panel");
   has(panel, /class="priceChip"[^>]*>R\$\s?45<\/span>/, "price chip in the panel");
   has(panel, /Perto de um evento que você salvou/, "recommendation reason shown in the panel");
   assert.equal((html.match(/class="backCard"/g) || []).length, 2, "two decorative cards peek behind (and preload the next art)");
