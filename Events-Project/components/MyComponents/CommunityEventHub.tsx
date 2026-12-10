@@ -40,7 +40,7 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
   const available = sections.filter(section => section.id !== "team" || resource.data?.permissions.manage || resource.data?.permissions.team);
   const section = available.find(item => item.id === selected) ?? available[0];
   const Section = section.component;
-  useToastMessage(communityToastMessage(resource.message, resource.messageAction, section.id, COMMUNITY_SAVED_MESSAGE), resource.message === COMMUNITY_SAVED_MESSAGE ? "success" : "error");
+  useToastMessage(communityToastMessage(resource.message, resource.messageInline, COMMUNITY_SAVED_MESSAGE), resource.message === COMMUNITY_SAVED_MESSAGE ? "success" : "error");
   const panel = useRef<HTMLDivElement>(null);
   const ids = useId();
   const panelId = `${ids}-panel`;
@@ -90,7 +90,7 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
         return <aside key={notice.kind + notice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><p className="min-w-0 break-words text-sm font-medium">{queue ? `Chegou sua vez em ${queue.title}. Confira as orientações da fila.` : `${activity?.title} começou. Confira a programação.`}</p><div className="flex flex-wrap gap-3"><button type="button" className="min-h-11 text-sm font-semibold text-brand underline underline-offset-4" onClick={() => select(queue ? "queues" : "program")}>{queue ? "Ver fila" : "Ver programação"}</button><button type="button" className="min-h-11 text-sm text-muted-foreground underline underline-offset-4" onClick={() => changes.dismiss(notice)}>Dispensar aviso</button></div></aside>;
       })}</div>
       <CommunityTabBar tabs={tabs} selected={section.id} onSelect={select} idPrefix={ids} panelId={panelId} />
-      <div ref={panel} key={section.id + ":" + resource.identity} id={panelId} role="tabpanel" aria-labelledby={communityTabId(ids, section.id)} tabIndex={0} className="rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{section.id === "questions" ? <CommunityQuestions data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} message={resource.message} filter={questionFilter} onFilterChange={setQuestionFilter} /> : section.id === "announcements" ? <CommunityAnnouncements data={resource.data} busy={resource.busy} act={resource.act} message={resource.message} /> : <Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} />}</div>
+      <div ref={panel} key={section.id + ":" + resource.identity} id={panelId} role="tabpanel" aria-labelledby={communityTabId(ids, section.id)} tabIndex={0} className="rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{section.id === "questions" ? <CommunityQuestions data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} message={resource.message} saved={resource.saved} filter={questionFilter} onFilterChange={setQuestionFilter} /> : section.id === "announcements" ? <CommunityAnnouncements data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} message={resource.message} saved={resource.saved} /> : <Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} />}</div>
     </>}
     </div>
     </div>

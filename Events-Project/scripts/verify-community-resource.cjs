@@ -108,6 +108,34 @@ async function run() {
     console.log("PASS resource real hook: POST network/timeout failures return false without retry, successful mutation records own source, offline blocks submission");
   } finally { h.unmount(); }
 
+  // The toast decision comes from the form instance that sent the request, asked when the answer arrives.
+  const inline = harness();
+  try {
+    await initial(inline);
+    let current = inline.current;
+    let onScreen = true;
+    let sending = current.act({ action: "announcement.publish", title: "A", message: "B" }, { inline: () => onScreen });
+    onScreen = false; // tab switched (and maybe back: a new instance) before the answer
+    inline.calls.at(-1).resolve(429, { message: "Limite de 3 avisos por hora." }); assert.equal(await sending, false); current = await inline.flush();
+    assert.equal(current.message, "Limite de 3 avisos por hora."); assert.equal(current.messageInline, false, "sending form gone at answer time: toast");
+    onScreen = true;
+    sending = current.act({ action: "announcement.publish", title: "A", message: "B" }, { inline: () => onScreen });
+    inline.calls.at(-1).resolve(429, { message: "Limite de 3 avisos por hora." }); assert.equal(await sending, false); current = await inline.flush();
+    assert.equal(current.messageInline, true, "sending form still mounted: inline only");
+    sending = current.act({ action: "question.ask", text: "x" });
+    inline.calls.at(-1).resolve(500, { message: "Falhou" }); assert.equal(await sending, false); current = await inline.flush();
+    assert.equal(current.messageInline, false, "a form without the inline check keeps the toast");
+    assert.equal(current.saved, null);
+    sending = current.act({ action: "announcement.publish", title: "A", message: "B" }, { inline: () => true });
+    inline.calls.at(-1).resolve(200, { ok: true }); await inline.flush(); inline.calls.at(-1).resolve(200, { value: "after publish" }); assert.equal(await sending, true); current = await inline.flush();
+    assert.equal(current.saved.seq, 1); assert.deepEqual(current.saved.payload, { action: "announcement.publish", title: "A", message: "B" }); assert.equal(current.messageInline, false);
+    sending = current.act({ action: "announcement.publish", title: "C", message: "D" }, { inline: () => true });
+    inline.calls.at(-1).resolve(403, { message: "Sem permissão" }); await inline.flush(); inline.calls.at(-1).resolve(200, { value: "reloaded" }); assert.equal(await sending, false); current = await inline.flush();
+    assert.equal(current.messageInline, false, "401/403/404 reset the panel: toast even if the form says it is on screen");
+    assert.equal(current.saved.seq, 1, "failures do not count as sent");
+    console.log("PASS resource real hook: toast decided by the sending form at answer time, successful sends counted for remounted forms, 401/403/404 always toast");
+  } finally { h.unmount(); }
+
   const leaving = harness();
   try {
     await initial(leaving);

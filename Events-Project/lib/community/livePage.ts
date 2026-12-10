@@ -82,9 +82,12 @@ export function saveQuestionVisit(storage: VisitStorage | null | undefined, key:
 
 export const isNewQuestion = (question: CommunityQuestion, since: number) => !isAnswered(question) && (Date.parse(question.createdAt) || 0) > since;
 
-/** Unsent drafts survive a refresh in this tab (sessionStorage): one key per event for the announcement, one per question for the team answer. */
-export const announcementDraftKey = (eventId: string) => `eventmap:announcement-draft:${eventId}`;
-export const answerDraftKey = (eventId: string, questionId: string) => `eventmap:answer-draft:${eventId}:${questionId}`;
+/**
+ * Unsent drafts survive a refresh in this tab (sessionStorage): one key per event for the announcement, one per question for the team answer.
+ * The user id is part of the key, so another organizer signing in on the same browser never sees someone else's draft.
+ */
+export const announcementDraftKey = (eventId: string, userId: string) => `eventmap:announcement-draft:${eventId}:${userId}`;
+export const answerDraftKey = (eventId: string, questionId: string, userId: string) => `eventmap:answer-draft:${eventId}:${questionId}:${userId}`;
 export type AnnouncementDraft = { title: string; text: string };
 export type AnswerDraft = { answer: string; highlighted: boolean };
 type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -97,13 +100,13 @@ function readDraftRecord(storage: DraftStorage | null | undefined, key: string):
   } catch { return null; }
 }
 
-export function readAnnouncementDraft(storage: DraftStorage | null | undefined, eventId: string): AnnouncementDraft {
-  const saved = readDraftRecord(storage, announcementDraftKey(eventId));
+export function readAnnouncementDraft(storage: DraftStorage | null | undefined, eventId: string, userId: string): AnnouncementDraft {
+  const saved = readDraftRecord(storage, announcementDraftKey(eventId, userId));
   return { title: typeof saved?.title === "string" ? saved.title : "", text: typeof saved?.text === "string" ? saved.text : "" };
 }
 
-export function readAnswerDraft(storage: DraftStorage | null | undefined, eventId: string, questionId: string): AnswerDraft | null {
-  const saved = readDraftRecord(storage, answerDraftKey(eventId, questionId));
+export function readAnswerDraft(storage: DraftStorage | null | undefined, eventId: string, questionId: string, userId: string): AnswerDraft | null {
+  const saved = readDraftRecord(storage, answerDraftKey(eventId, questionId, userId));
   return typeof saved?.answer === "string" && saved.answer.trim() ? { answer: saved.answer, highlighted: saved.highlighted === true } : null;
 }
 
@@ -115,8 +118,23 @@ export function saveDraft(storage: DraftStorage | null | undefined, key: string,
   } catch { /* private mode or full storage: the draft just does not survive a refresh */ }
 }
 
-/** Forms that already show their error inline (publish, answer/highlight, ask) skip the global error toast while their tab is open. Success and other toasts stay. */
-const INLINE_ERROR_SECTIONS: Readonly<Record<string, string>> = { "announcement.publish": "announcements", "question.answer": "questions", "question.ask": "questions" };
-export function communityToastMessage(message: string, action: string, section: string, saved: string): string {
-  return message && message !== saved && INLINE_ERROR_SECTIONS[action] === section ? "" : message;
+/**
+ * The error toast is skipped only when the form that sent the request was still on screen when the answer arrived (it shows the error itself).
+ * `inline` is decided by that same form instance, not by the open tab: a tab switched and switched back in between remounts the form, so the toast shows.
+ * Success and every other toast stay.
+ */
+export function communityToastMessage(message: string, inline: boolean, saved: string): string {
+  return message && message !== saved && inline ? "" : message;
+}
+
+/** True when a successful request published exactly this announcement text: a remounted card clears it so it is not published twice. */
+export function isSentAnnouncement(payload: Readonly<Record<string, unknown>>, title: string, text: string): boolean {
+  return payload.action === "announcement.publish" && !!title.trim() && payload.title === title.trim() && payload.message === text.trim();
+}
+
+/** Question whose open answer draft was just saved with exactly this text (the same rule for a remounted Perguntas panel), or "". */
+export function sentAnswerQuestion(payload: Readonly<Record<string, unknown>>, drafts: Readonly<Record<string, { answer: string }>>): string {
+  if (payload.action !== "question.answer" || typeof payload.id !== "string" || typeof payload.answer !== "string") return "";
+  const draft = drafts[payload.id];
+  return draft && draft.answer.trim() && draft.answer.trim() === payload.answer ? payload.id : "";
 }

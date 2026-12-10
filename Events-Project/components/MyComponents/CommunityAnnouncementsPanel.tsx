@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { announcementDraftKey, orderedAnnouncements, readAnnouncementDraft, saveDraft, timeAgo } from "@/lib/community/livePage";
+import { announcementDraftKey, isSentAnnouncement, orderedAnnouncements, readAnnouncementDraft, saveDraft, timeAgo } from "@/lib/community/livePage";
 import { ConfirmAction } from "./ConfirmAction";
 import { CommunityInlineError, draftStorage } from "./CommunityQuestionsPanel";
 import { useCommunityInteractions } from "./CommunityUI";
+import { useMountedCheck, type CommunityAct, type CommunitySaved } from "./CommunityResource";
 
 const TITLE_LIMIT = 160;
 const MESSAGE_LIMIT = 1000;
@@ -19,17 +20,20 @@ const fullDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeSty
 export type CommunityAnnouncementsProps = {
   data: CommunityEventSnapshot;
   busy: boolean;
-  act: (payload: Record<string, unknown>) => Promise<boolean>;
+  act: CommunityAct;
+  userId?: string;
   /** Last message from the community resource; the 3-per-hour limit text comes from the server through it. */
   message?: string;
+  /** Last successful request: clears the card when this same text was published by an earlier instance of it. */
+  saved?: CommunitySaved | null;
 };
 
-export function CommunityAnnouncements({ data, busy, act, message }: CommunityAnnouncementsProps) {
+export function CommunityAnnouncements({ data, busy, act, userId, message, saved }: CommunityAnnouncementsProps) {
   const manage = data.permissions.manage;
   const list = orderedAnnouncements(data.announcements);
   const now = Date.now();
   return <div className="space-y-4">
-    {manage && <PublishCard eventId={data.event.id} busy={busy} message={message} onPublish={(title, text) => act({ action: "announcement.publish", title, message: text })} />}
+    {manage && <PublishCard eventId={data.event.id} userId={userId} busy={busy} message={message} saved={saved} onPublish={(title, text, inline) => act({ action: "announcement.publish", title, message: text }, { inline })} />}
     {list.length ? <ul className="space-y-3">{list.map(announcement => <li key={announcement.id}><AnnouncementCard announcement={announcement} now={now} manage={manage} busy={busy} onArchive={() => act({ action: "announcement.archive", id: announcement.id })} /></li>)}</ul>
       : <div role="status" className="flex flex-col items-center gap-2 rounded-[22px] border border-dashed border-border bg-card p-6 text-center shadow-sm">
         <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-brand"><Megaphone className="size-5" /></span>
@@ -56,16 +60,28 @@ function AnnouncementCard({ announcement, now, manage, busy, onArchive }: { anno
   </article>;
 }
 
-function PublishCard({ eventId, busy, message, onPublish }: { eventId: string; busy: boolean; message?: string; onPublish: (title: string, message: string) => Promise<boolean> }) {
+function PublishCard({ eventId, userId, busy, message, saved, onPublish }: { eventId: string; userId?: string; busy: boolean; message?: string; saved?: CommunitySaved | null; onPublish: (title: string, message: string, inline: () => boolean) => Promise<boolean> }) {
   const id = useId();
   const online = useCommunityInteractions();
+  const mounted = useMountedCheck();
+  // Drafts are per user: without a signed-in id nothing is read or stored.
+  const draftKey = userId ? announcementDraftKey(eventId, userId) : "";
   // The panel only mounts after the client fetch, so reading the draft here never mismatches a server render.
-  const [title, setTitle] = useState(() => readAnnouncementDraft(draftStorage(), eventId).title);
-  const [text, setText] = useState(() => readAnnouncementDraft(draftStorage(), eventId).text);
-  useEffect(() => { saveDraft(draftStorage(), announcementDraftKey(eventId), { title, text }); }, [eventId, title, text]);
+  const [title, setTitle] = useState(() => userId ? readAnnouncementDraft(draftStorage(), eventId, userId).title : "");
+  const [text, setText] = useState(() => userId ? readAnnouncementDraft(draftStorage(), eventId, userId).text : "");
+  useEffect(() => { if (draftKey) saveDraft(draftStorage(), draftKey, { title, text }); }, [draftKey, title, text]);
   const [pending, setPending] = useState(false);
   const [state, setState] = useState<"idle" | "sent" | "failed">("idle");
   const lock = useRef(false);
+  // Tab switched and back before the answer: this is a new card with the restored draft. When that same text is published, clear it here too.
+  const seenSaved = useRef(saved?.seq ?? 0);
+  useEffect(() => {
+    if (!saved || saved.seq <= seenSaved.current) return;
+    seenSaved.current = saved.seq;
+    if (!isSentAnnouncement(saved.payload, title, text)) return;
+    if (draftKey) saveDraft(draftStorage(), draftKey, null);
+    setTitle(""); setText(""); setState("sent");
+  }, [saved, title, text, draftKey]);
   const ready = !!title.trim() && !!text.trim();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,7 +89,7 @@ function PublishCard({ eventId, busy, message, onPublish }: { eventId: string; b
     if (lock.current || !ready || busy || !online) return;
     lock.current = true; setPending(true); setState("idle");
     try {
-      if (await onPublish(title.trim(), text.trim())) { saveDraft(draftStorage(), announcementDraftKey(eventId), null); setTitle(""); setText(""); setState("sent"); }
+      if (await onPublish(title.trim(), text.trim(), mounted)) { if (draftKey) saveDraft(draftStorage(), draftKey, null); setTitle(""); setText(""); setState("sent"); }
       else setState("failed");
     } finally { lock.current = false; setPending(false); }
   }

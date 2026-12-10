@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, CircleAlert, MessageCircleQuestion, MessageSquareReply, Pencil, Star } from "lucide-react";
 import type { CommunityEventSnapshot, CommunityQuestion } from "@/types/community";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { answerDraftKey, isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readAnswerDraft, readQuestionVisit, saveDraft, saveQuestionVisit, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
-import { COMMUNITY_SAVED_MESSAGE } from "./CommunityResource";
+import { answerDraftKey, isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readAnswerDraft, readQuestionVisit, saveDraft, saveQuestionVisit, sentAnswerQuestion, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
+import { COMMUNITY_SAVED_MESSAGE, useMountedCheck, type CommunityAct, type CommunitySaved } from "./CommunityResource";
 import { useCommunityInteractions } from "./CommunityUI";
 
 const LIMIT = 1000;
@@ -15,10 +15,12 @@ type Draft = { answer: string; highlighted: boolean; first: boolean };
 export type CommunityQuestionsProps = {
   data: CommunityEventSnapshot;
   busy: boolean;
-  act: (payload: Record<string, unknown>) => Promise<boolean>;
+  act: CommunityAct;
   userId?: string;
   /** Last error from the community resource, shown next to the action that failed. */
   message?: string;
+  /** Last successful request: closes an answer draft that an earlier instance of this panel already saved. */
+  saved?: CommunitySaved | null;
   filter?: QuestionFilter;
   onFilterChange?: (filter: QuestionFilter) => void;
 };
@@ -47,24 +49,26 @@ function useQuestionVisit(eventId: string, userId: string | undefined, enabled: 
   return since;
 }
 
-export function CommunityQuestions({ data, busy, act, userId, message, filter: filterProp, onFilterChange }: CommunityQuestionsProps) {
+export function CommunityQuestions({ data, busy, act, userId, message, saved, filter: filterProp, onFilterChange }: CommunityQuestionsProps) {
   const online = useCommunityInteractions();
+  const mounted = useMountedCheck();
   const team = data.permissions.team || data.permissions.manage;
   const counts = questionCounts(data.questions);
   const [localFilter, setLocalFilter] = useState<QuestionFilter>(() => filterProp ?? (counts.pending > 0 ? "pending" : "answered"));
   const filter = filterProp ?? localFilter;
   const setFilter = (next: QuestionFilter) => { setLocalFilter(next); onFilterChange?.(next); };
-  // Answers being typed come back after a refresh (one sessionStorage key per question); the panel mounts only after the client fetch.
+  // Answers being typed come back after a refresh (one sessionStorage key per question and user); the panel mounts only after the client fetch.
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => {
-    if (!team) return {};
+    if (!team || !userId) return {};
     const restored: Record<string, Draft> = {};
     for (const question of data.questions) {
-      const saved = readAnswerDraft(draftStorage(), data.event.id, question.id);
-      if (saved) restored[question.id] = { ...saved, first: !isAnswered(question) };
+      const draft = readAnswerDraft(draftStorage(), data.event.id, question.id, userId);
+      if (draft) restored[question.id] = { ...draft, first: !isAnswered(question) };
     }
     return restored;
   });
-  const changeDraft = (id: string, next: Draft) => { setDrafts(current => ({ ...current, [id]: next })); saveDraft(draftStorage(), answerDraftKey(data.event.id, id), { answer: next.answer, highlighted: next.highlighted }); };
+  const storeDraft = (id: string, draft: Draft | null) => { if (userId) saveDraft(draftStorage(), answerDraftKey(data.event.id, id, userId), draft && { answer: draft.answer, highlighted: draft.highlighted }); };
+  const changeDraft = (id: string, next: Draft) => { setDrafts(current => ({ ...current, [id]: next })); storeDraft(id, next); };
   const [pendingAction, setPendingAction] = useState("");
   const [failed, setFailed] = useState("");
   const since = useQuestionVisit(data.event.id, userId, team);
@@ -74,13 +78,25 @@ export function CommunityQuestions({ data, busy, act, userId, message, filter: f
     if (busy || !online || pendingAction) return false;
     setPendingAction(key); setFailed("");
     try {
-      const ok = await act(payload);
+      const ok = await act(payload, { inline: mounted });
       if (!ok) setFailed(key);
       return ok;
     } finally { setPendingAction(""); }
   }
   const startEdit = (question: CommunityQuestion) => setDrafts(current => ({ ...current, [question.id]: { answer: question.answer, highlighted: question.highlighted, first: !isAnswered(question) } }));
-  const cancelEdit = (id: string) => { setDrafts(current => { const next = { ...current }; delete next[id]; return next; }); saveDraft(draftStorage(), answerDraftKey(data.event.id, id), null); if (failed === `save:${id}`) setFailed(""); };
+  const cancelEdit = (id: string) => { setDrafts(current => { const next = { ...current }; delete next[id]; return next; }); storeDraft(id, null); if (failed === `save:${id}`) setFailed(""); };
+  // Tab switched and back before the answer: this panel restored the draft again. When that same answer is saved, close it here too.
+  const seenSaved = useRef(saved?.seq ?? 0);
+  const eventId = data.event.id;
+  useEffect(() => {
+    if (!saved || saved.seq <= seenSaved.current) return;
+    seenSaved.current = saved.seq;
+    const id = sentAnswerQuestion(saved.payload, drafts);
+    if (!id) return;
+    setDrafts(current => { const next = { ...current }; delete next[id]; return next; });
+    if (userId) saveDraft(draftStorage(), answerDraftKey(eventId, id, userId), null);
+    setFailed(current => current === `save:${id}` ? "" : current);
+  }, [saved, drafts, eventId, userId]);
   async function save(event: FormEvent<HTMLFormElement>, question: CommunityQuestion) {
     event.preventDefault();
     const draft = drafts[question.id];

@@ -7,7 +7,7 @@ new Function("require", "module", "exports", source)(require, mod, mod.exports);
 const {
   liveState, liveLabel, timeAgo, questionCounts, teamQuestions, participantQuestions, orderedAnnouncements,
   NEW_QUESTION_WINDOW_MS, questionVisitKey, readQuestionVisit, saveQuestionVisit, isNewQuestion,
-  announcementDraftKey, answerDraftKey, readAnnouncementDraft, readAnswerDraft, saveDraft, communityToastMessage,
+  announcementDraftKey, answerDraftKey, readAnnouncementDraft, readAnswerDraft, saveDraft, communityToastMessage, isSentAnnouncement, sentAnswerQuestion,
 } = mod.exports;
 
 // Status pill: offline wins over error, error wins over the socket state.
@@ -78,36 +78,49 @@ assert.equal(isNewQuestion(q("answered", 5, { answer: "ok" }), since), false, "a
 // Drafts: survive a refresh per event/question, clear on success, never throw.
 const drafts = new Map();
 const session = { getItem: k => drafts.get(k) ?? null, setItem: (k, v) => drafts.set(k, v), removeItem: k => drafts.delete(k) };
-assert.equal(announcementDraftKey("event-1"), "eventmap:announcement-draft:event-1");
-assert.equal(answerDraftKey("event-1", "q-1"), "eventmap:answer-draft:event-1:q-1");
-assert.notEqual(answerDraftKey("event-1", "q-1"), answerDraftKey("event-1", "q-2"));
-assert.deepEqual(readAnnouncementDraft(session, "event-1"), { title: "", text: "" });
-saveDraft(session, announcementDraftKey("event-1"), { title: "Portão B", text: "" });
-assert.deepEqual(readAnnouncementDraft(session, "event-1"), { title: "Portão B", text: "" });
-assert.deepEqual(readAnnouncementDraft(session, "event-2"), { title: "", text: "" }, "drafts are per event");
-saveDraft(session, announcementDraftKey("event-1"), null);
-assert.equal(drafts.has(announcementDraftKey("event-1")), false, "success clears the draft");
-saveDraft(session, announcementDraftKey("event-1"), { title: "  ", text: "" });
-assert.equal(drafts.has(announcementDraftKey("event-1")), false, "blank drafts are not stored");
-saveDraft(session, answerDraftKey("event-1", "q-1"), { answer: "Pela rua lateral", highlighted: true });
-assert.deepEqual(readAnswerDraft(session, "event-1", "q-1"), { answer: "Pela rua lateral", highlighted: true });
-assert.equal(readAnswerDraft(session, "event-1", "q-2"), null);
-drafts.set(answerDraftKey("event-1", "q-3"), "{bad json");
-assert.equal(readAnswerDraft(session, "event-1", "q-3"), null);
-drafts.set(announcementDraftKey("event-3"), JSON.stringify({ title: 5, text: ["x"] }));
-assert.deepEqual(readAnnouncementDraft(session, "event-3"), { title: "", text: "" });
+// Keys carry the user: another organizer on the same browser never reads someone else's draft.
+assert.equal(announcementDraftKey("event-1", "user-a"), "eventmap:announcement-draft:event-1:user-a");
+assert.equal(answerDraftKey("event-1", "q-1", "user-a"), "eventmap:answer-draft:event-1:q-1:user-a");
+assert.notEqual(answerDraftKey("event-1", "q-1", "user-a"), answerDraftKey("event-1", "q-2", "user-a"));
+assert.notEqual(announcementDraftKey("event-1", "user-a"), announcementDraftKey("event-1", "user-b"));
+assert.deepEqual(readAnnouncementDraft(session, "event-1", "user-a"), { title: "", text: "" });
+saveDraft(session, announcementDraftKey("event-1", "user-a"), { title: "Portão B", text: "" });
+assert.deepEqual(readAnnouncementDraft(session, "event-1", "user-a"), { title: "Portão B", text: "" });
+assert.deepEqual(readAnnouncementDraft(session, "event-1", "user-b"), { title: "", text: "" }, "drafts are per user");
+assert.deepEqual(readAnnouncementDraft(session, "event-2", "user-a"), { title: "", text: "" }, "drafts are per event");
+saveDraft(session, announcementDraftKey("event-1", "user-a"), null);
+assert.equal(drafts.has(announcementDraftKey("event-1", "user-a")), false, "success clears the draft");
+saveDraft(session, announcementDraftKey("event-1", "user-a"), { title: "  ", text: "" });
+assert.equal(drafts.has(announcementDraftKey("event-1", "user-a")), false, "blank drafts are not stored");
+saveDraft(session, answerDraftKey("event-1", "q-1", "user-a"), { answer: "Pela rua lateral", highlighted: true });
+assert.deepEqual(readAnswerDraft(session, "event-1", "q-1", "user-a"), { answer: "Pela rua lateral", highlighted: true });
+assert.equal(readAnswerDraft(session, "event-1", "q-1", "user-b"), null, "answer drafts are per user");
+assert.equal(readAnswerDraft(session, "event-1", "q-2", "user-a"), null);
+drafts.set(answerDraftKey("event-1", "q-3", "user-a"), "{bad json");
+assert.equal(readAnswerDraft(session, "event-1", "q-3", "user-a"), null);
+drafts.set(announcementDraftKey("event-3", "user-a"), JSON.stringify({ title: 5, text: ["x"] }));
+assert.deepEqual(readAnnouncementDraft(session, "event-3", "user-a"), { title: "", text: "" });
 const blockedSession = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => { throw new Error("blocked"); } };
-assert.deepEqual(readAnnouncementDraft(blockedSession, "event-1"), { title: "", text: "" });
-assert.doesNotThrow(() => saveDraft(blockedSession, announcementDraftKey("event-1"), { title: "a", text: "b" }));
-assert.deepEqual(readAnnouncementDraft(null, "event-1"), { title: "", text: "" });
-// Toast: inline-error forms skip the duplicate error toast only while their tab is open; success and other errors still toast.
+assert.deepEqual(readAnnouncementDraft(blockedSession, "event-1", "user-a"), { title: "", text: "" });
+assert.doesNotThrow(() => saveDraft(blockedSession, announcementDraftKey("event-1", "user-a"), { title: "a", text: "b" }));
+assert.deepEqual(readAnnouncementDraft(null, "event-1", "user-a"), { title: "", text: "" });
+// Toast: decided by the form instance that sent the request (inline = still mounted when the answer arrived), not by the open tab.
 const SAVED = "Alteração salva.";
-assert.equal(communityToastMessage("Limite de 3 avisos por hora.", "announcement.publish", "announcements", SAVED), "");
-assert.equal(communityToastMessage("Falhou", "question.answer", "questions", SAVED), "");
-assert.equal(communityToastMessage("Falhou", "question.ask", "questions", SAVED), "");
-assert.equal(communityToastMessage("Falhou", "question.ask", "announcements", SAVED), "Falhou", "tab changed: the inline block is gone, so the toast shows");
-assert.equal(communityToastMessage(SAVED, "announcement.publish", "announcements", SAVED), SAVED);
-assert.equal(communityToastMessage("Falhou", "poll.vote", "polls", SAVED), "Falhou");
-assert.equal(communityToastMessage("Falhou", "", "questions", SAVED), "Falhou", "reset panel (401/403/404) keeps the toast");
+assert.equal(communityToastMessage("Limite de 3 avisos por hora.", true, SAVED), "", "the sending form is still on screen: error only inline");
+assert.equal(communityToastMessage("Limite de 3 avisos por hora.", false, SAVED), "Limite de 3 avisos por hora.", "tab switched (and maybe back) before the answer: the toast shows");
+assert.equal(communityToastMessage(SAVED, true, SAVED), SAVED, "success always toasts");
+assert.equal(communityToastMessage("Falhou", false, SAVED), "Falhou", "other forms and reset panels (401/403/404) keep the toast");
+assert.equal(communityToastMessage("", false, SAVED), "");
+// A remounted card clears exactly the text that was published/saved, never a different draft.
+const published = { action: "announcement.publish", title: "Portão B", message: "Entrada pelo portão B." };
+assert.equal(isSentAnnouncement(published, " Portão B ", "Entrada pelo portão B.\n"), true);
+assert.equal(isSentAnnouncement(published, "Portão C", "Entrada pelo portão B."), false);
+assert.equal(isSentAnnouncement(published, "", ""), false);
+assert.equal(isSentAnnouncement({ ...published, action: "question.ask" }, "Portão B", "Entrada pelo portão B."), false);
+const answer = { action: "question.answer", id: "q-1", answer: "Pela rua lateral", highlighted: false };
+assert.equal(sentAnswerQuestion(answer, { "q-1": { answer: "Pela rua lateral " } }), "q-1");
+assert.equal(sentAnswerQuestion(answer, { "q-1": { answer: "Outra resposta" } }), "");
+assert.equal(sentAnswerQuestion(answer, {}), "");
+assert.equal(sentAnswerQuestion({ ...answer, action: "question.ask" }, { "q-1": { answer: "Pela rua lateral" } }), "");
 
-console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge, drafts, inline-only errors)");
+console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge, per-user drafts, toast by sending form, remounted form clears what was sent)");
