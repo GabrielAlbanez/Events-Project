@@ -28,12 +28,17 @@ export interface PromoCopy { instagram: string; whatsapp: string; stories: strin
 /** 3. Tips before sending the event. */
 export interface EventTips { tips: string[]; imageMatches: boolean | null; aiUsed: boolean }
 
-/** 4. Natural-language search turned into the home filters (URL params q, periodo, categoria, gratis, preco). */
+/** 4. Natural-language search turned into the home filters (URL params q, periodo, dia, categoria, gratis, preco). */
 export interface SearchIntent {
   q: string;
   /** Words with the same meaning as q ("balada" → "festa", "dj"), used only to find real events. */
   termos: string[];
   periodo: "todos" | "hoje" | "fim-de-semana" | "mes";
+  /**
+   * One asked day, YYYY-MM-DD ("sexta" → next Friday in São Paulo), or "" / absent. When set, periodo is "todos".
+   * Always read from the text by code (lib/ai/searchDay), on every request: never asked to the model, never cached.
+   */
+  dia?: string;
   categoria: string;
   /** One of the cities of the loaded agenda, "" when not asked. */
   cidade: string;
