@@ -25,7 +25,8 @@ const id = '00000000-0000-4000-8000-000000000001';
   }
   // 16 = 12 previous sites + registration approval (request to the organizer, decision to the attendee) + participant removed + readmitted.
   // 19 = 16 + reports takedown (admins) + automatic triage (admins on publish, admins on review).
-  assert.equal(creatorSites,19,'all nineteen creation sites must use shared normalization');
+  // 20 = 19 + new community question (organizer and team, batched; grouped updates go through validateNotification).
+  assert.equal(creatorSites,20,'all twenty creation sites must use shared normalization');
   const calls = [];
   const db = { notification: { create: async data => calls.push(data), createMany: async data => calls.push(data) } };
   await creator.createNotification(db,input);

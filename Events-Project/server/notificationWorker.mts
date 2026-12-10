@@ -23,9 +23,9 @@ export function startNotificationWorker(prisma:PrismaClient, emit:(userId:string
    // after the cursor passed its timestamp, so revisit a bounded window.
    const since = new Date(lastCheck.getTime() - overlapMs);
    const entries=await prisma.notification.findMany({where:{createdAt:{gte:since,lte:until}},select:{id:true,userId:true,createdAt:true}});
-   const fresh = entries.filter(entry => !sent.has(entry.id));
+   const fresh = entries.filter(entry => !sent.has(notificationDeliveryKey(entry)));
    new Set(fresh.map(item=>item.userId)).forEach(id=>emit(id,"notification-updated"));
-   for(const entry of fresh) sent.set(entry.id, entry.createdAt.getTime());
+   for(const entry of fresh) sent.set(notificationDeliveryKey(entry), entry.createdAt.getTime());
    sent.forEach((createdAt,id)=>{if(createdAt < since.getTime()) sent.delete(id);});
    lastCheck=until;
    lastError=false;
@@ -119,6 +119,13 @@ export function startNotificationWorker(prisma:PrismaClient, emit:(userId:string
  const scheduleTimer=setInterval(()=>{void scheduled();},60000);
  void scheduled();
  return ()=>{stopped=true;clearInterval(pollingTimer);clearInterval(scheduleTimer);};
+}
+/**
+ * A grouped notice (question or chat) is rewritten in place with a newer createdAt, so the id alone
+ * would hide the second update inside the overlap window. Each version gets its own delivery key.
+ */
+export function notificationDeliveryKey(entry:{id:string;createdAt:Date}):string{
+ return entry.id+":"+entry.createdAt.getTime();
 }
 export const registrationReminderLeadMs=1440*60000;
 /** Due inside the 24h window before start, unless the person registered inside that window. */
