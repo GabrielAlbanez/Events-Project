@@ -146,8 +146,10 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   if (read.unread && !aiOn) return { ok: false, error: VISITOR_AI_OFF };
   const today = todayInSaoPaulo(now);
   const until = new Date(new Date(today + "T12:00:00Z").getTime() + WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
+  // A night that started yesterday (dataFim = yesterday) may still be on before 06:00: pickOutings checks the real end.
+  const yesterday = new Date(new Date(today + "T12:00:00Z").getTime() - 86400000).toISOString().slice(0, 10);
   const rows: OutingRow[] = await deps.db.events.findMany({
-    where: { status: "PUBLISHED", dataFim: { gte: today }, dataInicio: { lte: until } },
+    where: { status: "PUBLISHED", dataFim: { gte: yesterday }, dataInicio: { lte: until } },
     // banner is only read here, where status is PUBLISHED: a draft cover never reaches the visitor.
     select: { id: true, nome: true, descricao: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, endereco: true, isFree: true, priceCents: true, banner: true },
     orderBy: [{ dataInicio: "asc" }, { id: "asc" }], take: 400,

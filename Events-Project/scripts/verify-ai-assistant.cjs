@@ -241,8 +241,27 @@ section("plan.show-today-includes-what-is-still-on", async () => {
     event({ id: "amanha", nome: "Show de amanhã", dataInicio: "2030-03-07", dataFim: "2030-03-07" }),
   ];
   const result = await assistant.planOuting("k", "Show hoje", { db: memoryDb(events), env: GEMINI, now: () => NOW, fetch: spy([], AI_FILTERS) });
-  assert.deepEqual(ids(result), ["rolando", "noite"], "já começado e não terminado entra; terminado ou sem fim depois do início, não");
+  assert.deepEqual(ids(result), ["rolando", "sem-fim", "noite"], "já começado e não terminado entra; sem fim antes das 18h vale até 23:59");
   assert.equal(result.data.understood, "Show · hoje");
+
+  // Without an end time, a night (from 18h) lasts until 06:00 of the next day.
+  const late = [today({ id: "madrugada", nome: "Show da madrugada", startTime: "23:00", endTime: null })];
+  const ask = (text, at) => assistant.planOuting("k", text, { db: memoryDb(late), env: GEMINI, now: () => new Date(at), fetch: spy([], AI_FILTERS) });
+  assert.deepEqual(ids(await ask("Show hoje", "2030-03-07T02:30:00Z")), ["madrugada"], "23h30: a festa sem fim ainda está rolando");
+  assert.deepEqual(ids(await ask("Quero um show", "2030-03-07T08:00:00Z")), ["madrugada"], "05h do dia seguinte: ainda entra");
+  assert.deepEqual(ids(await ask("Quero um show", "2030-03-07T09:30:00Z")), [], "06h30: acabou");
+  const afternoon = [today({ id: "tarde-sem-fim", nome: "Show da tarde", startTime: "15:00", endTime: null })];
+  const askAfternoon = at => assistant.planOuting("k", "Show hoje", { db: memoryDb(afternoon), env: GEMINI, now: () => new Date(at), fetch: spy([], AI_FILTERS) });
+  assert.deepEqual(ids(await askAfternoon("2030-03-07T02:00:00Z")), ["tarde-sem-fim"], "23h do mesmo dia: ainda entra");
+  assert.deepEqual(ids(await askAfternoon("2030-03-07T02:59:30Z")), [], "a partir das 23:59: acabou");
+});
+
+section("plan.overnight-party-still-on-after-midnight", async () => {
+  // Friday 22h to 04h stored with dataFim = Friday; asked at 01h of Saturday in São Paulo.
+  const party = event({ id: "sexta", nome: "Festa de sexta", dataInicio: "2030-03-08", dataFim: "2030-03-08", startTime: "22:00", endTime: "04:00" });
+  const ask = at => assistant.planOuting("k", "Quero uma festa", { db: memoryDb([party]), env: GEMINI, now: () => new Date(at), fetch: spy([], AI_FILTERS) });
+  assert.deepEqual(ids(await ask("2030-03-09T04:00:00Z")), ["sexta"], "01h de sábado: a festa ainda está rolando");
+  assert.deepEqual(ids(await ask("2030-03-09T07:30:00Z")), [], "04h30: acabou, o fim real vale");
 });
 
 section("plan.free-and-max-price-never-guess-unknown-prices", async () => {
@@ -392,6 +411,12 @@ section("plan.filters-read-in-code", async () => {
   assert.equal(read("show até 12/12").filters.maxCents, 0, "data não é preço");
   assert.equal(read("show até 12 de março").filters.maxCents, 0);
   assert.equal(read("rolê até R$ 49,90").filters.maxCents, 4990);
+  assert.equal(read("show até R$ 1.000").filters.maxCents, 100000, "ponto de milhar");
+  assert.equal(read("show até R$ 1.000,50").filters.maxCents, 100050);
+  assert.equal(read("show até 2.500 reais").filters.maxCents, 250000);
+  assert.equal(read("show por R$ 1.000").filters.maxCents, 100000);
+  assert.equal(read("show até R$ 49.90").filters.maxCents, 4990, "ponto com 2 casas continua decimal");
+  assert.deepEqual(read("eventos da faculdade no sábado").filters.kinds, ["universitario"]);
   assert.equal(read("show por 30 reais").filters.maxCents, 3000);
   r = read("festa sábado depois das 22h até 40 reais").filters;
   assert.deepEqual([r.timeFrom, r.timeTo, r.maxCents, dates(r)], ["22:00", "", 4000, ["2030-03-09", "2030-03-09", ""]]);
@@ -418,7 +443,14 @@ section("plan.filters-read-in-code", async () => {
     row({ id: "quinta-noite", dataInicio: "2030-03-07", dataFim: "2030-03-07", startTime: "22:00", endTime: "03:00" }),
     row({ id: "festival", dataInicio: "2030-03-07", dataFim: "2030-03-09", startTime: "10:00", endTime: "12:00" }),
     row({ id: "domingo-noite", dataInicio: "2030-03-10", dataFim: "2030-03-10", startTime: "22:00", endTime: "02:00" }),
-  ]), ["festival", "ate19", "domingo-noite"]);
+  ]), ["festival", "ate19", "sem-hora", "domingo-noite"], "sexta sem horário entra (melhor mostrar do que esconder)");
+
+  // "faculdade" and "universidade" in the event count as university events.
+  const college = [row({ id: "faculdade", nome: "Semana da Faculdade X", category: "Educação", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "14:00", endTime: "18:00" }),
+    row({ id: "universidade", nome: "Feira da Universidade", category: "Educação", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "10:00", endTime: "12:00" }),
+    row({ id: "cafe", nome: CAFE.nome, category: CAFE.category, descricao: CAFE.descricao, dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "09:00", endTime: "11:00" })];
+  assert.deepEqual(filters.pickOutings(college, read("eventos da faculdade no sábado").filters, NOW, 9).map(e => e.id), ["universidade", "faculdade"]);
+  assert.deepEqual(filters.pickOutings(college, weekend, NOW, 9).map(e => e.id), ["universidade", "faculdade"], "o Café continua fora");
 
   // The model only fills what the code did not read, and only with valid values.
   const code = read("show no sábado").filters;

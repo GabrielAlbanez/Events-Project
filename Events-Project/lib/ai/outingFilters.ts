@@ -82,7 +82,7 @@ const KINDS: Record<OutingKind, KindRule> = {
     label: "Universitário", noun: "evento universitário", text: "universitário",
     asks: / (?:universitari\w*|universidades?|facul\w*|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
     // "Atlética" as a whole word: "Atlético" (a football club) is not a university event.
-    words: / (?:universitari[oa]s?|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
+    words: / (?:universitari[oa]s?|universidades?|facul\w*|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
   },
   show: {
     label: "Show", noun: "show", text: "show",
@@ -188,10 +188,10 @@ const BEFORE_BARE = /\bate\s+(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})(?!\d)|\s*(?:hs|hrs
 /** "às 23h", "23h30", "22:00": an asked start time, read after the "depois das"/"antes das" ranges and the prices. */
 const AT = /(?:\bas\s+)?\b(\d{1,2})(?:\s*h\s*(\d{2})?|:(\d{2}))(?![\d/])(?:hs|rs)?/;
 const PRICES = [
-  // "até 50", "até R$ 49,90", "no máximo 30 reais"; never "até 22h", "até 12/12" or "até 12 de dezembro".
-  /\b(?:ate|no maximo|maximo|max|menos de|abaixo de)\s+(?:(?:r\$|rs)\s*)?(\d{1,4})(?:[.,](\d{1,2}))?(?![\d:/]|\s*(?:hs|hrs?|horas?|h)\b|h\d|\s+de\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez))(?:\s*(?:reais|real|conto|contos|pila|pilas)\b)?/,
-  /(?:r\$|\brs)\s*(\d{1,4})(?:[.,](\d{1,2}))?(?!\d)/,
-  /\b(\d{1,4})(?:[.,](\d{1,2}))?\s*(?:reais|real|conto|contos|pila|pilas)\b/,
+  // "até 50", "até R$ 49,90", "até R$ 1.000", "no máximo 30 reais"; never "até 22h", "até 12/12" or "até 12 de dezembro".
+  /\b(?:ate|no maximo|maximo|max|menos de|abaixo de)\s+(?:(?:r\$|rs)\s*)?(\d{1,3}(?:\.\d{3})+|\d{1,4})(?:,(\d{1,2})|(?<!\.\d{3})\.(\d{1,2}))?(?![\d:/]|\s*(?:hs|hrs?|horas?|h)\b|h\d|\s+de\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez))(?:\s*(?:reais|real|conto|contos|pila|pilas)\b)?/,
+  /(?:r\$|\brs)\s*(\d{1,3}(?:\.\d{3})+|\d{1,4})(?:,(\d{1,2})|(?<!\.\d{3})\.(\d{1,2}))?(?!\d)/,
+  /\b(\d{1,3}(?:\.\d{3})+|\d{1,4})(?:,(\d{1,2})|(?<!\.\d{3})\.(\d{1,2}))?\s*(?:reais|real|conto|contos|pila|pilas)\b/,
 ];
 const PERIODS: Record<string, [string, string]> = { manha: ["05:00", "11:59"], tarde: ["12:00", "17:59"], noite: ["18:00", ""] };
 
@@ -222,7 +222,9 @@ export function readOutingRequest(request: string, now: Date): OutingRead {
   for (const pattern of PRICES) {
     const match = pattern.exec(low);
     if (!match) continue;
-    const cents = Number(match[1]) * 100 + (match[2] ? Number(match[2].padEnd(2, "0")) : 0);
+    // "1.000" is a thousand: the dot only separates thousands; decimals come after "," (or "." with 1-2 digits).
+    const decimals = match[2] ?? match[3];
+    const cents = Number(match[1].replace(/\./g, "")) * 100 + (decimals ? Number(decimals.padEnd(2, "0")) : 0);
     if (cents > 0) { maxCents = cents; cut(match); break; }
   }
   const atMatch = !after && !before ? AT.exec(low) : null;
@@ -334,11 +336,15 @@ function spanOf(event: OutingEvent): Span | null {
   const stored = eventDay(event.dataFim);
   let endDay = stored && stored >= start ? stored : start;
   const startTime = event.startTime && CLOCK.test(event.startTime) ? event.startTime : "";
-  const endTime = event.endTime && CLOCK.test(event.endTime) ? event.endTime : "";
+  let endTime = event.endTime && CLOCK.test(event.endTime) ? event.endTime : "";
   // "18:00 às 01:00" stored on one day ends on the next day.
   if (endTime && startTime && endDay === start && endTime < startTime) endDay = addDays(start, 1);
-  // Without an end time, an event is over once it starts (on its last day); without any time, at the end of the day.
-  const over = endTime ? `${endDay} ${endTime}` : startTime ? `${endDay} ${startTime}` : `${endDay} 24:00`;
+  // Without an end time: a night (from 18:00) runs until 06:00 of the next day, anything earlier until 23:59 of its last day.
+  if (!endTime && startTime) {
+    if (startTime >= "18:00") { endTime = "06:00"; endDay = addDays(endDay, 1); } else endTime = "23:59";
+  }
+  // Without any time, it lasts until the end of its last day.
+  const over = endTime ? `${endDay} ${endTime}` : `${endDay} 24:00`;
   const last = endDay > start && endTime && endTime <= "06:00" ? addDays(endDay, -1) : endDay;
   return { start, last, endDay, over, startTime, endTime };
 }
@@ -346,8 +352,9 @@ function spanOf(event: OutingEvent): Span | null {
 function inDates(span: Span, dates: OutingDates): boolean {
   if (span.last < dates.from || span.start > dates.to) return false;
   if (!dates.fromClock || span.last > dates.from) return true;
-  // Only the Friday of a weekend: it has to be on from 18:00.
-  if (span.start === dates.from && span.startTime && span.startTime >= dates.fromClock) return true;
+  // Only the Friday of a weekend: it has to be on from 18:00. Without a start time it is shown (better than hidden).
+  if (!span.startTime) return true;
+  if (span.start === dates.from && span.startTime >= dates.fromClock) return true;
   return Boolean(span.endTime) && (span.endTime >= dates.fromClock || span.endDay > span.last);
 }
 
