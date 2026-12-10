@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, ClipboardList, ListOrdered, MessageCircle, PackageSearch, Megaphone, RefreshCw, Star, UsersRound } from "lucide-react";
 import { useCommunityChanges } from "@/hooks/useCommunityChanges";
@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CommunityAction, CommunityCard, CommunityInteractionBoundary, CommunityStaleBanner } from "./CommunityUI";
 import { CommunityHubSkeleton, CommunityLiveStatus, CommunityShortcuts } from "./CommunityLiveTop";
+import { CommunityTabBar, communityTabId, type CommunityTab } from "./CommunityTabBar";
+import { questionCounts } from "@/lib/community/livePage";
 import { CommunityAnnouncements, CommunityFeedback, CommunityLostFound, CommunityPolls, CommunityProgram, CommunityQuestions, CommunityQueues, CommunityTeam } from "./CommunityEventSections";
 
 const sections = [
@@ -37,7 +39,18 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
   const section = available.find(item => item.id === selected) ?? available[0];
   const Section = section.component;
   const panel = useRef<HTMLDivElement>(null);
+  const ids = useId();
+  const panelId = `${ids}-panel`;
   const changes = useCommunityChanges({ data: resource.data, identity: resource.identity, revision: resource.revision, source: resource.lastChangeSource, selected: section.id, panel });
+  const team = !!(resource.data?.permissions.team || resource.data?.permissions.manage);
+  const pending = resource.data ? questionCounts(resource.data.questions).pending : 0;
+  // Team: the Perguntas counter is the number of unanswered questions and does not reset on open. Everything else keeps "changes since last read".
+  const tabs: CommunityTab[] = available.map(({ id, label, icon }) => {
+    const count = id === "questions" && team ? pending : changes.counts[id] ?? 0;
+    const countText = id === "questions" && team ? (count > 99 ? "99+" : String(count)) : count >= 9 ? "9+" : String(count);
+    const countLabel = id === "questions" && team ? `${count} ${count === 1 ? "pergunta sem resposta" : "perguntas sem resposta"}` : `${count >= 9 ? "9 ou mais" : count} mudanças desde a última leitura`;
+    return { id, label, icon, count, countText, countLabel };
+  });
   return <CommunityInteractionBoundary online={resource.online}><div className="em-page w-full min-w-0 px-4 py-6 sm:px-6 lg:px-10" data-decor="ring"><div className="mx-auto max-w-5xl space-y-6">
     <FadeInView><header className="flex items-start gap-3">
       <Link href={`/eventos/${encodeURIComponent(eventId)}`} aria-label="Detalhes do evento" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-sm transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"><ArrowLeft aria-hidden="true" className="size-5" /></Link>
@@ -61,8 +74,8 @@ export default function CommunityEventHub({ eventId }: { eventId: string }) {
         if (queue && (queue.state === "CLOSED" || queue.mine?.status !== "CALLED") || activity && activity.status !== "LIVE" || !queue && !activity) return null;
         return <aside key={notice.kind + notice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><p className="min-w-0 break-words text-sm font-medium">{queue ? `Chegou sua vez em ${queue.title}. Confira as orientações da fila.` : `${activity?.title} começou. Confira a programação.`}</p><div className="flex flex-wrap gap-3"><button type="button" className="min-h-10 text-sm font-semibold text-brand underline underline-offset-4" onClick={() => setSelected(queue ? "queues" : "program")}>{queue ? "Ver fila" : "Ver programação"}</button><button type="button" className="min-h-10 text-sm text-muted-foreground underline underline-offset-4" onClick={() => changes.dismiss(notice)}>Dispensar aviso</button></div></aside>;
       })}</div>
-      <nav aria-label="Seções da comunidade" className="grid grid-cols-2 gap-2 rounded-[22px] border bg-card p-2 sm:grid-cols-4 shadow-[var(--em-shadow-card)]">{available.map(item => { const Icon = item.icon; return <button key={item.id} type="button" aria-current={section.id === item.id ? "page" : undefined} onClick={() => setSelected(item.id)} className={`flex min-h-12 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${section.id === item.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="size-4 shrink-0" aria-hidden="true" />{item.label}{!!changes.counts[item.id] && <span className="grid size-5 shrink-0 place-items-center rounded-full bg-foreground/10 text-[11px]" aria-label={`${changes.counts[item.id] === 9 ? "9 ou mais" : changes.counts[item.id]} mudanças desde a última leitura`}>{changes.counts[item.id] === 9 ? "9+" : changes.counts[item.id]}</span>}</button>; })}</nav>
-      <div ref={panel} key={section.id + ":" + resource.identity}><Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} /></div>
+      <CommunityTabBar tabs={tabs} selected={section.id} onSelect={setSelected} idPrefix={ids} panelId={panelId} />
+      <div ref={panel} key={section.id + ":" + resource.identity} id={panelId} role="tabpanel" aria-labelledby={communityTabId(ids, section.id)} tabIndex={0} className="rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Section data={resource.data} busy={resource.busy} act={resource.act} userId={resource.userId} /></div>
     </>}
   </div></div></CommunityInteractionBoundary>;
 }
