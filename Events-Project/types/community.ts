@@ -1,4 +1,4 @@
-export interface CommunityQuestion { id: string; text: string; answer: string; highlighted: boolean }
+export interface CommunityQuestion { id: string; text: string; answer: string; highlighted: boolean; createdAt: string; mine: boolean }
 export interface CommunityPoll { id: string; title: string; options: string[]; counts: number[]; mine: number | null; closed: boolean }
 export interface CommunityProgram { id: string; title: string; startsAt: string; status: "UPCOMING" | "LIVE" | "DONE" }
 export type CommunityQueueState = "OPEN" | "PAUSED" | "CLOSED";
@@ -7,7 +7,7 @@ export interface CommunityAnnouncement { id: string; title: string; message: str
 export interface CommunityTask { id: string; title: string; assignedTo: string | null; status: "TODO" | "DONE" | "HELP" }
 export interface CommunityLostItem { id: string; title: string; description: string; returned: boolean; claims: { id: string; message: string; resolved: boolean; userId: string }[] }
 export interface CommunityEventSnapshot {
-  event: { id: string; name: string };
+  event: { id: string; name: string; today: boolean };
   permissions: { authenticated: boolean; manage: boolean; team: boolean };
   questions: CommunityQuestion[];
   announcements: CommunityAnnouncement[];
