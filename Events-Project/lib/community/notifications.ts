@@ -36,7 +36,7 @@ export function questionNoticeCount(title: string): number {
  * A new question reaches the organizer and the event team, never the person who asked.
  * One unread notice per event shows the latest question and how many arrived since the last read,
  * so a busy live event does not flood the bell; it moves to the top and is pushed again.
- * Batched (a fixed number of queries for a team of up to 50) so the transaction stays short.
+ * Batched so the transaction stays short: one lookup, one updateMany per distinct unread count (at most the team size), one createMany each for notices and signals.
  * The push payload hides community text (lib/notifications/push.ts).
  */
 export async function notifyQuestionAsked(tx: Prisma.TransactionClient, eventId: string, eventName: string, organizerId: string | null, actorId: string, question: string): Promise<number> {

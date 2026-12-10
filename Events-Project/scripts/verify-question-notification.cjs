@@ -134,8 +134,9 @@ async function run() {
   }
   assert.equal(state.notices.length, 51, "organizer and 50 team members get one notice each");
   assert.ok(state.notices.every(notice => notice.title === "2 perguntas novas: Festa de teste"));
-  assert.ok(queries.count <= 6, `notice queries stay constant for a team of 50 (got ${queries.count})`);
-  console.log("PASS question notification: a team of 50 is notified with a constant number of queries");
+  // Same unread count for everyone here, so one updateMany: queries grow with the distinct unread counts (at most the team size), not with each person.
+  assert.ok(queries.count <= 6, `a team of 50 with one shared unread count takes a few batched queries (got ${queries.count})`);
+  console.log("PASS question notification: a team of 50 is notified in batched queries (one update per distinct unread count)");
 
   await workerCoversBackToBackQuestions(ask);
 }
