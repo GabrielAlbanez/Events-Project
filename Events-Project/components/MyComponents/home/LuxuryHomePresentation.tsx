@@ -4,7 +4,7 @@ import { FeaturedBadge, FeaturedRing, featuredSurface } from "@/components/MyCom
 import { FeaturedSpotlight } from "@/components/MyComponents/featured/FeaturedSpotlight";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
-import { ArrowDown, ArrowRight, BookmarkCheck, Clock, Map as MapIcon, MapPin, QrCode, Tag, Ticket } from "lucide-react";
+import { ArrowDown, ArrowRight, BookmarkCheck, ChevronDown, Clock, Map as MapIcon, MapPin, QrCode, SlidersHorizontal, Tag, Ticket } from "lucide-react";
 import { LazyMotion, m, useReducedMotion, useScroll, useSpring, useTransform, type Variants } from "framer-motion";
 import { loadAnimationFeatures } from "@/components/animations/config";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
@@ -124,9 +124,15 @@ type LuxuryHomePresentationProps = HomePresentationProps & {
   onQuickSearch: (values: HeroSearchValues) => void;
   /** EventMap AI panel, above the regular search. */
   aiSearch?: ReactNode;
+  /** Phones (<640px): whether the regular search form is unfolded under the AI search. Kept inside when not given. */
+  filtersOpen?: boolean;
+  onFiltersOpenChange?: (open: boolean) => void;
 };
 
-export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch }: LuxuryHomePresentationProps) {
+export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch, filtersOpen, onFiltersOpenChange }: LuxuryHomePresentationProps) {
+  const [ownFiltersOpen, setOwnFiltersOpen] = useState(false);
+  const heroFiltersOpen = filtersOpen ?? ownFiltersOpen;
+  const setHeroFiltersOpen = onFiltersOpenChange ?? setOwnFiltersOpen;
   const sectionRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const ticketStack = useRef<HTMLDivElement>(null);
@@ -208,7 +214,11 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
         <h1 id="luxury-home-title" className={styles.heroTitle}><span data-intro-step="title-1">Descubra o que</span>{" "}<span data-intro-step="title-2">acontece <span className={styles.heroHighlight}>perto<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" pathLength="1" data-intro-step="underline" /></svg></span></span>{" "}<span data-intro-step="title-3">de você.</span></h1>
         <p className={styles.heroDescription}>Encontre eventos, conheça novos lugares e escolha como aproveitar a cidade.</p>
         {aiSearch && <div className={styles.introSearch}>{aiSearch}</div>}
-        <div data-intro-step="search"><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div>
+        {/* Phones: the form folds behind "Filtros" (hidden with CSS, never unmounted, so typed values and the map consent stay). */}
+        <div data-intro-step="search">
+          <button type="button" className={styles.filtersToggle} aria-expanded={heroFiltersOpen} aria-controls="home-hero-filters" onClick={() => setHeroFiltersOpen(!heroFiltersOpen)}><SlidersHorizontal size={17} aria-hidden="true" />Filtros<ChevronDown size={17} aria-hidden="true" className={styles.filtersChevron} /></button>
+          <div id="home-hero-filters" className={styles.heroFilters} data-open={heroFiltersOpen}><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div>
+        </div>
         <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
       </div>
       <m.div className={styles.heroShowcase} aria-busy={loading} data-intro-step="showcase">

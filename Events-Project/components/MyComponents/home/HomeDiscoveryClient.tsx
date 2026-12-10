@@ -22,7 +22,7 @@ import type { HeroSearchValues } from "@/components/MyComponents/home/HeroDiscov
 import { prioritizeFeatured } from "@/lib/promotions";
 import { FeaturedRing, featuredSurface } from "@/components/MyComponents/FeaturedBadge";
 import { AiSearchBox } from "@/components/MyComponents/ai/AiSearchBox";
-import { EventMapAiSearch } from "@/components/MyComponents/ai/EventMapAiSearch";
+import { EventMapAiSearch, type SearchTag } from "@/components/MyComponents/ai/EventMapAiSearch";
 import { eventText, matchesMeaning, nearMatches } from "@/lib/ai/searchMatch";
 import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
 import type { SearchIntent } from "@/types/ai";
@@ -87,6 +87,19 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const [showAllCategories, setShowAllCategories] = useState(false);
   /** Mobile only: location, period, categories and extra filters fold behind "Filtros" so results stay in view. */
   const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Phones (<640px): the hero form folds behind its own "Filtros" button, so the AI search is the only field in view. */
+  const [heroFiltersOpen, setHeroFiltersOpen] = useState(false);
+  /** Opens the hero form (no visible change on larger screens, where it is always shown); `focus` goes to its first field. */
+  const openHeroFilters = useCallback((focus: boolean) => {
+    setHeroFiltersOpen(true);
+    if (!focus) return;
+    window.requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLElement>("#home-hero-filters input, #home-hero-filters button");
+      if (!field) return;
+      field.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      field.focus({ preventScroll: true });
+    });
+  }, []);
   useEffect(() => {
     const query = window.matchMedia("(max-width: 767px)");
     const sync = () => setCompact(query.matches);
@@ -332,7 +345,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const activeFilterCount = [city || discovery.origin, period !== "todos" || day, discovery.category, discovery.free, discovery.maxPrice, discovery.radius, discovery.travelMinutes !== null].filter(Boolean).length;
   /** Applied values shown as removable chips on mobile while the filters are folded. */
   const appliedChips: { key: string; label: string; clear: () => void }[] = [
-    ...(userPlace ? [{ key: "origin", label: userPlace.label ?? "Perto de você", clear: clearMyLocation }] : city ? [{ key: "city", label: city, clear: () => setCity("") }] : []),
+    ...(userPlace ? [{ key: "origin", label: userPlace.label ?? "Perto de você", clear: () => { aiNearMe.current = false; clearMyLocation(); } }] : city ? [{ key: "city", label: city, clear: () => { if (aiCity.current === city) aiCity.current = ""; if (heroCity.current === city) heroCity.current = ""; setCity(""); } }] : []),
     ...(day ? [{ key: "day", label: searchDayLabel(day), clear: () => setDay("") }] : period !== "todos" ? [{ key: "period", label: filters.find((filter) => filter.value === period)?.label ?? "Período", clear: () => setPeriod("todos") }] : []),
     ...(discovery.category ? [{ key: "category", label: discovery.category, clear: () => setDiscovery((current) => ({ ...current, category: "", travelMinutes: null, travelDurations: {} })) }] : []),
     ...(discovery.free ? [{ key: "free", label: "Grátis", clear: () => setDiscovery((current) => ({ ...current, free: false, travelMinutes: null, travelDurations: {} })) }] : []),
@@ -340,6 +353,17 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   ];
   const resultCount = filteredEvents.length;
   const query = search.trim();
+  /** Tags of the AI search: the keyword, then the same applied filters as the chips above (one source, never apart). */
+  const searchTags: SearchTag[] = [
+    ...(query ? [{ key: "q", label: query, clear: () => { setSearch(""); setMeaning(null); } }] : []),
+    ...appliedChips,
+  ];
+  /** The filters applied now, as an AI intent: near matches and the alert use what is left after removing tags. */
+  const currentIntent = useMemo<SearchIntent>(() => ({
+    q: search.trim(), termos: meaning !== null && meaning.q === search ? meaning.terms : [], periodo: day ? "todos" : period, dia: day,
+    categoria: discovery.category, cidade: city, gratis: discovery.free, preco: discovery.maxPrice, nearMe: Boolean(userPlace), understood: "",
+  }), [search, meaning, period, day, discovery.category, discovery.free, discovery.maxPrice, city, userPlace]);
+  const findNear = useCallback((intent: SearchIntent) => nearMatches(events, intent, cityOf), [events, cityOf]);
   const resultsTitle = query ? (loading ? "Buscando eventos…" : `${resultCount} evento${resultCount === 1 ? "" : "s"} para “${query}”`) : hasFeatured ? "Destaques e próximos eventos" : "Próximos eventos";
   const viewSwitch = (className: string) => <div role="group" aria-label="Modo de visualização" className={className}>
     {([["mapa", "Mapa", MapIcon], ["lista", "Lista", List]] as const).map(([value, label, Icon]) => {
@@ -402,7 +426,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} findNear={(intent) => nearMatches(events, intent, cityOf)} onClear={clearAiSearch} />} />
+      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} filtersOpen={heroFiltersOpen} onFiltersOpenChange={setHeroFiltersOpen} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} tags={searchTags} current={currentIntent} onApply={applyAiSearch} onReveal={revealAiResults} findNear={findNear} onClear={clearAiSearch} onOpenFilters={openHeroFilters} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>
