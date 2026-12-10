@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { LazyMotion, m, useReducedMotion } from "framer-motion";
-import { ArrowRight, Baby, CalendarDays, CircleAlert, Clock, Gift, Loader2, MapPin, MessageCircle, Moon, Pencil, Route, Ticket, X } from "lucide-react";
+import { ArrowRight, CalendarDays, CircleAlert, Clock, Gift, GraduationCap, Loader2, MapPin, MessageCircle, Music, Pencil, Route, SearchX, Ticket, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,15 +13,15 @@ import { animationConfig, loadAnimationFeatures } from "@/components/animations/
 import { normalizeEventImageUrl } from "@/lib/eventImageUrl";
 import { promoEventUrl, whatsappShareUrl } from "@/lib/promoKit";
 import { cn } from "@/lib/utils";
-import type { AiResult, OutingPlan, OutingStop } from "@/types/ai";
+import type { AiResult, OutingPlan, OutingStop, OutingSuggestion } from "@/types/ai";
 
 const examples = [
-  { text: "Sábado à noite, até R$ 80", Icon: Moon },
-  { text: "Domingo com criança", Icon: Baby },
-  { text: "Algo grátis este mês", Icon: Gift },
+  { text: "Show sábado à noite", Icon: Music },
+  { text: "Festa universitária", Icon: GraduationCap },
+  { text: "Grátis no fim de semana", Icon: Gift },
 ] as const;
-const unavailable = "Não foi possível montar o rolê agora. Tente novamente em instantes.";
-/** Same limit as the AI search: a stuck network never leaves "Montando…" spinning. */
+const unavailable = "Não foi possível procurar agora. Tente novamente em instantes.";
+/** Same limit as the AI search: a stuck network never leaves "Procurando…" spinning. */
 const CLIENT_TIMEOUT_MS = 20000;
 const stopFields: Array<keyof OutingStop> = ["id", "name", "category", "dateLabel", "timeLabel", "place", "priceLabel", "reason", "startDay", "endDay", "cover"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -32,13 +32,23 @@ function isStop(value: unknown): value is OutingStop {
   return stopFields.every((field) => typeof stop[field] === "string") && stop.id !== "";
 }
 
+function isSuggestion(value: unknown): value is OutingSuggestion {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.label === "string" && item.label !== "" && typeof item.text === "string" && item.text.trim().length >= 5 && item.text.length <= 300;
+}
+
 function isPlanResult(value: unknown): value is AiResult<OutingPlan> {
   if (!value || typeof value !== "object") return false;
   const result = value as { ok?: unknown; data?: unknown; error?: unknown };
   if (result.ok === false) return typeof result.error === "string";
   if (result.ok !== true || !result.data || typeof result.data !== "object") return false;
   const data = result.data as Record<string, unknown>;
-  return typeof data.understood === "string" && Array.isArray(data.stops) && data.stops.length > 0 && data.stops.every(isStop);
+  if (typeof data.understood !== "string" || !Array.isArray(data.stops) || !data.stops.every(isStop)) return false;
+  if (data.message !== undefined && typeof data.message !== "string") return false;
+  if (data.suggestions !== undefined && !(Array.isArray(data.suggestions) && data.suggestions.every(isSuggestion))) return false;
+  // Without events the server always says what it did not find.
+  return data.stops.length > 0 || typeof data.message === "string";
 }
 
 // ---------- Pure view helpers (exported for the offline checks) ----------
@@ -46,10 +56,11 @@ function isPlanResult(value: unknown): value is AiResult<OutingPlan> {
 /** Lowercase, no accents or punctuation, single spaces. */
 export const plainWords = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** The model sometimes explains a pick with the event name itself: that adds nothing, so it is hidden. */
+/** A reason that almost repeats the event name adds nothing: it shows only with at least 2 new words of 3+ letters. */
 export function visibleReason(stop: Pick<OutingStop, "name" | "reason">): string {
-  const words = plainWords(stop.reason);
-  return words && words !== plainWords(stop.name) ? stop.reason.trim() : "";
+  const name = new Set(plainWords(stop.name).split(" "));
+  const fresh = plainWords(stop.reason).split(" ").filter((word) => word.length >= 3 && !name.has(word));
+  return fresh.length >= 2 ? stop.reason.trim() : "";
 }
 
 /** "Outros" is the database default, not information. */
@@ -137,7 +148,8 @@ export function shortPlace(address: string): string {
 
 /** WhatsApp text: day, time, name and public link of each event, in timeline order. Never the visitor's request. */
 export function outingShareText(days: OutingDay[], origin: string): string {
-  const lines = ["Bora? Montei este rolê no EventMap:"];
+  const count = days.reduce((total, day) => total + day.stops.length, 0);
+  const lines = [count === 1 ? "Bora? Achei este rolê no EventMap:" : "Bora? Achei estes rolês no EventMap:"];
   for (const { day, stops } of days) {
     for (const stop of stops) {
       const when = [dayRange(stop.startDay, stop.endDay) || dayShort(day), stop.timeLabel].filter(Boolean).join(" · ");
@@ -221,7 +233,10 @@ function PlanSkeleton() {
   </div>;
 }
 
-/** "Monte meu rolê": 1 to 3 real events suggested from a sentence, in a bottom sheet (phone) or dialog (desktop). */
+/**
+ * "Achar meu rolê": up to 3 real events that pass the type, day, time and price asked in a sentence, in a bottom sheet
+ * (phone) or dialog (desktop). Without events, it says what it did not find and offers up to 2 wider searches.
+ */
 export function OutingPlanner({ className }: { className?: string }) {
   const ids = useId();
   const reduced = useReducedMotion();
@@ -267,9 +282,11 @@ export function OutingPlanner({ className }: { className?: string }) {
     setPlan(null);
     setLoading(true);
     setError("");
-    const timer = window.setTimeout(() => current.abort("timeout"), CLIENT_TIMEOUT_MS);
+    // A flag, not abort(reason): iOS before 16.4 ignores the reason, and the time limit must still show the message.
+    let timedOut = false;
+    const timer = window.setTimeout(() => { timedOut = true; current.abort(); }, CLIENT_TIMEOUT_MS);
     // Closing the panel aborts silently; only the time limit shows the message.
-    const cancelled = () => current.signal.aborted && current.signal.reason !== "timeout";
+    const cancelled = () => current.signal.aborted && !timedOut;
     try {
       const response = await fetch("/api/ai/plan", {
         method: "POST",
@@ -284,7 +301,7 @@ export function OutingPlanner({ className }: { className?: string }) {
       if (!data.ok) { setError(data.error); return; }
       setSubmitted(request);
       setFormOpen(false);
-      setPlan({ understood: data.data.understood, stops: data.data.stops.slice(0, 3) });
+      setPlan({ understood: data.data.understood, stops: data.data.stops.slice(0, 3), message: data.data.message, suggestions: (data.data.suggestions ?? []).slice(0, 2) });
     } catch {
       if (!cancelled()) setError(unavailable);
     } finally {
@@ -299,21 +316,24 @@ export function OutingPlanner({ className }: { className?: string }) {
   // Editing only reopens the form with the text kept; nothing is sent until the visitor submits again.
   const edit = () => { focusInput.current = true; setError(""); setFormOpen(true); };
   const cancelEdit = () => { setText(submitted); setError(""); setFormOpen(false); };
+  // A "não achei" button sends its wider request right away, with the form still collapsed.
+  const pickSuggestion = (value: string) => { if (controller.current) return; setText(value); setSubmitted(value); void run(value); };
 
   const still = reduced !== false;
   const sheetStyle = (keyboard.inset > 0 ? { "--keyboard": `${keyboard.inset}px`, "--viewport": `${keyboard.height}px` } : {}) as CSSProperties;
 
   return <Dialog open={open} onOpenChange={changeOpen}>
     <DialogTrigger asChild>
-      <button type="button" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11", className)}><Route aria-hidden="true" className="text-brand" />Monte meu rolê</button>
+      <button type="button" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11", className)}><Route aria-hidden="true" className="text-brand" />Achar meu rolê</button>
     </DialogTrigger>
     <DialogPortal>
       <DialogOverlay />
       <LazyMotion features={loadAnimationFeatures} strict>
         {/* React events bubble through the portal: Escape here must not also collapse the home panel. */}
-        <DialogPrimitive.Content asChild aria-modal="true" aria-describedby={`${ids}-desc`} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onOpenAutoFocus={(event) => { event.preventDefault(); (!formOpen ? resultTitle.current : sheet ? contentRef.current : inputRef.current)?.focus(); }}>
+        <DialogPrimitive.Content asChild aria-modal="true" aria-describedby={`${ids}-desc`} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onOpenAutoFocus={(event) => { event.preventDefault(); ((!formOpen ? resultTitle.current : sheet ? contentRef.current : inputRef.current) ?? contentRef.current)?.focus(); }}>
           <m.div
             ref={contentRef}
+            tabIndex={-1}
             style={sheetStyle}
             initial={still ? false : sheet ? { y: "100%" } : { opacity: 0, scale: 0.97 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
@@ -323,20 +343,20 @@ export function OutingPlanner({ className }: { className?: string }) {
             <header className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3 sm:px-6 sm:py-4">
               <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-brand"><Route className="h-5 w-5" /></span>
               <div className="min-w-0 flex-1 pt-0.5">
-                <DialogTitle className="text-lg font-bold leading-tight tracking-[-0.02em]">Monte meu rolê</DialogTitle>
-                <DialogDescription id={`${ids}-desc`} className="mt-0.5 text-xs leading-5">Diga quando, com quem e quanto quer gastar. Só eventos publicados no site.</DialogDescription>
+                <DialogTitle className="text-lg font-bold leading-tight tracking-[-0.02em]">Achar meu rolê</DialogTitle>
+                <DialogDescription id={`${ids}-desc`} className="mt-0.5 text-xs leading-5">Diga o tipo de rolê, quando e quanto quer pagar. A gente procura entre os eventos do site.</DialogDescription>
               </div>
               <DialogClose className="-mr-2 -mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden="true" className="h-5 w-5" /><span className="sr-only">Fechar</span></DialogClose>
             </header>
 
             <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
-              {formOpen ? <form id={`${ids}-form`} onSubmit={submit} aria-label="Monte meu rolê" className="space-y-4">
+              {formOpen ? <form id={`${ids}-form`} onSubmit={submit} aria-label="Achar meu rolê" className="space-y-4">
                 <div>
                   <div className="flex min-h-6 items-center justify-between gap-2">
-                    <label htmlFor={`${ids}-text`} className="text-sm font-semibold">O que você quer fazer?</label>
+                    <label htmlFor={`${ids}-text`} className="text-sm font-semibold">O que você procura?</label>
                     {plan && !loading && <button type="button" onClick={cancelEdit} className="-mr-1 inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancelar</button>}
                   </div>
-                  <Textarea ref={inputRef} id={`${ids}-text`} value={text} onChange={(change) => setText(change.target.value)} maxLength={300} readOnly={loading} placeholder="Ex.: sábado à tarde, show de samba, até R$ 80" aria-describedby={`${ids}-note`} className="mt-1 min-h-24 resize-none rounded-2xl text-base sm:text-sm" />
+                  <Textarea ref={inputRef} id={`${ids}-text`} value={text} onChange={(change) => setText(change.target.value)} maxLength={300} readOnly={loading} placeholder="Ex.: eventos universitários no fim de semana, até R$ 50" aria-describedby={`${ids}-note`} className="mt-1 min-h-24 resize-none rounded-2xl text-base sm:text-sm" />
                 </div>
                 <div>
                   <p id={`${ids}-examples`} className="text-xs font-semibold text-muted-foreground">Ou toque em um exemplo</p>
@@ -348,7 +368,7 @@ export function OutingPlanner({ className }: { className?: string }) {
                     </button>)}
                   </div>
                 </div>
-              </form> : plan && <div className="flex min-h-12 items-center gap-2 rounded-2xl border border-border bg-muted/50 py-1 pl-4 pr-1">
+              </form> : submitted && <div className="flex min-h-12 items-center gap-2 rounded-2xl border border-border bg-muted/50 py-1 pl-4 pr-1">
                 <p title={submitted} className="min-w-0 flex-1 truncate text-sm font-medium"><span className="sr-only">Seu pedido: </span>{submitted}</p>
                 <Button type="button" variant="ghost" size="sm" onClick={edit} className="shrink-0 text-brand"><Pencil aria-hidden="true" />Editar<span className="sr-only"> pedido</span></Button>
               </div>}
@@ -357,9 +377,9 @@ export function OutingPlanner({ className }: { className?: string }) {
               <div aria-live="polite" className="empty:hidden">{loading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />Procurando eventos que combinam…</p>}</div>
               {loading && <PlanSkeleton />}
 
-              {plan && <section aria-labelledby={`${ids}-result`} className="space-y-4">
+              {plan && plan.stops.length > 0 && <section aria-labelledby={`${ids}-result`} className="space-y-4">
                 <div>
-                  <h3 ref={resultTitle} id={`${ids}-result`} tabIndex={-1} className="scroll-mt-4 text-base font-bold tracking-[-0.02em] outline-none">{plan.stops.length === 1 ? "Seu rolê tem 1 evento" : `Seu rolê tem ${plan.stops.length} eventos`}</h3>
+                  <h3 ref={resultTitle} id={`${ids}-result`} tabIndex={-1} className="scroll-mt-4 text-base font-bold tracking-[-0.02em] outline-none">{plan.stops.length === 1 ? "Achamos 1 opção para você" : `Achamos ${plan.stops.length} opções para você`}</h3>
                   {plan.understood && <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-muted-foreground"><span className="font-semibold">Entendi:</span> {plan.understood}</p>}
                 </div>
                 <ol className="space-y-4">
@@ -372,13 +392,29 @@ export function OutingPlanner({ className }: { className?: string }) {
                 </ol>
               </section>}
 
-              <p id={`${ids}-note`} className="text-xs leading-5 text-muted-foreground">Sugestão gerada por IA com eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais.</p>
+              {plan && plan.stops.length === 0 && <section aria-labelledby={`${ids}-result`} className="rounded-[22px] border border-border bg-card p-4">
+                <div className="flex items-start gap-3">
+                  <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><SearchX className="h-5 w-5" /></span>
+                  <div className="min-w-0 flex-1">
+                    <h3 ref={resultTitle} id={`${ids}-result`} tabIndex={-1} className="scroll-mt-4 break-words text-base font-bold leading-snug tracking-[-0.02em] outline-none">{plan.message || "Não achei eventos para esse pedido."}</h3>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">Tente outra data, outro valor ou menos detalhes.</p>
+                    {plan.understood && <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-muted-foreground"><span className="font-semibold">Entendi:</span> {plan.understood}</p>}
+                  </div>
+                </div>
+                {plan.suggestions && plan.suggestions.length > 0 && <div role="group" aria-label="Outras buscas" className="mt-3 flex flex-wrap gap-2">
+                  {plan.suggestions.map((suggestion) => <Button key={suggestion.label} type="button" variant="outline" size="sm" aria-disabled={loading} onClick={() => pickSuggestion(suggestion.text)} className="min-h-11 aria-disabled:opacity-60">{suggestion.label}<ArrowRight aria-hidden="true" /></Button>)}
+                </div>}
+              </section>}
+
+              <p id={`${ids}-note`} className="text-xs leading-5 text-muted-foreground">Busca com ajuda de IA nos eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais.</p>
             </div>
 
             <footer className={cn("shrink-0 border-t border-border bg-background px-4 pt-3 sm:px-6 sm:pb-4", keyboard.inset > 0 ? "pb-3" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
-              {plan && !formOpen
+              {plan && plan.stops.length > 0 && !formOpen
                 ? <Button asChild variant="cta" size="lg" className="w-full"><a href={shareHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" />Enviar no WhatsApp</a></Button>
-                : <Button type="submit" form={`${ids}-form`} variant="cta" size="lg" aria-disabled={loading} className="w-full aria-disabled:opacity-60">{loading && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{loading ? "Montando…" : plan ? "Montar de novo" : "Montar rolê"}</Button>}
+                : !formOpen && !loading
+                  ? <Button type="button" variant="outline" size="lg" onClick={edit} className="w-full"><Pencil aria-hidden="true" />Mudar pedido</Button>
+                  : <Button type="submit" form={`${ids}-form`} variant="cta" size="lg" aria-disabled={loading} className="w-full aria-disabled:opacity-60">{loading && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{loading ? "Procurando…" : plan ? "Procurar de novo" : "Procurar rolê"}</Button>}
             </footer>
           </m.div>
         </DialogPrimitive.Content>

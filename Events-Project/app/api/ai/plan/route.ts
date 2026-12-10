@@ -10,7 +10,7 @@ import { AI_BUSY } from "@/lib/ai/service";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-/** "Monte meu rolê". Public, limited per signed-in user or per client IP. */
+/** "Achar meu rolê". Public, limited per signed-in user or per client IP. */
 export async function POST(request: NextRequest) {
   if (!isAllowedRequestOrigin(request, true)) return NextResponse.json({ message: "Origem inválida." }, { status: 403 });
   try {

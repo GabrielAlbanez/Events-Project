@@ -57,12 +57,16 @@ export interface EventSummary { what: string; forWho: string; bring: string }
 export interface EventAnswer { answer: string; answered: boolean }
 
 /**
- * "Monte meu rolê": 1 to 3 real events, in order. Every field except `reason` comes from the database.
+ * "Achar meu rolê": 1 to 3 real events that pass every asked filter, soonest first. Every field comes from the database
+ * (`reason` is kept for older clients and is always "").
  * `startDay`/`endDay` are calendar days in São Paulo (YYYY-MM-DD, "" when unknown); `cover` is the banner of the
  * published event ("" when it has none).
  */
 export interface OutingStop { id: string; name: string; category: string; dateLabel: string; timeLabel: string; place: string; priceLabel: string; reason: string; startDay: string; endDay: string; cover: string }
-export interface OutingPlan { understood: string; stops: OutingStop[] }
+/** A button of an empty result: `text` is sent again as a new request. */
+export interface OutingSuggestion { label: string; text: string }
+/** `understood` lists the filters applied. Without events, `message` says what was not found and `suggestions` offer up to 2 wider searches. */
+export interface OutingPlan { understood: string; stops: OutingStop[]; message?: string; suggestions?: OutingSuggestion[] }
 
 /** Automatic translation of a published event. */
 export type TranslationLang = "en" | "es";

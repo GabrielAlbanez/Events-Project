@@ -20,7 +20,7 @@ const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 /** Log tag of each call → feature shown to the admin. */
 const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeature }> = [
   { id: "ask", tag: "ai-ask", label: "Pergunte sobre o evento", quota: "ask" },
-  { id: "plan", tag: "ai-plan", label: "Monte meu rolê", quota: "plan" },
+  { id: "plan", tag: "ai-plan", label: "Achar meu rolê", quota: "plan" },
   { id: "search", tag: "ai-search", label: "Buscar com IA", quota: "search" },
   { id: "search-local", tag: "", label: "Buscar com IA: entendida sem IA" },
   { id: "search-cache", tag: "", label: "Buscar com IA: resposta reaproveitada" },

@@ -1,4 +1,4 @@
-// Offline checks for the AI assistant in the UI: "Pergunte sobre o evento", "Monte meu rolê" and the admin
+// Offline checks for the AI assistant in the UI: "Pergunte sobre o evento", "Achar meu rolê" and the admin
 // "Uso da IA" page. Static wiring checks only: no database, network or server.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -55,13 +55,18 @@ function checkPlan() {
   has(plan, /from "@\/components\/ui\/dialog"/, "reuses the dialog");
   has(plan, /<DialogTitle.*<DialogDescription/, "dialog has title and description");
   has(plan, /event\.key === "Escape"\) event\.stopPropagation\(\)/, "Escape closes only the dialog");
-  has(plan, /data\.stops\.length > 0 && data\.stops\.every\(isStop\)/, "runtime guard");
+  has(plan, /!data\.stops\.every\(isStop\)\) return false;/, "runtime guard");
+  has(plan, /return data\.stops\.length > 0 \|\| typeof data\.message === "string";/, "an empty result always carries its message");
+  has(plan, /data\.suggestions\.every\(isSuggestion\)/, "suggestions are checked");
   has(plan, /data\.data\.stops\.slice\(0, 3\)/, "at most 3 stops");
   has(plan, /<ol /, "ordered list");
   for (const field of ["name", "priceLabel"]) has(plan, new RegExp(`\\{stop\\.${field}\\}`), `shows ${field}`);
   has(plan, /const place = shortPlace\(stop\.place\)/, "short place derived in the UI");
   has(plan, /CLIENT_TIMEOUT_MS = 20000/, "plan request has a 20 s time limit");
-  has(plan, /setTimeout\(\(\) => current\.abort\("timeout"\), CLIENT_TIMEOUT_MS\)/, "time limit aborts the request");
+  // A flag, not abort("timeout"): iOS before 16.4 drops the abort reason.
+  has(plan, /let timedOut = false; const timer = window\.setTimeout\(\(\) => \{ timedOut = true; current\.abort\(\); \}, CLIENT_TIMEOUT_MS\);/, "time limit aborts the request");
+  has(plan, /const cancelled = \(\) => current\.signal\.aborted && !timedOut;/, "only the time limit shows the message");
+  assert.doesNotMatch(plan, /signal\.reason|abort\("timeout"\)/, "never depends on the abort reason");
   has(plan, /window\.clearTimeout\(timer\)/, "time limit cleared when the request ends");
   has(plan, /if \(!cancelled\(\)\) setError\(unavailable\)/, "time limit shows the unavailable message");
   has(plan, /\{reason && <p/, "reason only when it adds something");
@@ -69,8 +74,19 @@ function checkPlan() {
   has(plan, /\{stop\.timeLabel && <span/, "empty time is omitted");
   has(plan, /\{plan\.understood\}/, "understood sentence");
   has(plan, /href=\{`\/eventos\/\$\{encodeURIComponent\(stop\.id\)\}`\}/, "links to the event");
-  has(plan, /Montar de novo/, "request can be edited and retried");
-  assert.ok(plan.includes("Sugestão gerada por IA com eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais."), "plan disclaimer");
+  for (const text of ["Achar meu rolê", "Diga o tipo de rolê, quando e quanto quer pagar. A gente procura entre os eventos do site.", "O que você procura?", "Procurar rolê", "Procurar de novo", "Procurando…", "Achamos 1 opção para você", "Achamos ${plan.stops.length} opções para você", "Não foi possível procurar agora. Tente novamente em instantes.", "Show sábado à noite", "Festa universitária", "Grátis no fim de semana", "Tente outra data, outro valor ou menos detalhes.", "Mudar pedido"]) assert.ok(plan.includes(text), `text: ${text}`);
+  assert.doesNotMatch(plan, /Monte meu rolê|Montar|Montando|Montei/, "old name is gone");
+  assert.ok(plan.includes("Busca com ajuda de IA nos eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais."), "plan disclaimer");
+  // Empty result: a neutral card with the message, the filters and up to 2 wider searches sent right away.
+  has(plan, /\{plan && plan\.stops\.length === 0 && <section aria-labelledby=\{`\$\{ids\}-result`\} className="rounded-\[22px\] border border-border bg-card p-4">/, "empty state card");
+  has(plan, /<SearchX /, "empty state icon");
+  has(plan, /\{plan\.message \|\| "Não achei eventos para esse pedido\."\}/, "server message, with a fallback");
+  has(plan, /const pickSuggestion = \(value: string\) => \{ if \(controller\.current\) return; setText\(value\); setSubmitted\(value\); void run\(value\); \}/, "a suggestion searches once, right away");
+  has(plan, /aria-disabled=\{loading\} onClick=\{\(\) => pickSuggestion\(suggestion\.text\)\}/, "suggestions disabled while loading");
+  has(plan, /suggestions: \(data\.data\.suggestions \?\? \[\]\)\.slice\(0, 2\)/, "at most 2 suggestions");
+  // Focus: the sheet itself can take focus, and opening never loses it.
+  has(plan, /ref=\{contentRef\} tabIndex=\{-1\}/, "sheet is focusable");
+  has(plan, /\?\? contentRef\.current\)\?\.focus\(\)/, "focus falls back to the sheet");
 
   // New look: bottom sheet on phones, centered dialog from 640px, entrance motion off under reduced motion.
   has(plan, /from "framer-motion"/, "Framer Motion");
@@ -130,8 +146,10 @@ function checkPlanHelpers() {
   const ui = loadPlanner();
   const stop = (over) => ({ id: "a", name: "Samba do Zé", category: "Música", dateLabel: "x", timeLabel: "20:00 às 23:00", place: "Bar do Zé, Campinas", priceLabel: "Gratuito", reason: "Roda ao ar livre", startDay: "2030-12-14", endDay: "2030-12-14", cover: "", ...over });
 
-  // The name appears once: a reason that only repeats it is hidden (accents, case and punctuation ignored).
+  // The name appears once: a reason that (almost) repeats it is hidden (accents, case and punctuation ignored).
   assert.equal(ui.visibleReason(stop({ reason: "SAMBA DO ZE!" })), "");
+  assert.equal(ui.visibleReason(stop({ reason: "Samba do Zé hoje" })), "", "one new word is not enough");
+  assert.equal(ui.visibleReason(stop({ reason: "Roda de samba" })), "");
   assert.equal(ui.visibleReason(stop({ reason: "  " })), "");
   assert.equal(ui.visibleReason(stop({ reason: "Roda ao ar livre" })), "Roda ao ar livre");
   assert.equal(ui.visibleCategory("Outros"), "", "Outros never shows");
@@ -168,13 +186,14 @@ function checkPlanHelpers() {
   // WhatsApp: day, time, name and public link, in timeline order; never the typed request.
   const message = ui.outingShareText(days, "https://events-project-lake.vercel.app/qualquer?x=1");
   assert.equal(message, [
-    "Bora? Montei este rolê no EventMap:",
+    "Bora? Achei estes rolês no EventMap:",
     "", "📅 12 a 14 dez", "*Festival*", "https://events-project-lake.vercel.app/eventos/fest",
     "", "📅 Sáb 14 dez · 12:00", "*Sábado cedo*", "https://events-project-lake.vercel.app/eventos/noon",
     "", "📅 Sáb 14 dez · 23:30", "*Sábado à noite*", "https://events-project-lake.vercel.app/eventos/night",
     "", "📅 Dom 15 dez · 10:00", "*Domingo*", "https://events-project-lake.vercel.app/eventos/late",
   ].join("\n"));
   assert.doesNotMatch(ui.outingShareText(days, "javascript:alert(1)"), /javascript|undefined|null/, "invalid origin leaves the link out");
+  assert.equal(ui.outingShareText([days[0]], "https://events-project-lake.vercel.app").split("\n")[0], "Bora? Achei este rolê no EventMap:", "one event: singular");
 }
 
 function checkAdmin() {
