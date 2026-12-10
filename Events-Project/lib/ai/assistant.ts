@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { geminiText, textAiEnabled, type GeminiFetch } from "../gemini/client";
+import { normalizeEventImageUrl } from "../eventImageUrl";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import { PT_BR, UNTRUSTED, noContacts, parseJson, restoreAccents, str, todayInSaoPaulo } from "./features";
 import { AI_BUSY, AI_LIMIT } from "./service";
@@ -120,6 +121,13 @@ const DEFAULT_MINUTES = 120;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const STOP_WORDS = new Set(["para", "com", "quero", "algo", "ate", "reais", "evento", "eventos", "role", "uma", "dia", "que", "por", "perto"]);
 
+/** Calendar day in São Paulo: plain dates stay as they are, timestamps (stored in UTC) move to the local day. */
+function saoPauloDay(value: string): string {
+  if (ISO.test(value)) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : todayInSaoPaulo(date);
+}
+
 const minutes = (value: string | null) => { const match = /^(\d{2}):(\d{2})$/.exec(value ?? ""); return match ? Number(match[1]) * 60 + Number(match[2]) : null; };
 /** Same single day with overlapping times. Unknown times never conflict. */
 function clashes(a: Dated, b: Dated): boolean {
@@ -139,7 +147,8 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   const until = new Date(new Date(today + "T12:00:00Z").getTime() + WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
   const rows = await deps.db.events.findMany({
     where: { status: "PUBLISHED", dataFim: { gte: today }, dataInicio: { lte: until } },
-    select: { id: true, nome: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, endereco: true, isFree: true, priceCents: true, ageRating: true },
+    // banner is only read here, where status is PUBLISHED: a draft cover never reaches the visitor.
+    select: { id: true, nome: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, endereco: true, isFree: true, priceCents: true, ageRating: true, banner: true },
     orderBy: [{ dataInicio: "asc" }, { id: "asc" }], take: 400,
   });
   const words = normalized(asked).split(" ").filter(word => word.length > 2 && !STOP_WORDS.has(word));
@@ -186,6 +195,9 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   }
   if (!picked.length) return { ok: false, error: NO_OUTING };
   picked.sort((a, b) => a.event.dataInicio.localeCompare(b.event.dataInicio) || (a.event.startTime ?? "99:99").localeCompare(b.event.startTime ?? "99:99"));
-  const stops: OutingStop[] = picked.map(({ event, reason }) => ({ id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason }));
+  const stops: OutingStop[] = picked.map(({ event, reason }) => {
+    const startDay = saoPauloDay(event.dataInicio);
+    return { id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason, startDay, endDay: saoPauloDay(event.dataFim) || startDay, cover: normalizeEventImageUrl(event.banner) };
+  });
   return { ok: true, data: { understood: restoreAccents(noContacts(str(data.entendido, 120))), stops } };
 }
