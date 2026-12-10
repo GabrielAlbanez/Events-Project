@@ -94,8 +94,16 @@ function checkSearch() {
   has(box, /JSON\.stringify\(\{ q, categories: categories\.slice\(0, 40\) \}\)/, "sends q and categories");
   has(box, /Buscar com IA/, "mode label");
   has(box, /Sparkles/, "sparkles icon");
-  has(box, /Buscando:<\/span> \{understood\}/, "understood sentence");
+  has(box, /Entendi:<\/span> \{understood\}/, "understood sentence");
   has(box, /aria-label="Limpar busca com IA"/, "clear button");
+  has(box, /aria-label="Fechar busca com IA"/, "close button in the panel header");
+  has(box, /Grátis no fim de semana/, "tappable examples");
+  has(box, /if \(controller\.current\) return;/, "one request at a time");
+  has(box, /CLIENT_TIMEOUT_MS = 20000/, "client time limit");
+  has(box, /let timedOut = false;/, "timeout flag (older iOS drops abort reasons)");
+  has(box, /event\.key === "Escape"\) \{ event\.stopPropagation\(\); close\(\); \}/, "Escape closes only the panel");
+  has(box, /placeholder="Ex\.: samba até R\$ 50"[^\n]*?className="[^"]*\btext-base\b[^"]*\bsm:text-sm\b/, "16px field on phones (no iOS zoom)");
+  has(box, /Não escreva dados pessoais/, "privacy note");
   has(box, /aria-live="polite"/, "result announced");
   has(box, /setError\(data\.error\)/, "server message shown");
 
