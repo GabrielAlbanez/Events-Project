@@ -30,7 +30,7 @@ function InboxConversation({ matchId }: { matchId: string }) {
   const inbox = usePartyInbox();
   const item = inbox.items.find(entry => entry.id === matchId);
   if (item) return <PartyConversationContent eventId={item.event.id} matchId={matchId} inbox={inbox} />;
-  return <div className={styles.page}>
+  return <div className={styles.page} data-chat-immersive="">
     <div className={`${styles.toolbar} ${styles.toolbarMobileOnly}`}><Link href="/conversas" className="inline-flex items-center gap-2"><ArrowLeft size={15} aria-hidden="true" />Conversas</Link></div>
     <section className={`${styles.shell} ${styles.conversationOpen}`} aria-label="Chat">
       <PartyInbox inbox={inbox} selectedId={matchId} />

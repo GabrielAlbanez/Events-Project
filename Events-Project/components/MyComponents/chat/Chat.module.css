@@ -22,6 +22,8 @@
 .statusDot[data-tone="typing"] { background: var(--chat-accent); box-shadow: 0 0 0 3px hsl(var(--primary) / .2); }
 .headerBadge { display: flex; min-width: 0; margin-top: 3px; }
 .headerBadge > * { min-width: 0; }
+/* "Match em…" strip: phones only (the header keeps the badge from sm up). */
+.badgeStrip { display: none; }
 .headerActions { display: flex; align-items: center; gap: 0; flex-shrink: 0; }
 /* Round buttons: 44px hit area with a 36px brand-tinted face (background clipped to the content box). */
 .iconButton { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 4px; flex-shrink: 0; color: hsl(var(--brand)); background-color: var(--chat-face); background-clip: content-box; border-radius: 50%; }
@@ -141,3 +143,10 @@
 @media (prefers-reduced-motion: reduce) { .iconButton, .sendButton, .listItem, .emojiPanel button, .starter, .toolbar a { transition: none; } .iconButton:active, .sendButton:active, .emojiPanel button:active, .starter:active { transform: none; } .localEnter { animation: none; } }
 @media (min-width: 768px) { .toolbarMobileOnly { display: none; } }
 @media (max-width: 767px) { .page { padding: 0; min-height: 360px; } .toolbar { padding: 0 8px; min-height: 44px; } .shell { border-radius: 0; border-inline: 0; border-bottom: 0; box-shadow: none; grid-template-columns: minmax(0, 1fr); } .conversationOpen > .list { display: none; } .listOpen > .conversation { display: none; } .mobileBack { display: inline-flex; margin-left: -8px; } .header { padding: 6px 4px 6px 12px; gap: 6px; min-height: 60px; } .header h1 { font-size: 15px; } .history { padding: 8px 10px 12px; } .bubble { max-width: 84%; } .incomingBubble { max-width: calc(100% - 64px); } .composer { padding-left: 8px; padding-right: 8px; } }
+/* Phones: the badge moves to a thin strip under the header; an open conversation (data-chat-immersive) also clears the notch. */
+@media (max-width: 639px) {
+  .headerBadge { display: none; }
+  .badgeStrip { display: flex; flex-shrink: 0; padding: 0 12px; background: var(--chat-header); border-bottom: 1px solid var(--chat-hairline); }
+  .badgeStrip > a { display: flex; width: 100%; min-height: 44px; border-radius: 0; }
+  .page[data-chat-immersive] { padding-top: env(safe-area-inset-top, 0px); }
+}

@@ -41,6 +41,11 @@
 /* Barra inferior do celular (MobileBottomNav): a altura reservada vale só abaixo de md e onde a barra aparece. */
 .mobileNavSpacer { height:var(--mobile-nav-space,0px); flex-shrink:0; }
 @media(max-width:767px) { .shell[data-mobile-nav] { --mobile-nav-space:calc(64px + env(safe-area-inset-bottom,0px)); } }
+/* Conversa aberta no celular (o chat marca data-chat-immersive): sem cabeçalho, rodapé nem barra inferior; a seta do chat volta para a lista. Sem :has(), fica como antes. */
+@media(max-width:639px) {
+  .shell:has([data-chat-immersive]) { --site-header-height:0px; --mobile-nav-space:0px; }
+  .shell:has([data-chat-immersive]) > .header,.shell:has([data-chat-immersive]) > footer,.shell:has([data-chat-immersive]) > .mobileNavSpacer,.shell:has([data-chat-immersive]) ~ [data-mobile-bottom-nav] { display:none; }
+}
 /* Home intro (lib/homeIntro.ts): the header slides down on the first view of "/" in each tab; static without the mark. */
 @keyframes introHeader { from { opacity:0; transform:translate3d(0,-14px,0); } to { opacity:1; transform:none; } }
 :global(html[data-home-intro="play"]) .header { animation:introHeader .5s cubic-bezier(.22,1,.36,1) both; }
