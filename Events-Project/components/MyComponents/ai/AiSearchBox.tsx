@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Loader2, Sparkles, X } from "lucide-react";
 import type { AiResult, SearchIntent } from "@/types/ai";
+import { isSearchDay } from "@/lib/discoveryPeriod";
 
 type AiSearchBoxProps = {
   /** Categories present in the loaded events (sent so the AI only picks real ones). */
@@ -20,7 +21,9 @@ export function isAiResult(value: unknown): value is AiResult<SearchIntent> {
   if (result.ok === false) return typeof result.error === "string";
   if (result.ok !== true || !result.data || typeof result.data !== "object") return false;
   const data = result.data as Record<string, unknown>;
-  return typeof data.q === "string" && Array.isArray(data.termos) && data.termos.every(item => typeof item === "string") && typeof data.periodo === "string" && typeof data.categoria === "string" && typeof data.cidade === "string" && typeof data.gratis === "boolean" && typeof data.preco === "string" && typeof data.nearMe === "boolean" && typeof data.understood === "string";
+  return typeof data.q === "string" && Array.isArray(data.termos) && data.termos.every(item => typeof item === "string") && typeof data.periodo === "string" && typeof data.categoria === "string" && typeof data.cidade === "string" && typeof data.gratis === "boolean" && typeof data.preco === "string" && typeof data.nearMe === "boolean" && typeof data.understood === "string"
+    // Optional asked day: absent, "" or a real YYYY-MM-DD.
+    && (data.dia === undefined || data.dia === "" || isSearchDay(data.dia));
 }
 
 /** "Buscar com IA": a sentence in natural language turned into the home filters. */

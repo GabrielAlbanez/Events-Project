@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowRight, Check, Laptop, PartyPopper, Search, Ticket, X, type LucideIcon } from "lucide-react";
 import { DayMonthBlock } from "@/components/MyComponents/home/discoveryVisuals";
+import { cleanOptions, guardSearch } from "@/lib/ai/searchGuard";
+import { understandSearch } from "@/lib/ai/searchLocal";
 import { differenceLabel, type NearMatch } from "@/lib/ai/searchMatch";
 import type { SearchIntent } from "@/types/ai";
 import { isAiResult } from "./AiSearchBox";
@@ -58,6 +60,8 @@ const examples = [
 const EXAMPLE_MS = 2500;
 /** Time to read what was understood before the page moves to the results. */
 const UNDERSTOOD_MS = 1100;
+/** A search read in the browser still shows the "interpreting" step for a moment, like one answered by the server. */
+const LOCAL_MS = 700;
 const at = (index: number) => ({ "--i": index }) as CSSProperties;
 const MAX_CHARS = 500;
 const CLIENT_TIMEOUT_MS = 20000;
@@ -110,9 +114,25 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
     if (q.length < 3) { setError("Escreva o que você procura, por exemplo: festas em Campinas neste sábado."); return; }
     const current = new AbortController();
     controller.current = current;
-    const timer = window.setTimeout(() => current.abort("timeout"), CLIENT_TIMEOUT_MS);
     setError("");
     setPhase("interpreting");
+    const show = (value: SearchIntent) => {
+      setIntent(value);
+      applied.current = true;
+      onApply(value);
+      setPhase("finding");
+    };
+    // Same pure reading the server does first: when every word is understood (shortcuts, "balada sexta em Campinas"),
+    // the filters are applied here, without a request. Anything else goes to the server as before.
+    const guard = guardSearch(q);
+    const local = guard.ok ? understandSearch(guard.q, cleanOptions(categories), cleanOptions(cities), new Date()) : null;
+    if (local?.kind === "intent") {
+      await new Promise<void>(resolve => window.setTimeout(resolve, reducedMotion ? 0 : LOCAL_MS));
+      if (controller.current !== current || current.signal.aborted) return;
+      show(local.intent);
+      return;
+    }
+    const timer = window.setTimeout(() => current.abort("timeout"), CLIENT_TIMEOUT_MS);
     try {
       const response = await fetch("/api/ai/search", {
         method: "POST",
@@ -124,10 +144,7 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, onA
       if (controller.current !== current) return;
       if (current.signal.aborted || !isAiResult(data)) { setError(failure); setPhase("idle"); return; }
       if (!data.ok) { setError(data.error); setPhase("idle"); return; }
-      setIntent(data.data);
-      applied.current = true;
-      onApply(data.data);
-      setPhase("finding");
+      show(data.data);
     } catch {
       if (controller.current !== current) return;
       setError(failure);

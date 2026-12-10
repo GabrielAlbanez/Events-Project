@@ -10,7 +10,7 @@ import { Evento } from "@/types";
 import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, LayoutGrid, List, MapPin, Map as MapIcon, Search, SlidersHorizontal, Star, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { matchesPeriod, type DiscoveryPeriod as Period } from "@/lib/discoveryPeriod";
+import { isSearchDay, matchesDay, matchesPeriod, searchDayLabel, type DiscoveryPeriod as Period } from "@/lib/discoveryPeriod";
 import styles from "@/app/discovery.module.css";
 import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHomePresentation";
 import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
@@ -59,6 +59,10 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<Period>("todos");
+  /** One day asked to the AI search (YYYY-MM-DD, kept in ?dia=); "" when none. While set, the period is "todos". */
+  const [day, setDay] = useState("");
+  /** Picking a period (chips, hero or links) drops the asked day. */
+  const choosePeriod = useCallback((value: Period) => { setPeriod(value); setDay(""); }, []);
   /** Related words of the last AI search. They count only while its keyword is still in the search field. */
   const [meaning, setMeaning] = useState<{ q: string; terms: string[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -95,7 +99,10 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
       const query = new URLSearchParams(window.location.search);
       setSearch((query.get("q") || "").slice(0, 100));
       const requested = query.get("periodo");
-      setPeriod(requested === "hoje" || requested === "fim-de-semana" || requested === "mes" ? requested : "todos");
+      // An invalid ?dia= is ignored; a valid one wins over ?periodo=.
+      const requestedDay = query.get("dia") || "";
+      setDay(isSearchDay(requestedDay) ? requestedDay : "");
+      setPeriod(!isSearchDay(requestedDay) && (requested === "hoje" || requested === "fim-de-semana" || requested === "mes") ? requested : "todos");
       const price = query.get("preco") || "";
       setDiscovery({ ...emptyDiscoveryFilter, category: (query.get("categoria") || "").slice(0, 80), free: query.get("gratis") === "1",
         maxPrice: /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? price : "" });
@@ -115,12 +122,12 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     if (!urlReady) return;
     const timer = window.setTimeout(() => {
       const url = new URL(window.location.href);
-      const entries = { q: search, periodo: period === "todos" ? "" : period, categoria: discovery.category, gratis: discovery.free ? "1" : "", preco: discovery.maxPrice };
+      const entries = { q: search, periodo: period === "todos" ? "" : period, dia: day, categoria: discovery.category, gratis: discovery.free ? "1" : "", preco: discovery.maxPrice };
       Object.entries(entries).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); else url.searchParams.delete(key); });
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [urlReady, search, period, discovery.category, discovery.free, discovery.maxPrice]);
+  }, [urlReady, search, period, day, discovery.category, discovery.free, discovery.maxPrice]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,9 +190,9 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     const query = search.trim().toLocaleLowerCase("pt-BR");
     // "Campinas, SP" (picked in the hero or typed) names an agenda city: match by city, since addresses read "Campinas - SP".
     const queryCity = cityFromQuery(search, cities);
-    return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!city || cityOf(event.endereco) === city) &&
+    return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!day || matchesDay(event, day)) && (!city || cityOf(event.endereco) === city) &&
       (!query || (queryCity !== null && cityOf(event.endereco) === queryCity) || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
-  }, [events, period, search, discovery, city, cityOf, cities, meaning]);
+  }, [events, period, day, search, discovery, city, cityOf, cities, meaning]);
   // With an origin, nearest first (events without coordinates last); paid highlights still lead.
   const listedEvents = useMemo(() => {
     const origin = discovery.origin;
@@ -270,7 +277,9 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     const keyword = intent.q.trim().slice(0, 100);
     setSearch(intent.q.trim().slice(0, 100));
     setMeaning(keyword ? { q: keyword, terms: intent.termos } : null);
-    setPeriod(filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
+    const askedDay = intent.dia && isSearchDay(intent.dia) ? intent.dia : "";
+    setDay(askedDay);
+    setPeriod(!askedDay && filters.some((filter) => filter.value === intent.periodo) ? intent.periodo : "todos");
     setDiscovery((current) => ({ ...current, category: categories.includes(intent.categoria) ? intent.categoria : "", free: intent.gratis,
       maxPrice: /^\d{1,6}(?:\.\d{1,2})?$/.test(price) ? price : "", travelMinutes: null, travelDurations: {} }));
     if (cities.includes(intent.cidade)) { aiCity.current = intent.cidade; pickCity(intent.cidade); }
@@ -282,6 +291,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     setSearch("");
     setMeaning(null);
     setPeriod("todos");
+    setDay("");
     setDiscovery((current) => ({ ...current, category: "", free: false, maxPrice: "", travelMinutes: null, travelDurations: {} }));
     if (aiNearMe.current) { aiNearMe.current = false; clearMyLocation(); }
     if (aiCity.current === city) setCity("");
@@ -317,13 +327,13 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     if (offset) container.scrollBy({ top: offset, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [selectedId]);
 
-  const hasActiveFilters = Boolean(city || search || period !== "todos" || discovery.category || discovery.free || discovery.maxPrice || discovery.radius || discovery.travelMinutes !== null);
+  const hasActiveFilters = Boolean(city || search || period !== "todos" || day || discovery.category || discovery.free || discovery.maxPrice || discovery.radius || discovery.travelMinutes !== null);
   /** Filters folded behind the mobile "Filtros" button (the text search stays visible, so it is not counted). */
-  const activeFilterCount = [city || discovery.origin, period !== "todos", discovery.category, discovery.free, discovery.maxPrice, discovery.radius, discovery.travelMinutes !== null].filter(Boolean).length;
+  const activeFilterCount = [city || discovery.origin, period !== "todos" || day, discovery.category, discovery.free, discovery.maxPrice, discovery.radius, discovery.travelMinutes !== null].filter(Boolean).length;
   /** Applied values shown as removable chips on mobile while the filters are folded. */
   const appliedChips: { key: string; label: string; clear: () => void }[] = [
     ...(userPlace ? [{ key: "origin", label: userPlace.label ?? "Perto de você", clear: clearMyLocation }] : city ? [{ key: "city", label: city, clear: () => setCity("") }] : []),
-    ...(period !== "todos" ? [{ key: "period", label: filters.find((filter) => filter.value === period)?.label ?? "Período", clear: () => setPeriod("todos") }] : []),
+    ...(day ? [{ key: "day", label: searchDayLabel(day), clear: () => setDay("") }] : period !== "todos" ? [{ key: "period", label: filters.find((filter) => filter.value === period)?.label ?? "Período", clear: () => setPeriod("todos") }] : []),
     ...(discovery.category ? [{ key: "category", label: discovery.category, clear: () => setDiscovery((current) => ({ ...current, category: "", travelMinutes: null, travelDurations: {} })) }] : []),
     ...(discovery.free ? [{ key: "free", label: "Grátis", clear: () => setDiscovery((current) => ({ ...current, free: false, travelMinutes: null, travelDurations: {} })) }] : []),
     ...(discovery.maxPrice ? [{ key: "price", label: `Até R$ ${discovery.maxPrice}`, clear: () => setDiscovery((current) => ({ ...current, maxPrice: "", travelMinutes: null, travelDurations: {} })) }] : []),
@@ -360,7 +370,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     const query = location.trim().slice(0, 100);
     const selectedCategory = category.slice(0, 80);
     setSearch(query);
-    setPeriod(selectedPeriod);
+    choosePeriod(selectedPeriod);
     if (origin) {
       // Google place picked in the hero: same origin path as "Sua localização" (memory only, never URL or storage).
       // The radius of an earlier origin is dropped, like clearMyLocation does, so the list does not empty silently.
@@ -380,7 +390,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
     const mobile = window.matchMedia("(max-width: 767px)").matches;
     if (mobile) { setSheetExpanded(true); setFiltersOpen(false); }
     const url = new URL(window.location.href);
-    const entries = { q: query, periodo: selectedPeriod === "todos" ? "" : selectedPeriod, categoria: selectedCategory };
+    const entries = { q: query, periodo: selectedPeriod === "todos" ? "" : selectedPeriod, dia: "", categoria: selectedCategory };
     Object.entries(entries).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); else url.searchParams.delete(key); });
     url.hash = "home-discovery";
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
@@ -392,7 +402,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={setPeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} findNear={(intent) => nearMatches(events, intent, cityOf)} onClear={clearAiSearch} />} />
+      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} onApply={applyAiSearch} onReveal={revealAiResults} findNear={(intent) => nearMatches(events, intent, cityOf)} onClear={clearAiSearch} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>
@@ -453,7 +463,8 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
               {appliedChips.map((chip) => <li key={chip.key} className="shrink-0"><button type="button" onClick={chip.clear} aria-label={`Remover filtro ${chip.label}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-cta-foreground/10 bg-cta py-2 pl-4 pr-3 text-xs font-semibold text-cta-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">{chip.label}<X aria-hidden="true" className="h-3.5 w-3.5" /></button></li>)}
             </ul>}
             <div id="discovery-period" role="group" aria-label="Período" className={`order-4 -mx-5 mt-4 gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:mx-0 md:flex md:px-0 ${filtersOpen ? "flex" : "hidden"}`}>
-              {filters.map((filter) => <button key={filter.value} type="button" onClick={() => setPeriod(filter.value)} aria-pressed={period === filter.value} className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${period === filter.value ? "border border-cta-foreground/10 bg-cta text-cta-foreground shadow-sm" : "border border-border bg-card text-foreground/80 hover:border-primary/30"}`}>{filter.value !== "todos" && <CalendarDays aria-hidden="true" className="h-3.5 w-3.5" />}{filter.label}</button>)}
+              {day && <button type="button" onClick={() => setDay("")} aria-label={`Remover filtro ${searchDayLabel(day)}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-cta-foreground/10 bg-cta px-4 py-2 text-xs font-semibold text-cta-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"><CalendarDays aria-hidden="true" className="h-3.5 w-3.5" />{searchDayLabel(day)}<X aria-hidden="true" className="h-3.5 w-3.5" /></button>}
+              {filters.map((filter) => <button key={filter.value} type="button" onClick={() => choosePeriod(filter.value)} aria-pressed={period === filter.value && !day} className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${period === filter.value && !day ? "border border-cta-foreground/10 bg-cta text-cta-foreground shadow-sm" : "border border-border bg-card text-foreground/80 hover:border-primary/30"}`}>{filter.value !== "todos" && <CalendarDays aria-hidden="true" className="h-3.5 w-3.5" />}{filter.label}</button>)}
             </div>
           </div>
           {categories.length > 0 && <div id="discovery-categories-block" className={`px-5 pb-4 md:block md:px-8 ${hasActiveFilters && !filtersOpen ? "hidden" : ""}`}>
