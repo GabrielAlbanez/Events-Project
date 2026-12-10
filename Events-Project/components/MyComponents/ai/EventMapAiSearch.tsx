@@ -192,7 +192,8 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, tag
 
   // Count, near matches and the alert follow the filters as they are now (a removed tag updates them at once).
   const near = useMemo(() => shown && !busy && resultCount === 0 ? findNear(current) : [], [shown, busy, resultCount, current, findNear]);
-  const removeTag = (index: number) => { pendingFocus.current = index; tags[index]?.clear(); };
+  // Without the keyword the typed sentence no longer matches the filters: the field empties, the other tags stay.
+  const removeTag = (index: number) => { pendingFocus.current = index; if (tags[index]?.key === "q") setText(""); tags[index]?.clear(); };
   useEffect(() => {
     const index = pendingFocus.current;
     if (index === null) return;

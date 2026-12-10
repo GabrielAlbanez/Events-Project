@@ -17,7 +17,7 @@ export type LocalSearch =
   /**
    * Words left that only the AI can read; `intent` is the best reading without it (its day is the one the AI path uses).
    * `fallback` is what the home applies when the AI does not answer: the same reading that never drops the date
-   * (a weekday read leniently, else "este mês").
+   * (a weekday followed by a city, else "este mês").
    */
   | { kind: "partial"; intent: SearchIntent; fallback: SearchIntent; unknown: string[] };
 
@@ -234,10 +234,12 @@ export function understandSearch(query: string, categories: string[], cities: st
   // A date the code could not read ("feriado", "em janeiro") is within the coming days: the closest period the filters have.
   const uniqueTerms = Array.from(new Set(termos));
   const intent = build(q, uniqueTerms, asksDate && periodo === "todos" && !dia ? "mes" : periodo);
-  // Without the AI a leftover weekday ("festa sexta campinas") is most likely the day; any other date it could not
-  // read keeps "este mês". The fallback never widens to "todos" when the text asked for a date.
+  // Without the AI a leftover weekday followed by a city ("festa sexta campinas") is the day; followed by any other
+  // word ("show quinta sertaneja") it may be a name, so it keeps "este mês" like any other date it could not read.
+  // The fallback never widens to "todos" when the text asked for a date.
   const leftDate = !dia && DATE_WORD.test(day.text);
-  const looseDay = leftDate ? findSearchDay(day.text, now, query, { lenient: true }).dia : "";
+  const cityWords = new Set(cities.map(city => plainWords(city.split(",")[0]).trim().split(" ")[0]).filter(Boolean));
+  const looseDay = leftDate ? findSearchDay(day.text, now, query, { followedBy: cityWords }).dia : "";
   const fallback = looseDay ? build(q, uniqueTerms, "todos", looseDay)
     : build(q, uniqueTerms, (asksDate || leftDate) && periodo === "todos" && !dia ? "mes" : periodo);
   return { kind: "partial", intent, fallback, unknown: words };

@@ -204,7 +204,7 @@ export async function searchWithAi(clientKey: string, query: unknown, categories
   const local = understandSearch(guard.q, allowed, places, now);
   if (local.kind === "off-topic") { await count("blocked"); return { ok: false, error: SEARCH_OFF_TOPIC }; }
   if (local.kind === "intent") { await count("local"); return { ok: true, data: local.intent }; }
-  // Without the AI the reading that keeps the asked date (a weekday read leniently, else "este mês").
+  // Without the AI the reading that keeps the asked date (a weekday followed by a city, else "este mês").
   const fallback = async (): Promise<AiResult<SearchIntent>> => { await count("fallback"); return { ok: true, data: local.fallback }; };
   // The asked day is relative to today: always the one just read from the text, never the model's or the cache's.
   const dia = local.intent.dia ?? "";

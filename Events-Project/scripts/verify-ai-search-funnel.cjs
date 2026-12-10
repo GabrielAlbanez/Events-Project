@@ -427,6 +427,14 @@ test("fallback.keeps-the-asked-date", async () => {
   assert.deepEqual([edition.kind, edition.fallback.dia, edition.fallback.periodo], ["partial", "", "mes"]);
   assert.deepEqual([understandSearch("eventos no feriado", CATS, CITIES, THU).fallback.periodo], ["mes"]);
   // Sem data no texto, o fallback não inventa uma.
+  // Dia da semana seguido de outra palavra pode ser nome ("Quinta Sertaneja"): sem IA não vira filtro de dia.
+  for (const name of ["show quinta sertaneja", "festa sexta sertaneja em campinas", "baile segunda chance"]) {
+    const read = understandSearch(name, CATS, CITIES, THU);
+    assert.deepEqual([read.kind, read.fallback.dia, read.fallback.periodo], ["partial", "", "mes"], name);
+  }
+  // Seguido de cidade da agenda (inclusive de mais de uma palavra pelo 1º nome) ou de conector, é o dia.
+  assert.equal(understandSearch("rock sabado valinhos", CATS, CITIES, THU).intent.periodo, "fim-de-semana");
+  assert.equal(understandSearch("festa quinta valinhos", CATS, CITIES, THU).fallback.dia, "2026-12-10");
   const plain = understandSearch("lugar pra levar minha namorada", CATS, CITIES, THU);
   assert.deepEqual([plain.fallback.dia, plain.fallback.periodo], ["", "todos"]);
 
@@ -458,7 +466,7 @@ test("tags.remove-filters-without-the-ai", () => {
   const ai = read("components/MyComponents/ai/EventMapAiSearch.tsx");
   // Cada filtro vira um botão com ✕; remover só chama o clear da home (estado local), nunca a busca.
   assert.match(ai, /aria-label=\{`Remover filtro: \$\{tag\.label\}`\}/);
-  assert.match(ai, /const removeTag = \(index: number\) => \{ pendingFocus\.current = index; tags\[index\]\?\.clear\(\); \};/);
+  assert.match(ai, /const removeTag = \(index: number\) => \{ pendingFocus\.current = index; if \(tags\[index\]\?\.key === "q"\) setText\(""\); tags\[index\]\?\.clear\(\); \};/, "sem a palavra-chave, o campo esvazia");
   assert.equal((ai.match(/fetch\(/g) ?? []).length, 1, "um único fetch, dentro de search()");
   assert.ok(ai.indexOf("fetch(") > ai.indexOf("const search = async") && ai.indexOf("fetch(") < ai.indexOf("const removeTag"), "o fetch fica só na busca");
   // Foco: a etiqueta que ficou no lugar (a seguinte), senão o campo de busca.
