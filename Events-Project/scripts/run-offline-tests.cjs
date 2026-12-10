@@ -48,6 +48,7 @@ const OFFLINE_EXTRA = [
   "verify-agenda-mobile-controls.cjs",
   "verify-agenda-filters-sheet.cjs",
   "verify-chat-mobile.cjs",
+  "verify-question-notification.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.
