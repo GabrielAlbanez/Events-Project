@@ -5,7 +5,7 @@ import { normalizeEventImageUrl } from "../eventImageUrl";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import { PT_BR, UNTRUSTED, noContacts, parseJson, restoreAccents, str, todayInSaoPaulo } from "./features";
 import { AI_BUSY, AI_LIMIT } from "./service";
-import { describeOuting, emptyOutingMessage, eventDay, hasType, mergeOutingFilters, outingRequestText, pickOutings, readOutingRequest, withoutDates, withoutType, type OutingFilters } from "./outingFilters";
+import { describeOuting, emptyOutingMessage, eventDay, hasType, mergeOutingFilters, outingRequestText, pickOutings, readOutingRequest, withLateNight, withoutDates, withoutType, type OutingFilters } from "./outingFilters";
 import type { AiResult, EventAnswer, OutingPlan, OutingStop, OutingSuggestion } from "../../types/ai";
 
 /**
@@ -132,7 +132,7 @@ function emptySuggestions(filters: OutingFilters, rows: OutingRow[], now: Date):
     if (!text) continue;
     // A type read by the model ("teatro") is not read back by the code: keep it as the model would read it again.
     const again = { ...readOutingRequest(text, now).filters, terms: option.filters.terms, typeLabel: option.filters.typeLabel };
-    if (pickOutings(rows, again, now, 1).length) suggestions.push({ label: option.label, text });
+    if (pickOutings(rows, withLateNight(again, now), now, 1).length) suggestions.push({ label: option.label, text });
   }
   return suggestions.slice(0, MAX_SUGGESTIONS);
 }
@@ -179,7 +179,7 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   }
 
   const understood = describeOuting(filters, now);
-  const picked = pickOutings(rows, filters, now, MAX_STOPS);
+  const picked = pickOutings(rows, withLateNight(filters, now), now, MAX_STOPS);
   if (!picked.length) {
     console.warn("ai-plan", "status=empty");
     return { ok: true, data: { understood, stops: [], message: emptyOutingMessage(filters, now), suggestions: emptySuggestions(filters, rows, now) } };

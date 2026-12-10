@@ -73,6 +73,8 @@ interface KindRule {
   asks: RegExp;
   /** Words that must appear in the name, description or category of the event, at the start of a word. */
   words: RegExp;
+  /** Words that only count in the name or category: in a description they often just name the venue. */
+  titleWords?: RegExp;
   /** Folded category that also counts. */
   category?: string;
 }
@@ -82,7 +84,9 @@ const KINDS: Record<OutingKind, KindRule> = {
     label: "Universitário", noun: "evento universitário", text: "universitário",
     asks: / (?:universitari\w*|universidades?|facul\w*|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
     // "Atlética" as a whole word: "Atlético" (a football club) is not a university event.
-    words: / (?:universitari[oa]s?|universidades?|facul\w*|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
+    words: / (?:universitari[oa]s?|calouradas?|atleticas?|intercursos?|tchau semestre)(?= )/,
+    // "Teatro da Universidade" in the description of a show is a venue, not a university event.
+    titleWords: / (?:universidades?|facul\w*)(?= )/,
   },
   show: {
     label: "Show", noun: "show", text: "show",
@@ -365,8 +369,12 @@ function haystack(event: OutingEvent): string {
 function matches(event: OutingEvent, span: Span, filters: OutingFilters): boolean {
   if (hasType(filters)) {
     const text = haystack(event);
+    const title = padded(`${event.nome} ${event.category}`);
     const category = padded(event.category);
-    if (!filters.kinds.every(kind => KINDS[kind].words.test(text) || Boolean(KINDS[kind].category && category.includes(` ${KINDS[kind].category} `)))) return false;
+    if (!filters.kinds.every(kind => {
+      const rule = KINDS[kind];
+      return rule.words.test(text) || Boolean(rule.titleWords?.test(title)) || Boolean(rule.category && category.includes(` ${rule.category} `));
+    })) return false;
     // At the start of a word, with plural or gender endings: "sertanej" finds "sertaneja", "rap" never finds "rapaz".
     if (filters.terms.length && !filters.terms.some(term => new RegExp(` ${term}(?:s|es|a|as|o|os)?(?= )`).test(text))) return false;
   }
@@ -386,6 +394,18 @@ function matches(event: OutingEvent, span: Span, filters: OutingFilters): boolea
 export function isOutingOver(event: OutingEvent, now: Date): boolean {
   const span = spanOf(event);
   return !span || `${saoPauloDay(now)} ${saoPauloClock(now)}` >= span.over;
+}
+
+/**
+ * Before 06:00 in São Paulo, "hoje" still includes the night that started yesterday: the period starts yesterday,
+ * and pickOutings drops what is already over. Only for picking: the "Entendi" line keeps saying "hoje".
+ */
+export function withLateNight(filters: OutingFilters, now: Date): OutingFilters {
+  const dates = filters.dates;
+  const today = saoPauloDay(now);
+  if (!dates || dates.kind !== "day" || dates.from !== today || dates.fromClock || filters.timeFrom || filters.timeTo) return filters;
+  if (saoPauloClock(now) >= "06:00") return filters;
+  return { ...filters, dates: { ...dates, from: addDays(today, -1) } };
 }
 
 /** Events that pass every asked filter and are not over, soonest first (day, then start time), at most `max`. */

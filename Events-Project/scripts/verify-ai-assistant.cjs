@@ -262,6 +262,14 @@ section("plan.overnight-party-still-on-after-midnight", async () => {
   const ask = at => assistant.planOuting("k", "Quero uma festa", { db: memoryDb([party]), env: GEMINI, now: () => new Date(at), fetch: spy([], AI_FILTERS) });
   assert.deepEqual(ids(await ask("2030-03-09T04:00:00Z")), ["sexta"], "01h de sábado: a festa ainda está rolando");
   assert.deepEqual(ids(await ask("2030-03-09T07:30:00Z")), [], "04h30: acabou, o fim real vale");
+  // "Festa hoje" na madrugada de sábado ainda inclui a noite de sexta que não acabou.
+  const today = at => assistant.planOuting("k", "Festa hoje", { db: memoryDb([party]), env: GEMINI, now: () => new Date(at), fetch: spy([], AI_FILTERS) });
+  const late = await today("2030-03-09T04:00:00Z");
+  assert.deepEqual(ids(late), ["sexta"], "01h de sábado: \"festa hoje\" ainda mostra a festa de sexta");
+  assert.match(late.data.understood, /hoje/, "o Entendi continua dizendo hoje");
+  assert.deepEqual(ids(await today("2030-03-09T07:30:00Z")), [], "04h30: \"festa hoje\" não mostra mais a festa de sexta");
+  assert.deepEqual(ids(await today("2030-03-08T23:00:00Z")), ["sexta"], "sexta 20h: hoje é sexta, a festa aparece");
+  assert.deepEqual(ids(await today("2030-03-09T12:00:00Z")), [], "sábado 09h: a madrugada passou, sexta não é hoje");
 });
 
 section("plan.free-and-max-price-never-guess-unknown-prices", async () => {
@@ -451,6 +459,11 @@ section("plan.filters-read-in-code", async () => {
     row({ id: "cafe", nome: CAFE.nome, category: CAFE.category, descricao: CAFE.descricao, dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "09:00", endTime: "11:00" })];
   assert.deepEqual(filters.pickOutings(college, read("eventos da faculdade no sábado").filters, NOW, 9).map(e => e.id), ["universidade", "faculdade"]);
   assert.deepEqual(filters.pickOutings(college, weekend, NOW, 9).map(e => e.id), ["universidade", "faculdade"], "o Café continua fora");
+  // "Universidade" e "faculdade" só valem no nome ou na categoria: na descrição costumam ser só o local.
+  const venue = row({ id: "teatro-uni", nome: "Show de MPB", category: "Música", descricao: "Apresentação no Teatro da Universidade.", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "20:00", endTime: "22:00" });
+  const uni = read("eventos universitários no sábado").filters;
+  assert.deepEqual(filters.pickOutings([...college, venue], uni, NOW, 9).map(e => e.id), ["universidade", "faculdade"], "show no Teatro da Universidade não é evento universitário");
+  assert.deepEqual(filters.pickOutings([venue], read("show no sábado").filters, NOW, 9).map(e => e.id), ["teatro-uni"], "o show continua aparecendo como show");
 
   // The model only fills what the code did not read, and only with valid values.
   const code = read("show no sábado").filters;
