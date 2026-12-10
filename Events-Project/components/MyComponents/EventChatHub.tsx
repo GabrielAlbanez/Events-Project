@@ -9,6 +9,7 @@ import { useSession } from "next-auth/react";
 import { AlertCircle, ArrowDown, ArrowLeft, ChevronUp, Loader2, Lock, MessageCircle, ShieldCheck, UsersRound, WifiOff, X } from "lucide-react";
 import { useEventChat } from "@/hooks/useEventChat";
 import { useEventChatRealtime } from "@/hooks/useEventChatRealtime";
+import { useSocket } from "@/context/SocketContext";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatList, type ChatListItem } from "./chat/ChatList";
 import { MessageList } from "./chat/MessageList";
@@ -210,7 +211,14 @@ export function EventChatView({ eventId, chat, realtime, suggestReplies = false,
   const { refresh } = chat;
   const connection = useChatConnection(realtime, chat.online, chat.denied);
   const restartConnectionWait = connection.retry;
-  const retryConnection = useCallback(() => { restartConnectionWait(); void refresh(); }, [restartConnectionWait, refresh]);
+  const socket = useSocket();
+  // Same action as the global "Reconectar": a fresh connection makes the realtime hook join the room again (on "connect").
+  // A connected socket whose room fell back is rejoined by the hook itself; the history refresh covers the gap meanwhile.
+  const retryConnection = useCallback(() => {
+    restartConnectionWait();
+    if (!socket.connected) { socket.disconnect(); socket.connect(); }
+    void refresh();
+  }, [restartConnectionWait, refresh, socket]);
   // One status at a time: restricted access, a connection problem, or (private chats) the partner's presence. A healthy connection says nothing.
   const presenceKnown = privateMode && partnerOnline !== undefined && partnerOnline !== null;
   const headerStatus = chat.denied ? "Acesso restrito" : connection.state === "reconnecting" ? "Reconectando…" : connection.state === "ok" && presenceKnown ? partnerOnline ? "online" : "offline" : undefined;

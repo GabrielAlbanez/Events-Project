@@ -2,7 +2,7 @@
 // "Reconectando…", then a failure notice with the only "Tentar de novo"), full-screen open conversation below 640px
 // (header, footer and bottom bar hidden; list keeps them) and the "Match em…" strip with a 44px target.
 const assert = require("node:assert/strict"), fs = require("node:fs"), ts = require("typescript");
-const read = file => fs.readFileSync(file, "utf8");
+const read = file => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"); // CRLF checkouts (core.autocrlf)
 const compile = (file, jsx = false) => ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, ...(jsx ? { jsx: ts.JsxEmit.ReactJSX } : {}) } }).outputText;
 const run = (source, resolve) => { const module = { exports: {} }; new Function("require", "module", "exports", source)(resolve, module, module.exports); return module.exports; };
 
@@ -53,6 +53,7 @@ assert.equal((view.match(/>Tentar de novo<\/button>/g) || []).length, 1, "a sing
 assert.match(view, /\{connection\.state === "failed" && <div className=\{`\$\{styles\.notice\} \$\{styles\.noticeWarn\}`\}>/, "retry lives in the failure notice only");
 assert.match(view, /className="min-h-11 [^"]*">Tentar de novo<\/button>/, "retry is a 44px target");
 assert.match(view, /As mensagens chegam pelo histórico/);
+assert.match(view, /if \(!socket\.connected\) \{ socket\.disconnect\(\); socket\.connect\(\); \}/, "Tentar de novo really reconnects (same action as the global Reconectar)");
 assert.match(view, /data-chat-immersive=\{single \|\| conversationOpen \? "" : undefined\}/, "list view keeps the site chrome");
 assert.match(view, /\{headerBadge && <div className=\{styles\.badgeStrip\}>\{headerBadge\}<\/div>\}/);
 const header = read("components/MyComponents/chat/ChatHeader.tsx");
@@ -75,9 +76,10 @@ assert.match(chatCss, /\.badgeStrip \{ display: none; \}/, "no strip from sm up"
 assert.match(chatCss, /\.composer \{ padding: 6px 12px max\(10px, calc\(env\(safe-area-inset-bottom, 0px\) - var\(--mobile-nav-space, 0px\) \+ 6px\)\)/, "composer keeps the home-indicator inset");
 assert.match(chatCss, /height: calc\(100dvh - var\(--site-header-height, 76px\) - var\(--mobile-nav-space, 0px\)\)/, "dvh height follows the browser chrome");
 
-// 5. Match strip: one line with ellipsis, full name in the accessible name, opens the event page.
+// 5. Match strip: one line with ellipsis; the accessible name is the visible text with the full name (WCAG 2.5.3), opens the event page.
 const inbox = read("components/MyComponents/PartyInbox.tsx");
-assert.match(inbox, /aria-label=\{`\$\{matchBadgeLabel\(event\)\}\. Abrir página do evento`\}/);
+assert.doesNotMatch(inbox, /Abrir página do evento`\}/, "no aria-label overriding the visible text");
+assert.match(inbox, /title=\{event\.name\} /, "full name on hover when truncated");
 assert.match(inbox, /<span className="min-w-0 truncate"><span className="sm:hidden">Match em <\/span>/);
 assert.match(inbox, /<ChevronRight size=\{16\} className="ml-auto shrink-0 sm:hidden" aria-hidden="true" \/>/);
 

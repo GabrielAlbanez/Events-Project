@@ -25,6 +25,7 @@ function harness() {
     if (name === 'framer-motion') return motion;
     if (name === 'lucide-react') return new Proxy({}, { get: (_, name) => name });
     if (name === 'next/link') return { default: 'link' };
+    if (name === '@/context/SocketContext') return { useSocket: () => ({ connected: true, connect() {}, disconnect() {} }) };
     if (name === 'next-auth/react') return { useSession: () => ({ data: { user: { id: 'one' } } }) };
     if (name.endsWith('animations/config')) return { loadAnimationFeatures() {} };
     if (name.endsWith('FadeInView')) return { FadeInView: 'fade' };
