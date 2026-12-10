@@ -16,6 +16,30 @@ import { MessageInput } from "./chat/MessageInput";
 import { ReplySuggestion } from "./chat/ReplySuggestion";
 import styles from "./chat/Chat.module.css";
 
+type ChatConnectionState = "ok" | "reconnecting" | "failed";
+/** Grace before "Reconectando…" (avoids a flash while the room subscription is acknowledged) and the wait before the chat reports a failure. */
+const RECONNECTING_AFTER_MS = 1500, FAILED_AFTER_MS = 15000;
+
+/**
+ * Display-only view of the connection: the socket and its retries are untouched, and history keeps delivering messages meanwhile.
+ * `retry` restarts the wait after the user taps "Tentar de novo".
+ */
+export function useChatConnection(realtime: string, online: boolean, denied: boolean): { state: ChatConnectionState; retry: () => void } {
+  const waiting = online && !denied && realtime !== "live" && realtime !== "denied";
+  const [phase, setPhase] = useState<"quiet" | "reconnecting" | "failed">("quiet");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!waiting) { setPhase("quiet"); return; }
+    setPhase(attempt > 0 ? "reconnecting" : "quiet");
+    const reconnecting = setTimeout(() => setPhase(current => current === "quiet" ? "reconnecting" : current), RECONNECTING_AFTER_MS);
+    const failed = setTimeout(() => setPhase("failed"), FAILED_AFTER_MS);
+    return () => { clearTimeout(reconnecting); clearTimeout(failed); };
+  }, [waiting, attempt]);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const state: ChatConnectionState = denied ? "ok" : !online ? "failed" : waiting && phase !== "quiet" ? phase : "ok";
+  return { state, retry };
+}
+
 const action = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function EventChatHub({ eventId }: { eventId: string }) {
@@ -183,9 +207,14 @@ export function EventChatView({ eventId, chat, realtime, suggestReplies = false,
   const retry = useCallback(async () => {
     if (pendingMessage && await sendMessage(pendingMessage.text, true)) submittedDraft.current = null;
   }, [pendingMessage, sendMessage]);
-  const statusLabel = chat.denied ? "Acesso restrito" : !chat.online ? "Sem conexão" : realtime === "live" ? "Conectado ao chat" : realtime === "connecting" ? "Conectando" : realtime === "denied" ? "Acesso indisponível" : "Sincronizando pelo histórico";
-  const peerStatus = privateMode && !chat.denied && partnerOnline !== undefined && partnerOnline !== null ? partnerOnline ? "online" : "offline" : statusLabel;
-  const statusTone = chat.denied || !chat.online ? "off" : privateMode && partnerOnline !== undefined && partnerOnline !== null ? partnerOnline ? "live" : "off" : realtime === "live" ? "live" : "wait";
+  const { refresh } = chat;
+  const connection = useChatConnection(realtime, chat.online, chat.denied);
+  const restartConnectionWait = connection.retry;
+  const retryConnection = useCallback(() => { restartConnectionWait(); void refresh(); }, [restartConnectionWait, refresh]);
+  // One status at a time: restricted access, a connection problem, or (private chats) the partner's presence. A healthy connection says nothing.
+  const presenceKnown = privateMode && partnerOnline !== undefined && partnerOnline !== null;
+  const headerStatus = chat.denied ? "Acesso restrito" : connection.state === "reconnecting" ? "Reconectando…" : connection.state === "ok" && presenceKnown ? partnerOnline ? "online" : "offline" : undefined;
+  const statusTone = chat.denied ? "off" : connection.state === "reconnecting" ? "wait" : presenceKnown && partnerOnline ? "live" : "off";
   const single = !conversations && !listSlot;
   // A phone-only back link lives in the glass header as a round button instead of a toolbar row.
   const headerBack = backLink?.mobileOnly ? backLink : undefined;
@@ -194,7 +223,8 @@ export function EventChatView({ eventId, chat, realtime, suggestReplies = false,
 
   const items = conversations ?? [{ id: eventId, name: chat.event?.name ?? "Chat do evento", href: `/eventos/${encodeURIComponent(eventId)}/chat`, preview: chat.messages.at(-1)?.text || "Converse com os participantes" }];
 
-  return <LazyMotion features={loadAnimationFeatures} strict><div className={styles.page}>
+  // Phones: an open conversation takes the whole screen (the site shell hides its header, footer and bottom bar, see SiteHeader.module.css).
+  return <LazyMotion features={loadAnimationFeatures} strict><div className={styles.page} data-chat-immersive={single || conversationOpen ? "" : undefined}>
 
     {!headerBack && <div className={`${styles.toolbar} ${single ? styles.toolbarSingle : ""}`}><Link href={backLink?.href ?? `/eventos/${encodeURIComponent(eventId)}${privateMode ? "/conexoes" : ""}`} className="inline-flex items-center gap-2"><ArrowLeft size={15} aria-hidden="true" />{backLink?.label ?? (privateMode ? "Conexões da festa" : "Voltar ao evento")}</Link></div>}
 
@@ -204,11 +234,14 @@ export function EventChatView({ eventId, chat, realtime, suggestReplies = false,
 
       <section className={styles.conversation} aria-label="Conversa dos participantes">
 
-        <ChatHeader name={chat.event?.name ?? (privateMode ? "Conversa privada" : "Chat do evento")} image={chat.event?.partnerImage} status={peerStatus} tone={statusTone} typing={typingVisible} refresh={() => void chat.refresh()} disabled={!chat.online || chat.loading || chat.denied} back={single || listSlot ? undefined : () => setConversationOpen(false)} backLink={headerBack} action={chat.denied ? undefined : headerAction} badge={headerBadge} />
+        <ChatHeader name={chat.event?.name ?? (privateMode ? "Conversa privada" : "Chat do evento")} image={chat.event?.partnerImage} status={headerStatus} tone={statusTone} typing={typingVisible} back={single || listSlot ? undefined : () => setConversationOpen(false)} backLink={headerBack} action={chat.denied ? undefined : headerAction} badge={headerBadge} />
+
+        {/* Phones: the "Match em…" badge leaves the crowded header for a thin full-width strip (44px tap target). */}
+        {headerBadge && <div className={styles.badgeStrip}>{headerBadge}</div>}
 
         {chat.error && <p role="alert" className={`${styles.notice} ${styles.noticeError}`}><AlertCircle size={16} aria-hidden="true" /><span>{chat.error}</span></p>}
 
-        {!chat.online && <p role="status" className={`${styles.notice} ${styles.noticeWarn}`}><WifiOff size={16} aria-hidden="true" /><span>Sem conexão. Você pode escrever e enviar ao reconectar.</span></p>}
+        {connection.state === "failed" && <div className={`${styles.notice} ${styles.noticeWarn}`}><WifiOff size={16} aria-hidden="true" /><span role="status">{chat.online ? "Tempo real indisponível. As mensagens chegam pelo histórico." : "Sem conexão. Você pode escrever e enviar ao reconectar."}</span><button type="button" onClick={retryConnection} disabled={!chat.online || chat.loading} className="min-h-11 font-semibold text-brand underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50">Tentar de novo</button></div>}
 
         <div ref={viewport} tabIndex={0} aria-label="Histórico de mensagens" onWheel={noteScrollIntent} onTouchMove={noteScrollIntent} onPointerDown={noteScrollIntent} onKeyDown={event => { if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) noteScrollIntent(); }} onScroll={() => { const element = viewport.current; if (element) { if (Date.now() - scrollIntent.current < 1500) following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 90; if (following.current) { setUnread(0); if (privateMode && newestIncoming && incomingVisible()) acknowledge(newestIncoming, true); } } }} className={styles.history}>
 

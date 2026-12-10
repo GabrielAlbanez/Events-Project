@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AlertCircle, Heart, MessageCircleHeart, MessagesSquare, Search, WifiOff, X } from "lucide-react";
+import { AlertCircle, ChevronRight, Heart, MessageCircleHeart, MessagesSquare, Search, WifiOff, X } from "lucide-react";
 import { usePartyInbox, type PartyInboxResource } from "@/hooks/usePartyInbox";
 import { conversationHref, filterInbox, formatActivity, formatEventDay, inboxEvents, inboxPreview, matchBadgeLabel } from "@/utils/partyInbox";
 import { ChatAvatar } from "./ChatAvatar";
@@ -59,7 +59,8 @@ export function PartyInbox({ inbox, selectedId, heading = "h2", prompt }: { inbo
 /** Event where the match happened, linking back to the event page. */
 export function MatchEventBadge({ event }: { event: { id: string; name: string; date?: string } }) {
   const day = formatEventDay(event.date);
-  return <Link href={`/eventos/${encodeURIComponent(event.id)}`} className="inline-flex max-w-full items-center gap-1 rounded-full text-xs text-muted-foreground hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><Heart size={11} className="shrink-0 fill-current text-brand" aria-hidden="true" /><span className="truncate"><span className="sm:hidden">Match em </span><span className="hidden sm:inline">Vocês deram match em </span><strong className="font-semibold text-foreground">{event.name}</strong>{day ? ` · ${day}` : ""}</span></Link>;
+  // The inbox only lists published or ended events, so the public event page is always reachable. One line with an ellipsis; the full name stays in the accessible name.
+  return <Link href={`/eventos/${encodeURIComponent(event.id)}`} aria-label={`${matchBadgeLabel(event)}. Abrir página do evento`} className="inline-flex max-w-full items-center gap-1 rounded-full text-xs text-muted-foreground hover:text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><Heart size={11} className="shrink-0 fill-current text-brand" aria-hidden="true" /><span className="min-w-0 truncate"><span className="sm:hidden">Match em </span><span className="hidden sm:inline">Vocês deram match em </span><strong className="font-semibold text-foreground">{event.name}</strong>{day ? ` · ${day}` : ""}</span><ChevronRight size={16} className="ml-auto shrink-0 sm:hidden" aria-hidden="true" /></Link>;
 }
 
 /** /conversas: the list, with an empty reading pane on desktop. On phones the list is the whole screen. */
