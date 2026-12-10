@@ -60,6 +60,10 @@ function checkPlan() {
   has(plan, /<ol /, "ordered list");
   for (const field of ["name", "priceLabel"]) has(plan, new RegExp(`\\{stop\\.${field}\\}`), `shows ${field}`);
   has(plan, /const place = shortPlace\(stop\.place\)/, "short place derived in the UI");
+  has(plan, /CLIENT_TIMEOUT_MS = 20000/, "plan request has a 20 s time limit");
+  has(plan, /setTimeout\(\(\) => current\.abort\("timeout"\), CLIENT_TIMEOUT_MS\)/, "time limit aborts the request");
+  has(plan, /window\.clearTimeout\(timer\)/, "time limit cleared when the request ends");
+  has(plan, /if \(!cancelled\(\)\) setError\(unavailable\)/, "time limit shows the unavailable message");
   has(plan, /\{reason && <p/, "reason only when it adds something");
   has(plan, /\{category && <span/, "category only when it is not Outros");
   has(plan, /\{stop\.timeLabel && <span/, "empty time is omitted");

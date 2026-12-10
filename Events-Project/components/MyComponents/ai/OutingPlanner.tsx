@@ -21,6 +21,8 @@ const examples = [
   { text: "Algo grátis este mês", Icon: Gift },
 ] as const;
 const unavailable = "Não foi possível montar o rolê agora. Tente novamente em instantes.";
+/** Same limit as the AI search: a stuck network never leaves "Montando…" spinning. */
+const CLIENT_TIMEOUT_MS = 20000;
 const stopFields: Array<keyof OutingStop> = ["id", "name", "category", "dateLabel", "timeLabel", "place", "priceLabel", "reason", "startDay", "endDay", "cover"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -265,6 +267,9 @@ export function OutingPlanner({ className }: { className?: string }) {
     setPlan(null);
     setLoading(true);
     setError("");
+    const timer = window.setTimeout(() => current.abort("timeout"), CLIENT_TIMEOUT_MS);
+    // Closing the panel aborts silently; only the time limit shows the message.
+    const cancelled = () => current.signal.aborted && current.signal.reason !== "timeout";
     try {
       const response = await fetch("/api/ai/plan", {
         method: "POST",
@@ -273,15 +278,17 @@ export function OutingPlanner({ className }: { className?: string }) {
         signal: current.signal,
       });
       const data: unknown = await response.json().catch(() => null);
-      if (current.signal.aborted) return;
+      if (cancelled()) return;
+      if (current.signal.aborted) { setError(unavailable); return; }
       if (!isPlanResult(data)) { setError(unavailable); return; }
       if (!data.ok) { setError(data.error); return; }
       setSubmitted(request);
       setFormOpen(false);
       setPlan({ understood: data.data.understood, stops: data.data.stops.slice(0, 3) });
     } catch {
-      if (!current.signal.aborted) setError(unavailable);
+      if (!cancelled()) setError(unavailable);
     } finally {
+      window.clearTimeout(timer);
       if (controller.current === current) { setLoading(false); controller.current = null; }
     }
   };
