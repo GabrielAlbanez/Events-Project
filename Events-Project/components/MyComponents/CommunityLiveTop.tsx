@@ -53,18 +53,19 @@ export function CommunityShortcuts({ eventId, team, today }: { eventId: string; 
     ...(team ? [{ href: `/myEvents/${id}/checkin`, label: "Check-in", full: "Fazer check-in", icon: QrCode, highlight: today }] : []),
   ];
   return <nav aria-label="Atalhos do evento">
-    <ul className={cn("grid gap-2", items.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+    <ul className={cn("grid gap-2 lg:grid-cols-1", items.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
       {items.map(({ href, label, full, icon: Icon, highlight }) => <li key={href} className="min-w-0">
         <Link
           href={href}
           aria-label={highlight ? `${full}, o evento é hoje` : full}
           className={cn(
-            "flex min-h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border px-1 py-2 text-xs font-semibold shadow-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            "flex min-h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border px-1 py-2 text-xs font-semibold shadow-sm lg:min-h-12 lg:flex-row lg:justify-start lg:gap-3 lg:px-4 lg:text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
             highlight ? "border-transparent bg-cta text-cta-foreground hover:bg-cta/90" : "border-border bg-card text-foreground hover:bg-muted",
           )}
         >
           <Icon aria-hidden="true" className={cn("size-5 shrink-0", !highlight && "text-brand")} />
-          <span className="max-w-full truncate">{label}</span>
+          <span className="max-w-full truncate lg:hidden">{label}</span>
+          <span className="hidden min-w-0 truncate lg:inline">{full}</span>
         </Link>
       </li>)}
     </ul>
@@ -73,11 +74,15 @@ export function CommunityShortcuts({ eventId, team, today }: { eventId: string; 
 
 const bar = "block animate-pulse rounded-full bg-muted motion-reduce:animate-none";
 
-/** Same footprint as the loaded page (shortcuts, tab bar, first card), so nothing jumps when data arrives. */
+/** Placeholder with the shortcuts footprint (row on mobile, list on desktop). */
+export function CommunityShortcutsSkeleton() {
+  return <div aria-hidden="true" className="grid grid-cols-3 gap-2 lg:grid-cols-1">{[0, 1, 2].map(index => <span key={index} className="block h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none lg:h-12" />)}</div>;
+}
+
+/** Same footprint as the loaded page (tab bar, first card), so nothing jumps when data arrives. */
 export function CommunityHubSkeleton() {
   return <div role="status" className="space-y-4">
     <span className="sr-only">Carregando a comunidade...</span>
-    <div aria-hidden="true" className="grid grid-cols-3 gap-2">{[0, 1, 2].map(index => <span key={index} className="block h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none" />)}</div>
     <div aria-hidden="true" className="flex gap-2 overflow-hidden border-b border-border py-1">{[24, 28, 24, 32].map((width, index) => <span key={index} className={cn(bar, "h-11 shrink-0")} style={{ width: `${width * 4}px` }} />)}</div>
     <div aria-hidden="true" className="space-y-3 rounded-[22px] border border-border bg-card p-4 shadow-sm"><span className={cn(bar, "h-4 w-2/5")} /><span className={cn(bar, "h-3 w-4/5")} /><span className={cn(bar, "h-3 w-3/5")} /></div>
   </div>;
