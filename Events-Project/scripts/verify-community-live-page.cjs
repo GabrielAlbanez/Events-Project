@@ -7,6 +7,7 @@ new Function("require", "module", "exports", source)(require, mod, mod.exports);
 const {
   liveState, liveLabel, timeAgo, questionCounts, teamQuestions, participantQuestions, orderedAnnouncements,
   NEW_QUESTION_WINDOW_MS, questionVisitKey, readQuestionVisit, saveQuestionVisit, isNewQuestion,
+  announcementDraftKey, answerDraftKey, readAnnouncementDraft, readAnswerDraft, saveDraft, communityToastMessage,
 } = mod.exports;
 
 // Status pill: offline wins over error, error wins over the socket state.
@@ -74,4 +75,39 @@ assert.equal(isNewQuestion(q("new-pending", 5), since), true);
 assert.equal(isNewQuestion(q("old-pending", 300), since), false);
 assert.equal(isNewQuestion(q("answered", 5, { answer: "ok" }), since), false, "answered questions are never new");
 
-console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge)");
+// Drafts: survive a refresh per event/question, clear on success, never throw.
+const drafts = new Map();
+const session = { getItem: k => drafts.get(k) ?? null, setItem: (k, v) => drafts.set(k, v), removeItem: k => drafts.delete(k) };
+assert.equal(announcementDraftKey("event-1"), "eventmap:announcement-draft:event-1");
+assert.equal(answerDraftKey("event-1", "q-1"), "eventmap:answer-draft:event-1:q-1");
+assert.notEqual(answerDraftKey("event-1", "q-1"), answerDraftKey("event-1", "q-2"));
+assert.deepEqual(readAnnouncementDraft(session, "event-1"), { title: "", text: "" });
+saveDraft(session, announcementDraftKey("event-1"), { title: "Portão B", text: "" });
+assert.deepEqual(readAnnouncementDraft(session, "event-1"), { title: "Portão B", text: "" });
+assert.deepEqual(readAnnouncementDraft(session, "event-2"), { title: "", text: "" }, "drafts are per event");
+saveDraft(session, announcementDraftKey("event-1"), null);
+assert.equal(drafts.has(announcementDraftKey("event-1")), false, "success clears the draft");
+saveDraft(session, announcementDraftKey("event-1"), { title: "  ", text: "" });
+assert.equal(drafts.has(announcementDraftKey("event-1")), false, "blank drafts are not stored");
+saveDraft(session, answerDraftKey("event-1", "q-1"), { answer: "Pela rua lateral", highlighted: true });
+assert.deepEqual(readAnswerDraft(session, "event-1", "q-1"), { answer: "Pela rua lateral", highlighted: true });
+assert.equal(readAnswerDraft(session, "event-1", "q-2"), null);
+drafts.set(answerDraftKey("event-1", "q-3"), "{bad json");
+assert.equal(readAnswerDraft(session, "event-1", "q-3"), null);
+drafts.set(announcementDraftKey("event-3"), JSON.stringify({ title: 5, text: ["x"] }));
+assert.deepEqual(readAnnouncementDraft(session, "event-3"), { title: "", text: "" });
+const blockedSession = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => { throw new Error("blocked"); } };
+assert.deepEqual(readAnnouncementDraft(blockedSession, "event-1"), { title: "", text: "" });
+assert.doesNotThrow(() => saveDraft(blockedSession, announcementDraftKey("event-1"), { title: "a", text: "b" }));
+assert.deepEqual(readAnnouncementDraft(null, "event-1"), { title: "", text: "" });
+// Toast: inline-error forms skip the duplicate error toast only while their tab is open; success and other errors still toast.
+const SAVED = "Alteração salva.";
+assert.equal(communityToastMessage("Limite de 3 avisos por hora.", "announcement.publish", "announcements", SAVED), "");
+assert.equal(communityToastMessage("Falhou", "question.answer", "questions", SAVED), "");
+assert.equal(communityToastMessage("Falhou", "question.ask", "questions", SAVED), "");
+assert.equal(communityToastMessage("Falhou", "question.ask", "announcements", SAVED), "Falhou", "tab changed: the inline block is gone, so the toast shows");
+assert.equal(communityToastMessage(SAVED, "announcement.publish", "announcements", SAVED), SAVED);
+assert.equal(communityToastMessage("Falhou", "poll.vote", "polls", SAVED), "Falhou");
+assert.equal(communityToastMessage("Falhou", "", "questions", SAVED), "Falhou", "reset panel (401/403/404) keeps the toast");
+
+console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge, drafts, inline-only errors)");

@@ -1,15 +1,15 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Archive, CheckCircle2, Megaphone } from "lucide-react";
 import type { CommunityAnnouncement, CommunityEventSnapshot } from "@/types/community";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { orderedAnnouncements, timeAgo } from "@/lib/community/livePage";
+import { announcementDraftKey, orderedAnnouncements, readAnnouncementDraft, saveDraft, timeAgo } from "@/lib/community/livePage";
 import { ConfirmAction } from "./ConfirmAction";
-import { CommunityInlineError } from "./CommunityQuestionsPanel";
+import { CommunityInlineError, draftStorage } from "./CommunityQuestionsPanel";
 import { useCommunityInteractions } from "./CommunityUI";
 
 const TITLE_LIMIT = 160;
@@ -29,7 +29,7 @@ export function CommunityAnnouncements({ data, busy, act, message }: CommunityAn
   const list = orderedAnnouncements(data.announcements);
   const now = Date.now();
   return <div className="space-y-4">
-    {manage && <PublishCard busy={busy} message={message} onPublish={(title, text) => act({ action: "announcement.publish", title, message: text })} />}
+    {manage && <PublishCard eventId={data.event.id} busy={busy} message={message} onPublish={(title, text) => act({ action: "announcement.publish", title, message: text })} />}
     {list.length ? <ul className="space-y-3">{list.map(announcement => <li key={announcement.id}><AnnouncementCard announcement={announcement} now={now} manage={manage} busy={busy} onArchive={() => act({ action: "announcement.archive", id: announcement.id })} /></li>)}</ul>
       : <div role="status" className="flex flex-col items-center gap-2 rounded-[22px] border border-dashed border-border bg-card p-6 text-center shadow-sm">
         <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-brand"><Megaphone className="size-5" /></span>
@@ -56,11 +56,13 @@ function AnnouncementCard({ announcement, now, manage, busy, onArchive }: { anno
   </article>;
 }
 
-function PublishCard({ busy, message, onPublish }: { busy: boolean; message?: string; onPublish: (title: string, message: string) => Promise<boolean> }) {
+function PublishCard({ eventId, busy, message, onPublish }: { eventId: string; busy: boolean; message?: string; onPublish: (title: string, message: string) => Promise<boolean> }) {
   const id = useId();
   const online = useCommunityInteractions();
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
+  // The panel only mounts after the client fetch, so reading the draft here never mismatches a server render.
+  const [title, setTitle] = useState(() => readAnnouncementDraft(draftStorage(), eventId).title);
+  const [text, setText] = useState(() => readAnnouncementDraft(draftStorage(), eventId).text);
+  useEffect(() => { saveDraft(draftStorage(), announcementDraftKey(eventId), { title, text }); }, [eventId, title, text]);
   const [pending, setPending] = useState(false);
   const [state, setState] = useState<"idle" | "sent" | "failed">("idle");
   const lock = useRef(false);
@@ -71,7 +73,7 @@ function PublishCard({ busy, message, onPublish }: { busy: boolean; message?: st
     if (lock.current || !ready || busy || !online) return;
     lock.current = true; setPending(true); setState("idle");
     try {
-      if (await onPublish(title.trim(), text.trim())) { setTitle(""); setText(""); setState("sent"); }
+      if (await onPublish(title.trim(), text.trim())) { saveDraft(draftStorage(), announcementDraftKey(eventId), null); setTitle(""); setText(""); setState("sent"); }
       else setState("failed");
     } finally { lock.current = false; setPending(false); }
   }

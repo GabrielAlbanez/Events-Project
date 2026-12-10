@@ -6,7 +6,7 @@ import type { CommunityEventSnapshot, CommunityQuestion } from "@/types/communit
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readQuestionVisit, saveQuestionVisit, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
+import { answerDraftKey, isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readAnswerDraft, readQuestionVisit, saveDraft, saveQuestionVisit, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
 import { COMMUNITY_SAVED_MESSAGE } from "./CommunityResource";
 import { useCommunityInteractions } from "./CommunityUI";
 
@@ -36,6 +36,10 @@ function Badge({ tone = "brand", children }: { tone?: "brand" | "cta" | "muted";
 function visitStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
 }
+/** Tab-scoped storage for unsent drafts (announcement and answers); null on the server or when the browser blocks it. */
+export function draftStorage(): Storage | null {
+  try { return typeof window === "undefined" ? null : window.sessionStorage; } catch { return null; }
+}
 function useQuestionVisit(eventId: string, userId: string | undefined, enabled: boolean): number {
   const key = questionVisitKey(eventId, userId ?? "anonymous");
   const [since] = useState(() => readQuestionVisit(visitStorage(), key, Date.now()));
@@ -50,7 +54,17 @@ export function CommunityQuestions({ data, busy, act, userId, message, filter: f
   const [localFilter, setLocalFilter] = useState<QuestionFilter>(() => filterProp ?? (counts.pending > 0 ? "pending" : "answered"));
   const filter = filterProp ?? localFilter;
   const setFilter = (next: QuestionFilter) => { setLocalFilter(next); onFilterChange?.(next); };
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // Answers being typed come back after a refresh (one sessionStorage key per question); the panel mounts only after the client fetch.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => {
+    if (!team) return {};
+    const restored: Record<string, Draft> = {};
+    for (const question of data.questions) {
+      const saved = readAnswerDraft(draftStorage(), data.event.id, question.id);
+      if (saved) restored[question.id] = { ...saved, first: !isAnswered(question) };
+    }
+    return restored;
+  });
+  const changeDraft = (id: string, next: Draft) => { setDrafts(current => ({ ...current, [id]: next })); saveDraft(draftStorage(), answerDraftKey(data.event.id, id), { answer: next.answer, highlighted: next.highlighted }); };
   const [pendingAction, setPendingAction] = useState("");
   const [failed, setFailed] = useState("");
   const since = useQuestionVisit(data.event.id, userId, team);
@@ -66,7 +80,7 @@ export function CommunityQuestions({ data, busy, act, userId, message, filter: f
     } finally { setPendingAction(""); }
   }
   const startEdit = (question: CommunityQuestion) => setDrafts(current => ({ ...current, [question.id]: { answer: question.answer, highlighted: question.highlighted, first: !isAnswered(question) } }));
-  const cancelEdit = (id: string) => { setDrafts(current => { const next = { ...current }; delete next[id]; return next; }); if (failed === `save:${id}`) setFailed(""); };
+  const cancelEdit = (id: string) => { setDrafts(current => { const next = { ...current }; delete next[id]; return next; }); saveDraft(draftStorage(), answerDraftKey(data.event.id, id), null); if (failed === `save:${id}`) setFailed(""); };
   async function save(event: FormEvent<HTMLFormElement>, question: CommunityQuestion) {
     event.preventDefault();
     const draft = drafts[question.id];
@@ -102,7 +116,7 @@ export function CommunityQuestions({ data, busy, act, userId, message, filter: f
           <h3 className="whitespace-pre-wrap break-words font-semibold leading-snug">{question.text}</h3>
           {answered && !draft && <div className="flex gap-2.5 rounded-2xl bg-primary/5 p-3"><MessageSquareReply aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" /><div className="min-w-0"><p className="text-xs font-semibold text-brand">Resposta da organização</p><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{question.answer}</p></div></div>}
           {!answered && !team && <p className="text-sm text-muted-foreground">Aguardando resposta do organizador.</p>}
-          {team && (draft ? <AnswerForm question={question} draft={draft} disabled={disabled} saving={pendingAction === `save:${question.id}`} failed={failed === `save:${question.id}`} message={message} onChange={next => setDrafts(current => ({ ...current, [question.id]: next }))} onCancel={() => cancelEdit(question.id)} onSubmit={event => void save(event, question)} />
+          {team && (draft ? <AnswerForm question={question} draft={draft} disabled={disabled} saving={pendingAction === `save:${question.id}`} failed={failed === `save:${question.id}`} message={message} onChange={next => changeDraft(question.id, next)} onCancel={() => cancelEdit(question.id)} onSubmit={event => void save(event, question)} />
             : <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant={answered ? "outline" : "default"} disabled={!online} onClick={() => startEdit(question)}><Pencil aria-hidden="true" />{answered ? "Editar resposta" : "Responder"}</Button>
               {answered && <Button type="button" size="sm" variant="outline" aria-pressed={question.highlighted} disabled={disabled} onClick={() => toggleHighlight(question)}><Star aria-hidden="true" className={cn(question.highlighted && "fill-current text-brand")} />{pendingAction === `highlight:${question.id}` ? "Salvando..." : question.highlighted ? "Tirar destaque" : "Destacar"}</Button>}

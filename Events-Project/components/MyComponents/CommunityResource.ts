@@ -15,6 +15,8 @@ export function useCommunityResource<T>(url: string) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  /** Action that produced `message`; empty when the panel was reset (401/403/404), so the error still reaches a toast. */
+  const [messageAction, setMessageAction] = useState("");
   const [busy, setBusy] = useState(false);
   const active = useRef(true);
   const request = useRef<AbortController | null>(null);
@@ -65,13 +67,14 @@ export function useCommunityResource<T>(url: string) {
 
   async function act(payload: Record<string, unknown>): Promise<boolean> {
     if (mutation.current || status !== "authenticated" || !navigator.onLine) return false;
-    mutation.current = true; setBusy(true); setMessage("");
+    mutation.current = true; setBusy(true); setMessage(""); setMessageAction(typeof payload.action === "string" ? payload.action : "");
     const controller = new AbortController();
     mutationRequest.current = controller;
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       const response = await fetch(url, { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if ([401, 403, 404].includes(response.status) && active.current && currentIdentity.current === identity) {
+        setMessageAction("");
         setSnapshot(null);
         await refresh();
       }
@@ -86,5 +89,5 @@ export function useCommunityResource<T>(url: string) {
   }
 
   const current = snapshot?.identity === identity ? snapshot : null;
-  return { data: current?.data ?? null, revision: current?.revision ?? 0, lastChangeSource: current?.source ?? "remote", lastSuccessfulAt: current?.at ?? null, identity, online, loading, refreshing, error, message, busy, refresh, act, authenticated: status === "authenticated", userId: session?.user?.id };
+  return { data: current?.data ?? null, revision: current?.revision ?? 0, lastChangeSource: current?.source ?? "remote", lastSuccessfulAt: current?.at ?? null, identity, online, loading, refreshing, error, message, messageAction, busy, refresh, act, authenticated: status === "authenticated", userId: session?.user?.id };
 }
