@@ -14,8 +14,12 @@ export type LocalSearch =
   | { kind: "off-topic" }
   /** Fully understood: no AI needed. */
   | { kind: "intent"; intent: SearchIntent }
-  /** Words left that only the AI can read; `intent` is the best reading without it. */
-  | { kind: "partial"; intent: SearchIntent; unknown: string[] };
+  /**
+   * Words left that only the AI can read; `intent` is the best reading without it (its day is the one the AI path uses).
+   * `fallback` is what the home applies when the AI does not answer: the same reading that never drops the date
+   * (a weekday followed by a city, else "este mês").
+   */
+  | { kind: "partial"; intent: SearchIntent; fallback: SearchIntent; unknown: string[] };
 
 const PERIOD_LABELS: Record<SearchIntent["periodo"], string> = { todos: "", hoje: "hoje", "fim-de-semana": "fim de semana", mes: "este mês" };
 
@@ -216,8 +220,8 @@ export function understandSearch(query: string, categories: string[], cities: st
   const understoodSomething = periodo !== "todos" || Boolean(dia) || gratis || nearMe || Boolean(preco || cidade || categoria || topics.length);
   if (!unknown.length && !understoodSomething && leftover.length) return { kind: "off-topic" };
 
-  const build = (q: string, termos: readonly string[], period: Period = periodo): SearchIntent => {
-    const base = { q, termos: [...termos].slice(0, 6), periodo: period, dia, categoria, cidade, gratis, preco: gratis ? "" : preco, nearMe };
+  const build = (q: string, termos: readonly string[], period: Period = periodo, askedDay = dia): SearchIntent => {
+    const base = { q, termos: [...termos].slice(0, 6), periodo: period, dia: askedDay, categoria, cidade, gratis, preco: gratis ? "" : preco, nearMe };
     return { ...base, understood: describeIntent(base) };
   };
   if (!needsAi && topic.length <= 1 && unknown.length === 0) return { kind: "intent", intent: build(topic[0]?.q ?? "", topic[0]?.termos ?? []) };
@@ -228,5 +232,15 @@ export function understandSearch(query: string, categories: string[], cities: st
   const q = topic[0]?.q ?? keywords[0] ?? "";
   const termos = q ? [...(topic[0]?.termos ?? []), ...topic.slice(1).map(item => item.q), ...keywords.filter(word => word !== q)] : [];
   // A date the code could not read ("feriado", "em janeiro") is within the coming days: the closest period the filters have.
-  return { kind: "partial", intent: build(q, Array.from(new Set(termos)), asksDate && periodo === "todos" && !dia ? "mes" : periodo), unknown: words };
+  const uniqueTerms = Array.from(new Set(termos));
+  const intent = build(q, uniqueTerms, asksDate && periodo === "todos" && !dia ? "mes" : periodo);
+  // Without the AI a leftover weekday followed by a city ("festa sexta campinas") is the day; followed by any other
+  // word ("show quinta sertaneja") it may be a name, so it keeps "este mês" like any other date it could not read.
+  // The fallback never widens to "todos" when the text asked for a date.
+  const leftDate = !dia && DATE_WORD.test(day.text);
+  const cityWords = new Set(cities.map(city => plainWords(city.split(",")[0]).trim()).filter(Boolean));
+  const looseDay = leftDate ? findSearchDay(day.text, now, query, { followedBy: cityWords }).dia : "";
+  const fallback = looseDay ? build(q, uniqueTerms, "todos", looseDay)
+    : build(q, uniqueTerms, (asksDate || leftDate) && periodo === "todos" && !dia ? "mes" : periodo);
+  return { kind: "partial", intent, fallback, unknown: words };
 }

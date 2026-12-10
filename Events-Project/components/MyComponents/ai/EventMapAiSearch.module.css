@@ -63,10 +63,23 @@
 
 .filters[data-met="false"] li { padding:0 12px; background:hsl(var(--foreground)/.07); color:hsl(var(--foreground)); }
 
+/* What the search applied, as tags: each one removes its filter; "+ filtro" opens the regular filters. */
+.tags { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; padding:0; list-style:none; }
+.tags li { display:flex; min-width:0; max-width:100%; animation:pop .5s cubic-bezier(.2,1.5,.4,1) calc(var(--i)*.09s) both; }
+.tags button { display:inline-flex; align-items:center; gap:7px; min-width:0; max-width:100%; min-height:44px; padding:0 12px 0 15px; border:1px solid transparent; border-radius:999px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:14px; font-weight:600; line-height:1.25; text-align:left; transition:filter .2s,background-color .2s; }
+.tags button span { min-width:0; overflow-wrap:anywhere; }
+.tags button svg { flex:none; opacity:.8; }
+.tags button:hover { filter:brightness(1.05); }
+.tags[data-met="false"] button[data-tag] { background:hsl(var(--foreground)/.07); color:hsl(var(--foreground)); }
+.tags .addFilter { gap:6px; padding:0 16px 0 12px; border-color:hsl(var(--foreground)/.28); border-style:dashed; background:transparent; color:hsl(var(--foreground)); }
+.tags .addFilter:hover { filter:none; background:hsl(var(--foreground)/.05); }
+.tags button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+
 .below { display:flex; align-items:center; min-height:50px; margin-top:4px; }
 .below[hidden] { display:none; }
 .status { min-width:0; padding-inline:6px; }
 .status:empty { display:none; }
+.status p + p { margin-top:6px; }
 .status p { margin:0; color:hsl(var(--foreground)/.8); font-size:14.5px; line-height:1.45; animation:rise .4s ease-out both; }
 .status strong { color:hsl(var(--foreground)); font-weight:650; }
 .status .error { color:hsl(var(--destructive)); }
@@ -123,8 +136,8 @@
   .orb { width:54px; height:54px; }
 }
 @media(prefers-reduced-motion:reduce) {
-  .bar::before,.bar::after,.icon,.arrow,.stage,.suggestions button,.steps i[data-state="done"]::after { transition:none; }
-  .root .bar::before,.root .bar::after,.root[data-busy="true"] .bar::before,.root[data-busy="true"] .bar::after,.bars i,.halo,.blob,.orbit,.message,.words span,.filters li,.status p,.suggestions,.example span { animation:none; }
+  .bar::before,.bar::after,.icon,.arrow,.stage,.suggestions button,.tags button,.steps i[data-state="done"]::after { transition:none; }
+  .root .bar::before,.root .bar::after,.root[data-busy="true"] .bar::before,.root[data-busy="true"] .bar::after,.bars i,.halo,.blob,.orbit,.message,.words span,.filters li,.tags li,.status p,.suggestions,.example span { animation:none; }
   .root[data-busy="true"] .inputBox input { animation:none; background:none; color:inherit; -webkit-text-fill-color:currentColor; }
   .steps i[data-state="now"]::after { width:100%; transform:none; opacity:.55; animation:none; }
   .halo,.orbit { display:none; }

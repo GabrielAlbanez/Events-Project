@@ -202,3 +202,16 @@
   :global(html[data-home-intro="play"]) .hero .greeting,:global(html[data-home-intro="play"]) .hero [data-intro-step="title-1"],:global(html[data-home-intro="play"]) .hero [data-intro-step="title-2"],:global(html[data-home-intro="play"]) .hero [data-intro-step="title-3"],:global(html[data-home-intro="play"]) .hero .heroHighlight path,:global(html[data-home-intro="play"]) .hero .heroDescription,:global(html[data-home-intro="play"]) .hero .introSearch,:global(html[data-home-intro="play"]) .hero [data-intro-step="search"],:global(html[data-home-intro="play"]) .hero .introChips,:global(html[data-home-intro="play"]) .hero [data-intro-step="showcase"],:global(html[data-home-intro="play"]) .hero [data-intro-step="stats"] { animation:none; }
   :global(html[data-home-intro="play"]) .hero .heroHighlight path { stroke-dasharray:none; }
 }
+
+/* Regular search under the AI search. Phones fold it behind "Filtros" (hidden, never unmounted); larger screens always show it. */
+.filtersToggle { display:none; }
+@media(max-width:639px) {
+  .filtersToggle { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin-top:14px; padding:0 14px 0 15px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:14.5px; font-weight:600; transition:background-color .2s,border-color .2s; }
+  .filtersToggle[aria-expanded="true"] { border-color:hsl(var(--primary)/.45); background:hsl(var(--primary)/.08); }
+  .filtersToggle:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
+  .filtersChevron { transition:transform .2s; }
+  .filtersToggle[aria-expanded="true"] .filtersChevron { transform:rotate(180deg); }
+  .heroFilters[data-open="false"] { display:none; }
+  .heroFilters > form { margin-top:12px; }
+}
+@media(max-width:639px) and (prefers-reduced-motion:reduce) { .filtersToggle,.filtersChevron { transition:none; } }

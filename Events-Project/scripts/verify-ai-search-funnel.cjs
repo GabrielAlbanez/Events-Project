@@ -415,6 +415,95 @@ test("day.home-and-search-ui", () => {
   assert.doesNotMatch(alert, /dia/, "o aviso salvo não recebe o dia");
 });
 
+test("fallback.keeps-the-asked-date", async () => {
+  // Quinta 10/12/2026. Com a IA, "sexta" seguida de outra palavra pode ser nome ("Sexta Sertaneja"): a IA decide.
+  const party = understandSearch("festa sexta campinas", CATS, CITIES, THU);
+  assert.equal(party.kind, "partial");
+  assert.equal(party.intent.dia, "", "o caminho com IA continua sem dia lido de forma solta");
+  assert.deepEqual([party.fallback.dia, party.fallback.periodo, party.fallback.cidade, party.fallback.q], ["2026-12-11", "todos", "Campinas, SP", "festa"]);
+  assert.equal(party.fallback.understood, "festa · Campinas, SP · sex, 11/12");
+  // Data que nem a leitura solta resolve: "este mês", nunca "todos".
+  const edition = understandSearch("quinta edição do festival em campinas", CATS, CITIES, THU);
+  assert.deepEqual([edition.kind, edition.fallback.dia, edition.fallback.periodo], ["partial", "", "mes"]);
+  assert.deepEqual([understandSearch("eventos no feriado", CATS, CITIES, THU).fallback.periodo], ["mes"]);
+  // Sem data no texto, o fallback não inventa uma.
+  // Dia da semana seguido de outra palavra pode ser nome ("Quinta Sertaneja"): sem IA não vira filtro de dia.
+  for (const name of ["show quinta sertaneja", "festa sexta sertaneja em campinas", "baile segunda chance"]) {
+    const read = understandSearch(name, CATS, CITIES, THU);
+    assert.deepEqual([read.kind, read.fallback.dia, read.fallback.periodo], ["partial", "", "mes"], name);
+  }
+  // Cidade de mais de uma palavra conta só inteira: "nova geração" não é "Nova Odessa".
+  const many = ["Campinas, SP", "Nova Odessa, SP", "Santa Bárbara d'Oeste, SP"];
+  assert.equal(understandSearch("show sexta nova geração", CATS, many, THU).fallback.dia, "");
+  assert.equal(understandSearch("show sexta santa ceia", CATS, many, THU).fallback.dia, "");
+  assert.deepEqual([understandSearch("show sexta nova odessa", CATS, many, THU).fallback.dia, understandSearch("festa sexta santa barbara d'oeste", CATS, many, THU).fallback.dia], ["2026-12-11", "2026-12-11"]);
+  // Seguido de cidade da agenda ou de conector, é o dia.
+  assert.equal(understandSearch("rock sabado valinhos", CATS, CITIES, THU).intent.periodo, "fim-de-semana");
+  assert.equal(understandSearch("festa quinta valinhos", CATS, CITIES, THU).fallback.dia, "2026-12-10");
+  const plain = understandSearch("lugar pra levar minha namorada", CATS, CITIES, THU);
+  assert.deepEqual([plain.fallback.dia, plain.fallback.periodo], ["", "todos"]);
+
+  // Servidor: IA com erro, desligada ou sem cota → o mesmo fallback, com o dia.
+  const failing = { db: memoryDb(), env: ENV, now: () => THU, ai: { searchIntent: async () => { throw new Error("timeout"); } } };
+  const failed = await service.searchWithAi("k", "festa sexta campinas", CATS, failing, CITIES);
+  assert.deepEqual([failed.ok, failed.data.dia, failed.data.periodo], [true, "2026-12-11", "todos"]);
+  const off = await service.searchWithAi("k", "festa sexta campinas", CATS, { db: memoryDb(), env: {}, now: () => THU }, CITIES);
+  assert.equal(off.data.dia, "2026-12-11", "IA desligada");
+  const offEdition = await service.searchWithAi("k", "quinta edição do festival em campinas", CATS, { db: memoryDb(), env: {}, now: () => THU }, CITIES);
+  assert.deepEqual([offEdition.data.dia, offEdition.data.periodo], ["", "mes"]);
+  // Com a IA respondendo, o dia continua vindo só da leitura estrita (nada muda nesse caminho).
+  const answering = { db: memoryDb(), env: ENV, now: () => THU, ai: { searchIntent: async q => intentFor(q) } };
+  assert.equal((await service.searchWithAi("k", "festa sexta campinas", CATS, answering, CITIES)).data.dia, "");
+
+  // Navegador: sem resposta da IA (erro ou tempo esgotado), aplica o mesmo fallback e aponta para os Filtros.
+  const fs = require("node:fs"), path = require("node:path");
+  const ai = fs.readFileSync(path.join(__dirname, "..", "components/MyComponents/ai/EventMapAiSearch.tsx"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(ai, /const failure = "Não foi possível usar a busca com IA agora\. Use os Filtros\.";/);
+  assert.doesNotMatch(ai, /busca comum/);
+  assert.match(ai, /const fail = \(\) => \{\n\s*setError\(failure\);\n\s*onOpenFilters\(false\);\n\s*if \(local\?\.kind === "partial"\) show\(local\.fallback, false\);\n\s*else setPhase\("idle"\);/);
+  assert.match(ai, /if \(current\.signal\.aborted \|\| !isAiResult\(data\)\) \{ fail\(\); return; \}/, "resposta inválida ou tempo esgotado");
+  assert.match(ai, /\} catch \{\n\s*if \(controller\.current !== current\) return;\n\s*fail\(\);/, "erro de rede");
+});
+
+test("tags.remove-filters-without-the-ai", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8").replace(/\r\n/g, "\n");
+  const ai = read("components/MyComponents/ai/EventMapAiSearch.tsx");
+  // Cada filtro vira um botão com ✕; remover só chama o clear da home (estado local), nunca a busca.
+  assert.match(ai, /aria-label=\{`Remover filtro: \$\{tag\.label\}`\}/);
+  assert.match(ai, /const removeTag = \(index: number\) => \{ pendingFocus\.current = index; if \(tags\[index\]\?\.key === "q"\) setText\(""\); tags\[index\]\?\.clear\(\); \};/, "sem a palavra-chave, o campo esvazia");
+  assert.equal((ai.match(/fetch\(/g) ?? []).length, 1, "um único fetch, dentro de search()");
+  assert.ok(ai.indexOf("fetch(") > ai.indexOf("const search = async") && ai.indexOf("fetch(") < ai.indexOf("const removeTag"), "o fetch fica só na busca");
+  // Foco: a etiqueta que ficou no lugar (a seguinte), senão o campo de busca.
+  assert.match(ai, /\(buttons\.length \? buttons\[Math\.min\(index, buttons\.length - 1\)\] : inputRef\.current\)\?\.focus\(\);/);
+  // Contagem, parecidos e aviso seguem os filtros de agora.
+  assert.match(ai, /findNear\(current\)/);
+  assert.match(ai, /<SearchAlertButton key=\{alertKey\} intent=\{current\} \/>/);
+  assert.match(ai, /onClick=\{\(\) => onOpenFilters\(true\)\} aria-label="Adicionar filtro"/, "+ filtro abre o formulário e foca o primeiro campo");
+  assert.match(ai, />Busca com IA\. Não inclua dados pessoais\.<\/p>/, "aviso sob o campo");
+
+  const home = read("components/MyComponents/home/HomeDiscoveryClient.tsx");
+  // Uma só fonte: as etiquetas da IA são a palavra-chave + os mesmos chips aplicados do painel.
+  assert.match(home, /const searchTags: SearchTag\[\] = \[\n\s*\.\.\.\(query \? \[\{ key: "q", label: query, clear: \(\) => \{ setSearch\(""\); setMeaning\(null\); \} \}\] : \[\]\),\n\s*\.\.\.appliedChips,\n\s*\];/);
+  assert.match(home, /tags=\{searchTags\} current=\{currentIntent\}/);
+  // O aviso usa só o que sobrou e nunca leva o dia (o schema do alerta é estrito).
+  const current = home.slice(home.indexOf("const currentIntent"), home.indexOf("const findNear"));
+  assert.match(current, /categoria: discovery\.category, cidade: city/);
+  const alert = read("components/MyComponents/ai/SearchAlertButton.tsx");
+  assert.doesNotMatch(alert, /dia/);
+  assert.match(alert, /if \(!intent\.q && !intent\.categoria && !intent\.cidade\) return null;/, "some sem tema, categoria ou cidade");
+
+  // Celular: formulário recolhido atrás de "Filtros" (escondido por CSS, nunca desmontado).
+  const lux = read("components/MyComponents/home/LuxuryHomePresentation.tsx");
+  assert.match(lux, /aria-expanded=\{heroFiltersOpen\} aria-controls="home-hero-filters"/);
+  assert.match(lux, /<div id="home-hero-filters" className=\{styles\.heroFilters\} data-open=\{heroFiltersOpen\}><HeroSearch /);
+  const css = read("components/MyComponents/home/LuxuryHome.module.css");
+  const mobile = css.slice(css.lastIndexOf(".filtersToggle { display:none; }"));
+  assert.match(mobile, /^\.filtersToggle \{ display:none; \}\n@media\(max-width:639px\) \{[^}]*\.filtersToggle \{ display:inline-flex;[^}]*min-height:44px/, "botão só no celular, alvo de 44px");
+  assert.match(mobile, /@media\(max-width:639px\) \{[\s\S]*\.heroFilters\[data-open="false"\] \{ display:none; \}[\s\S]*?\n\}/, "recolhido só abaixo de 640px");
+  assert.match(home, /document\.querySelector<HTMLElement>\("#home-hero-filters input, #home-hero-filters button"\)/, "+ filtro foca o primeiro campo");
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

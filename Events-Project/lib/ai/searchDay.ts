@@ -59,7 +59,7 @@ function monthlyDay(today: string, date: number): string {
   return "";
 }
 
-type Rule = { pattern: RegExp; resolve: (match: RegExpExecArray, today: string, text: string, slashed: ReadonlySet<string>) => string | null };
+type Rule = { pattern: RegExp; resolve: (match: RegExpExecArray, today: string, text: string, slashed: ReadonlySet<string>, followedBy: ReadonlySet<string>) => string | null };
 /** In priority order: a longer reading wins over a shorter one at the same place. `null` = not a date, leave the words. */
 const RULES: readonly Rule[] = [
   { pattern: / depois de amanha(?= )/g, resolve: (_match, today) => addDays(today, 2) },
@@ -72,11 +72,12 @@ const RULES: readonly Rule[] = [
   { pattern: new RegExp(` dia (\\d{1,2})(?= )(?! (?:de (?:${MONTH})|\\d{1,2})(?= ))`, "g"), resolve: (match, today) => monthlyDay(today, Number(match[1])) },
   {
     pattern: / (?:(proxim[oa]|nest[ae]|ness[ae]|est[ae]|ess[ae]|na|no) )?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: (feira))?(?: (que vem))?(?= )/g,
-    resolve: (match, today, text) => {
+    resolve: (match, today, text, _slashed, followedBy) => {
       const [, before, name, feira, next] = match;
-      const following = text.slice(match.index + match[0].length).trim().split(" ")[0] ?? "";
+      const after = text.slice(match.index + match[0].length);
+      const following = after.trim().split(" ")[0] ?? "";
       if (!feira && WEEKDAY[name] >= 1 && WEEKDAY[name] <= 5 && ORDINAL_NOUN.has(following)) return null;
-      if (!feira && !next && following && !AFTER_WEEKDAY.has(following) && !/^\d/.test(following)) return null;
+      if (!feira && !next && following && !AFTER_WEEKDAY.has(following) && ![...followedBy].some(phrase => after.startsWith(` ${phrase} `)) && !/^\d/.test(following)) return null;
       let ahead = (WEEKDAY[name] - utc(today).getUTCDay() + 7) % 7;
       if (ahead === 0 && (next || before === "proximo" || before === "proxima")) ahead = 7;
       return addDays(today, ahead);
@@ -91,11 +92,22 @@ export interface SearchDay {
   text: string;
 }
 
+const NO_WORDS: ReadonlySet<string> = new Set();
+
+export interface SearchDayOptions {
+  /**
+   * More phrases that may follow a bare weekday, whole and in the folded form (e.g. each agenda city, so
+   * "festa sexta campinas" reads the day but "show sexta nova geracao" does not match "nova odessa"). Only for the fallback without AI: a weekday followed by any other word
+   * ("show quinta sertaneja") may be a name, so it stays unread there too.
+   */
+  followedBy?: ReadonlySet<string>;
+}
+
 /**
  * Reads the first valid day of a text already folded by searchLocal (lowercase, no accents, words split by single
  * spaces, padded with a space on each side). Every valid date is removed from the text; the first one is the day.
  */
-export function findSearchDay(text: string, now: Date, query = ""): SearchDay {
+export function findSearchDay(text: string, now: Date, query = "", { followedBy = NO_WORDS }: SearchDayOptions = {}): SearchDay {
   const today = saoPauloDay(now);
   // "12/12" written with a slash in the original query (the folded text has lost it).
   const slashed = new Set(Array.from(query.matchAll(/(\d{1,2})\s*\/\s*(\d{1,2})/g), match => `${Number(match[1])}/${Number(match[2])}`));
@@ -106,7 +118,7 @@ export function findSearchDay(text: string, now: Date, query = ""): SearchDay {
       const groups = args.slice(0, -2) as string[];
       const index = args[args.length - 2] as number;
       const match = Object.assign([...groups], { index, input: rest }) as unknown as RegExpExecArray;
-      const dia = resolve(match, today, rest, slashed);
+      const dia = resolve(match, today, rest, slashed, followedBy);
       if (!dia) return groups[0];
       found.push({ index, dia });
       // Same length, so the places of the dates found next still compare.
