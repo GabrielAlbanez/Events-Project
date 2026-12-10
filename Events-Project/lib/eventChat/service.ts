@@ -2,7 +2,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { Actor, CommunityError, signal, transact } from "@/lib/community/common";
 import { EventChatHistoryInput, EventChatSendInput } from "@/schemas/eventChat";
-import { EventChatHistory, EventChatSendResult } from "@/types/eventChat";
+import { EventChatAuthorRole, EventChatHistory, EventChatSendResult } from "@/types/eventChat";
+import { normalizeEventImageUrl } from "@/lib/eventImageUrl";
 import { eventChatAccess } from "./access";
 import { chatMessageInclude, existingMessage, presentMessage } from "./repository";
 
@@ -14,7 +15,11 @@ export async function chatHistory(eventId: string, actor: Actor | null, input: E
     const hasMore = rows.length > PAGE_SIZE;
     const page = rows.slice(0, PAGE_SIZE);
     if (!input.after) page.reverse();
-    return { event: { id: event.id, name: event.nome }, messages: page.map(row => presentMessage(row, actor!.id)), hasMore, nextBefore: !input.after && hasMore ? page[0].id : null };
+    // Organizer and team badges come from existing data (event owner + CommunityTeamMember, max 50 rows).
+    const team = page.length ? new Set((await tx.communityTeamMember.findMany({ where: { eventId }, select: { userId: true } })).map(member => member.userId)) : new Set<string>();
+    const role = (authorId: string): EventChatAuthorRole | undefined => authorId === event.userId ? "organizer" : team.has(authorId) ? "team" : undefined;
+    const messages = page.map(row => { const message = presentMessage(row, actor!.id); const authorRole = role(row.authorId); return authorRole ? { ...message, author: { ...message.author, role: authorRole } } : message; });
+    return { event: { id: event.id, name: event.nome, image: normalizeEventImageUrl(event.banner) || null }, messages, hasMore, nextBefore: !input.after && hasMore ? page[0].id : null };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15000 });
 }
 
