@@ -1,4 +1,6 @@
 import type { SearchIntent } from "../../types/ai";
+import { searchDayLabel } from "../discoveryPeriod";
+import { findSearchDay } from "./searchDay";
 
 /**
  * First steps of the AI search, without any AI: pure and offline-testable.
@@ -19,7 +21,7 @@ const PERIOD_LABELS: Record<SearchIntent["periodo"], string> = { todos: "", hoje
 
 /** Written from the checked filters, never by the model, so it always says what is really applied. */
 export function describeIntent(intent: Omit<SearchIntent, "understood">): string {
-  return [intent.q, intent.categoria, intent.cidade, PERIOD_LABELS[intent.periodo], intent.gratis ? "grátis" : intent.preco ? `até R$ ${intent.preco}` : "", intent.nearMe ? "perto de você" : ""].filter(Boolean).join(" · ") || "todos os eventos";
+  return [intent.q, intent.categoria, intent.cidade, intent.dia ? searchDayLabel(intent.dia) : PERIOD_LABELS[intent.periodo], intent.gratis ? "grátis" : intent.preco ? `até R$ ${intent.preco}` : "", intent.nearMe ? "perto de você" : ""].filter(Boolean).join(" · ") || "todos os eventos";
 }
 
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -75,11 +77,15 @@ const PERIODS: ReadonlyArray<[RegExp, Period]> = [
 const FREE = / (?:de graca|gratis|gratuito|gratuitos|gratuita|gratuitas|gratuidade|free|sem custo|entrada franca|entrada livre|sem pagar|na faixa|0800)(?= )/g;
 const NEAR = / (?:perto de mim|perto daqui|proximo de mim|proximo a mim|proximos de mim|por aqui|aqui perto|na minha regiao|da minha regiao|nas proximidades|ao redor|perto)(?= )/g;
 const PRICE = / (?:ate|no maximo|maximo|max|menos de|abaixo de|por ate|custando ate) (?:rs )?(\d{1,5})(?: 00)?(?: (?:reais|real|rs|conto|contos|pila|pilas))?(?= )/g;
-/** Dates and wishes the filters cannot express alone ("amanhã", "sexta", "dia 12", "barato"): the AI decides. */
-const NEEDS_DATE = / (?:amanha|depois de amanha|segunda|terca|quarta|quinta|sexta|feriado|semana que vem|mes que vem|proxima semana|proximo mes|ano novo|reveillon|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|dia \d{1,2}|\d{1,2} \d{1,2})(?= )/;
+/**
+ * Dates the filters cannot express alone ("feriado", "em janeiro", an invalid "31/02") and wishes ("barato"): the AI decides.
+ * Days the code can read ("amanhã", "sexta", "dia 12", "12/12") are taken out of the text before this test (searchDay).
+ */
+const NEEDS_DATE = / (?:feriado|semana que vem|mes que vem|proxima semana|proximo mes|ano novo|reveillon|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|dia \d{1,2}|\d{1,2} \d{1,2})(?= )/;
 const NEEDS_WISH = / (?:barato|baratos|barata|baratas|economico|romantico|romantica|tranquilo|tranquila|calmo|calma)(?= )/;
+const DATE_WORD = / (?:amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)(?= )/;
 /** Not a keyword: date words, wishes and bare numbers only make sense to the AI. */
-const notKeyword = (word: string) => /^\d+$/.test(word) || NEEDS_DATE.test(` ${fold(word)} `) || NEEDS_WISH.test(` ${fold(word)} `) || fold(word) === "dia";
+const notKeyword = (word: string) => /^\d+$/.test(word) || NEEDS_DATE.test(` ${fold(word)} `) || DATE_WORD.test(` ${fold(word)} `) || NEEDS_WISH.test(` ${fold(word)} `) || fold(word) === "dia";
 
 /** Words that pick one of the agenda's categories (only when the agenda has it). Keys are the folded category names. */
 const CATEGORY_WORDS: Record<string, readonly string[]> = {
@@ -150,17 +156,26 @@ function originalWord(query: string, plain: string): string {
   return query.split(/[^\p{L}\p{N}'’-]+/u).find(word => fold(word).replace(/[^a-z0-9]/g, "") === plain) ?? plain;
 }
 
-/** Reads a request without AI. `categories` and `cities` are the agenda's real ones (already cleaned). */
-export function understandSearch(query: string, categories: string[], cities: string[]): LocalSearch {
+/**
+ * Reads a request without AI. `categories` and `cities` are the agenda's real ones (already cleaned).
+ * `now` only places the asked day ("sexta" → next Friday in São Paulo); pure, so it also runs in the browser.
+ */
+export function understandSearch(query: string, categories: string[], cities: string[], now: Date = new Date()): LocalSearch {
   let text = plainWords(query);
   if (GREETING.test(text) || OFF_TOPIC.some(pattern => pattern.test(text))) return { kind: "off-topic" };
 
+  const day = findSearchDay(text, now, query);
+  text = day.text;
+  const dia = day.dia;
   const asksDate = NEEDS_DATE.test(text);
-  const needsAi = asksDate || NEEDS_WISH.test(text);
+  // A weekday the resolver left ("show sexta sertaneja") may be a name or a day: the AI decides.
+  const needsAi = asksDate || NEEDS_WISH.test(text) || DATE_WORD.test(text);
   let periodo: Period = "todos";
   for (const [pattern, period] of PERIODS) {
     text = text.replace(pattern, () => { if (periodo === "todos") periodo = period; return " "; });
   }
+  // A day and a period in the same request ("sexta, no fim de semana"): the day wins.
+  if (dia) periodo = "todos";
   let gratis = false, nearMe = false, preco = "";
   text = text.replace(FREE, () => { gratis = true; return " "; });
   text = text.replace(PRICE, (_match, value: string) => { const reais = Number(value); if (reais > 0 && reais <= 100000) preco = String(reais); return " "; });
@@ -198,11 +213,11 @@ export function understandSearch(query: string, categories: string[], cities: st
 
   const leftover = text.trim().split(" ").filter(word => word && !STOPWORDS.has(word) && !(word.length < 2 && !/\d/.test(word)));
   const unknown = leftover.filter(looksLikeWord);
-  const understoodSomething = periodo !== "todos" || gratis || nearMe || Boolean(preco || cidade || categoria || topics.length);
+  const understoodSomething = periodo !== "todos" || Boolean(dia) || gratis || nearMe || Boolean(preco || cidade || categoria || topics.length);
   if (!unknown.length && !understoodSomething && leftover.length) return { kind: "off-topic" };
 
   const build = (q: string, termos: readonly string[], period: Period = periodo): SearchIntent => {
-    const base = { q, termos: [...termos].slice(0, 6), periodo: period, categoria, cidade, gratis, preco: gratis ? "" : preco, nearMe };
+    const base = { q, termos: [...termos].slice(0, 6), periodo: period, dia, categoria, cidade, gratis, preco: gratis ? "" : preco, nearMe };
     return { ...base, understood: describeIntent(base) };
   };
   if (!needsAi && topic.length <= 1 && unknown.length === 0) return { kind: "intent", intent: build(topic[0]?.q ?? "", topic[0]?.termos ?? []) };
@@ -212,6 +227,6 @@ export function understandSearch(query: string, categories: string[], cities: st
   const keywords = words.filter(word => !notKeyword(word));
   const q = topic[0]?.q ?? keywords[0] ?? "";
   const termos = q ? [...(topic[0]?.termos ?? []), ...topic.slice(1).map(item => item.q), ...keywords.filter(word => word !== q)] : [];
-  // A specific day ("amanhã", "sexta") is within the coming days: the closest period the filters have.
-  return { kind: "partial", intent: build(q, Array.from(new Set(termos)), asksDate && periodo === "todos" ? "mes" : periodo), unknown: words };
+  // A date the code could not read ("feriado", "em janeiro") is within the coming days: the closest period the filters have.
+  return { kind: "partial", intent: build(q, Array.from(new Set(termos)), asksDate && periodo === "todos" && !dia ? "mes" : periodo), unknown: words };
 }

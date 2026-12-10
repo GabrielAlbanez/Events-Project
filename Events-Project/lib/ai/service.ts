@@ -157,6 +157,7 @@ function storedSearch(value: unknown, categories: string[], cities: string[]): C
   if (q === null || preco === null || !/^\d{0,6}$/.test(preco) || !periodo || categoria === null || cidade === null || typeof data.gratis !== "boolean" || typeof data.nearMe !== "boolean" || !Array.isArray(data.termos)) return null;
   if ((categoria && !categories.includes(categoria)) || (cidade && !cities.includes(cidade))) return null;
   // Same checks as a fresh AI answer; the sentence is rewritten from the filters, never read from storage.
+  // A stored "dia" is ignored: searchWithAi reads the day from the text again on every request.
   const keyword = features.searchKeyword(q, 60);
   const termos = keyword ? data.termos.map(item => features.searchKeyword(item, 30)).filter(item => item.length >= 2).slice(0, 6) : [];
   const intent = { q: keyword, termos, periodo, categoria, cidade, gratis: data.gratis, preco: data.gratis ? "" : preco, nearMe: data.nearMe };
@@ -179,7 +180,9 @@ async function writeSearchCache(deps: AiServiceDeps, key: string, value: SearchI
   const cache = (deps.db as unknown as SearchCacheDb).aiSearchCache;
   if (!cache) return;
   const now = deps.now?.() ?? new Date();
-  const intent = value as unknown as Prisma.InputJsonValue;
+  // Listed field by field: the asked day ("dia") is relative to the day of the request and is never stored.
+  const { q, termos, periodo, categoria, cidade, gratis, preco, nearMe, understood } = value;
+  const intent = { q, termos, periodo, categoria, cidade, gratis, preco, nearMe, understood } as Prisma.InputJsonValue;
   const expiresAt = new Date(now.getTime() + SEARCH_CACHE_TTL_MS);
   try {
     await cache.upsert({ where: { key }, create: { key, intent, expiresAt }, update: { intent, expiresAt } });
@@ -198,13 +201,19 @@ export async function searchWithAi(clientKey: string, query: unknown, categories
   const allowed = cleanOptions(categories), places = cleanOptions(cities);
   const now = deps.now?.() ?? new Date();
   const count = (origin: SearchOrigin) => countSearchOrigin(deps.db, origin, now);
-  const local = understandSearch(guard.q, allowed, places);
+  const local = understandSearch(guard.q, allowed, places, now);
   if (local.kind === "off-topic") { await count("blocked"); return { ok: false, error: SEARCH_OFF_TOPIC }; }
   if (local.kind === "intent") { await count("local"); return { ok: true, data: local.intent }; }
   const fallback = async (): Promise<AiResult<SearchIntent>> => { await count("fallback"); return { ok: true, data: local.intent }; };
+  // The asked day is relative to today: always the one just read from the text, never the model's or the cache's.
+  const dia = local.intent.dia ?? "";
+  const onDay = (value: SearchIntent): SearchIntent => {
+    const intent = { q: value.q, termos: value.termos, periodo: dia ? "todos" as const : value.periodo, dia, categoria: value.categoria, cidade: value.cidade, gratis: value.gratis, preco: value.preco, nearMe: value.nearMe };
+    return { ...intent, understood: describeIntent(intent) };
+  };
   const answer = async (value: CachedSearch, origin: SearchOrigin): Promise<AiResult<SearchIntent>> => {
     if (origin !== "ai") await count(origin);
-    return value === "off-topic" ? { ok: false, error: SEARCH_OFF_TOPIC } : { ok: true, data: value };
+    return value === "off-topic" ? { ok: false, error: SEARCH_OFF_TOPIC } : { ok: true, data: onDay(value) };
   };
 
   const key = searchCacheKey(guard.q, allowed, places);
