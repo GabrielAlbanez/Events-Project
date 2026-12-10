@@ -30,6 +30,12 @@ const WEEKDAY: Record<string, number> = { domingo: 0, segunda: 1, terca: 2, quar
 const ORDINAL_NOUN = new Set(("edicao edicoes temporada temporadas vez vezes parte partes etapa etapas rodada rodadas fase fases sessao sessoes " +
   "turma turmas aula aulas mostra geracao colocada colocacao divisao serie chamada versao onda dose opcao mao classe guerra semana quinzena " +
   "corrida prova faixa fileira pessoa colocacoes chance lei lista feiras").split(" "));
+/**
+ * Words that may follow a bare weekday ("sexta à noite", "sábado em Campinas", "domingo até 50 reais"). Any other word
+ * ("Sexta Sertaneja", "quinta edição") may be part of a name, so the weekday is left for the AI.
+ */
+const AFTER_WEEKDAY = new Set(("em de do da dos das no na nos nas num numa com a as ao aos pra pro para por perto ate e ou que " +
+  "noite tarde manha madrugada cedo depois antes agora la aqui").split(" "));
 
 /** Month and day, next occurrence (today counts) unless the year is given. */
 function monthDay(today: string, date: number, month: number, year?: string): string {
@@ -53,21 +59,24 @@ function monthlyDay(today: string, date: number): string {
   return "";
 }
 
-type Rule = { pattern: RegExp; resolve: (match: RegExpExecArray, today: string, text: string) => string | null };
+type Rule = { pattern: RegExp; resolve: (match: RegExpExecArray, today: string, text: string, slashed: ReadonlySet<string>) => string | null };
 /** In priority order: a longer reading wins over a shorter one at the same place. `null` = not a date, leave the words. */
 const RULES: readonly Rule[] = [
   { pattern: / depois de amanha(?= )/g, resolve: (_match, today) => addDays(today, 2) },
   { pattern: / amanha(?= )/g, resolve: (_match, today) => addDays(today, 1) },
   { pattern: new RegExp(` (?:dia )?(\\d{1,2}) de (${MONTH})(?: de (\\d{4}))?(?= )`, "g"), resolve: (match, today) => monthDay(today, Number(match[1]), MONTHS[match[2]], match[3]) },
-  // "12/12" and "12/12/2026" arrive as "12 12" and "12 12 2026"; "R$ 10,05" is a price, not a date.
-  { pattern: / (?:dia )?(\d{1,2}) (\d{1,2})(?: (\d{4}|\d{2}))?(?= )(?! (?:reais|real|rs|conto|contos|pila|pilas) )/g, resolve: (match, today, text) => / rs$/.test(text.slice(0, match.index)) ? null : monthDay(today, Number(match[1]), Number(match[2]), match[3]) },
-  { pattern: / dia (\d{1,2})(?= )/g, resolve: (match, today) => monthlyDay(today, Number(match[1])) },
+  // "12/12" and "12/12/2026" arrive as "12 12" and "12 12 2026": a date only when the query had the slash
+  // ("festa 2 3 pessoas" and "R$ 10,05" are not dates).
+  { pattern: / (?:dia )?(\d{1,2}) (\d{1,2})(?: (\d{4}|\d{2}))?(?= )(?! (?:reais|real|rs|conto|contos|pila|pilas) )/g, resolve: (match, today, text, slashed) => !slashed.has(`${Number(match[1])}/${Number(match[2])}`) || / rs$/.test(text.slice(0, match.index)) ? null : monthDay(today, Number(match[1]), Number(match[2]), match[3]) },
+  // Not the "31" of an impossible "dia 31 de fevereiro" or "dia 31/02": those stay for the AI.
+  { pattern: new RegExp(` dia (\\d{1,2})(?= )(?! (?:de (?:${MONTH})|\\d{1,2})(?= ))`, "g"), resolve: (match, today) => monthlyDay(today, Number(match[1])) },
   {
     pattern: / (?:(proxim[oa]|nest[ae]|ness[ae]|est[ae]|ess[ae]|na|no) )?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: (feira))?(?: (que vem))?(?= )/g,
     resolve: (match, today, text) => {
       const [, before, name, feira, next] = match;
       const following = text.slice(match.index + match[0].length).trim().split(" ")[0] ?? "";
       if (!feira && WEEKDAY[name] >= 1 && WEEKDAY[name] <= 5 && ORDINAL_NOUN.has(following)) return null;
+      if (!feira && !next && following && !AFTER_WEEKDAY.has(following) && !/^\d/.test(following)) return null;
       let ahead = (WEEKDAY[name] - utc(today).getUTCDay() + 7) % 7;
       if (ahead === 0 && (next || before === "proximo" || before === "proxima")) ahead = 7;
       return addDays(today, ahead);
@@ -86,8 +95,10 @@ export interface SearchDay {
  * Reads the first valid day of a text already folded by searchLocal (lowercase, no accents, words split by single
  * spaces, padded with a space on each side). Every valid date is removed from the text; the first one is the day.
  */
-export function findSearchDay(text: string, now: Date): SearchDay {
+export function findSearchDay(text: string, now: Date, query = ""): SearchDay {
   const today = saoPauloDay(now);
+  // "12/12" written with a slash in the original query (the folded text has lost it).
+  const slashed = new Set(Array.from(query.matchAll(/(\d{1,2})\s*\/\s*(\d{1,2})/g), match => `${Number(match[1])}/${Number(match[2])}`));
   let rest = text;
   const found: Array<{ index: number; dia: string }> = [];
   for (const { pattern, resolve } of RULES) {
@@ -95,7 +106,7 @@ export function findSearchDay(text: string, now: Date): SearchDay {
       const groups = args.slice(0, -2) as string[];
       const index = args[args.length - 2] as number;
       const match = Object.assign([...groups], { index, input: rest }) as unknown as RegExpExecArray;
-      const dia = resolve(match, today, rest);
+      const dia = resolve(match, today, rest, slashed);
       if (!dia) return groups[0];
       found.push({ index, dia });
       // Same length, so the places of the dates found next still compare.

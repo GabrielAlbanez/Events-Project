@@ -292,6 +292,15 @@ test("day.acceptance-table", () => {
 test("day.not-a-date", () => {
   for (const q of ["31/02", "31 de fevereiro", "quinta edição", "segunda temporada", "festival na quinta edição", "show até R$ 10,05"]) assert.equal(dayOf(q) || "", "", q);
   assert.equal(understandSearch("31/02", CATS, CITIES, THU).kind, "partial", "data impossível fica para a IA, sem dia");
+  // Revisão do PR #30: nada disso é um dia; tudo vai para a IA, como antes.
+  for (const q of ["dia 31 de fevereiro festa", "dia 31/02", "show quinta sertaneja", "show sexta sertaneja", "festa 2 3 pessoas", "show 5 8 anos", "dia 12 3 pessoas", "festa sexta campinas"]) {
+    const r = understandSearch(q, CATS, CITIES, THU);
+    assert.deepEqual([r.kind, r.intent.dia], ["partial", ""], q);
+  }
+  // Com barra, conector, horário ou "-feira", continua sendo dia.
+  const days = { "festa 2/3": "2027-03-02", "dia 12/12": "2026-12-12", "show sexta-feira sertaneja": "2026-12-11", "sábado em Campinas": "2026-12-12",
+    "sexta 22h": "2026-12-11", "sexta e sábado": "2026-12-11", "domingo até 50 reais": "2026-12-13", "sexta que vem campinas": "2026-12-11" };
+  for (const [q, day] of Object.entries(days)) assert.equal(dayOf(q), day, q);
 });
 
 test("day.sao-paulo-clock", () => {

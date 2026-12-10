@@ -164,11 +164,12 @@ export function understandSearch(query: string, categories: string[], cities: st
   let text = plainWords(query);
   if (GREETING.test(text) || OFF_TOPIC.some(pattern => pattern.test(text))) return { kind: "off-topic" };
 
-  const day = findSearchDay(text, now);
+  const day = findSearchDay(text, now, query);
   text = day.text;
   const dia = day.dia;
   const asksDate = NEEDS_DATE.test(text);
-  const needsAi = asksDate || NEEDS_WISH.test(text);
+  // A weekday the resolver left ("show sexta sertaneja") may be a name or a day: the AI decides.
+  const needsAi = asksDate || NEEDS_WISH.test(text) || DATE_WORD.test(text);
   let periodo: Period = "todos";
   for (const [pattern, period] of PERIODS) {
     text = text.replace(pattern, () => { if (periodo === "todos") periodo = period; return " "; });
