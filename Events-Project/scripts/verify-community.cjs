@@ -138,6 +138,11 @@ async function run() {
     const task = (await eventSnapshot(event.id, colleague)).tasks[0];
     await mutate(colleague, { action: "task.update", id: task.id, status: "HELP" });
     assert.equal((await eventSnapshot(event.id, first)).tasks.length, 0);
+    phase = "grouped question notices";
+    await mutate(first, { action: "question.ask", text: "And parking?" });
+    await mutate(first, { action: "question.ask", text: "And pets?" });
+    const grouped = await db.notification.findMany({ where: { userId: { in: [owner.id, colleague.id] }, groupKey: `question:${event.id}` }, select: { userId: true, title: true, message: true, readAt: true, pushedAt: true } });
+    assert.deepEqual(grouped.map(notice => [notice.userId === owner.id ? "owner" : "team", notice.title, notice.message, notice.readAt, notice.pushedAt]).sort(), [["owner", "3 perguntas novas: Community Test", "And pets?", null, null], ["team", "2 perguntas novas: Community Test", "And pets?", null, null]]);
     await mutate(owner, { action: "team.remove", userId: colleague.id });
     await assert.rejects(mutate(colleague, { action: "task.update", id: task.id, status: "DONE" }), error => error.status === 403);
     phase = "program and claim privacy";
