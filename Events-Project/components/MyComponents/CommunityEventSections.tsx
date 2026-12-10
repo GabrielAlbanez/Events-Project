@@ -10,13 +10,6 @@ const stringValue = (values: FormData, name: string) => String(values.get(name) 
 function localDateTime(value: string): string { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
 const states = { UPCOMING: "A seguir", LIVE: "Acontecendo agora", DONE: "Concluída", TODO: "Pendente", HELP: "Preciso de ajuda" };
 
-export function CommunityAnnouncements({ data, busy, act }: SectionProps) {
-  return <CommunityCard title="Comunicados oficiais" description="Acompanhe as orientações e mudanças publicadas pela organização do evento.">
-    {data.permissions.manage && <details className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">Publicar comunicado</summary><div className="mt-3"><CommunityForm submit="Publicar comunicado" busy={busy} onSubmit={values => act({ action: "announcement.publish", title: stringValue(values, "title"), message: stringValue(values, "message") })}><CommunityField name="title" label="Título do aviso" maxLength={160} placeholder="Ex.: Mudança na entrada do evento" /><CommunityField name="message" label="Orientação para os participantes" type="textarea" maxLength={1000} /></CommunityForm></div></details>}
-    {data.announcements.length ? data.announcements.map(announcement => <article key={announcement.id} className={`space-y-3 rounded-xl border p-4 ${announcement.archived ? "bg-muted/30" : "border-primary/20 bg-primary/5"}`}><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="break-words font-semibold">{announcement.title}</h3><CommunityBadge>{announcement.archived ? "Arquivado" : "Comunicado oficial"}</CommunityBadge></div><p className="whitespace-pre-wrap break-words text-sm leading-6">{announcement.message}</p><time dateTime={announcement.createdAt} className="block text-xs text-muted-foreground">{new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(announcement.createdAt))}</time>{data.permissions.manage && !announcement.archived && <ConfirmAction busy={busy} title="Arquivar comunicado?" description="Arquivar este comunicado? Ele deixará de aparecer para os participantes." label="Arquivar comunicado" onConfirm={() => act({ action: "announcement.archive", id: announcement.id })} />}</article>) : <CommunityEmpty>A organização ainda não publicou comunicados. Confira também a programação e as respostas às perguntas.</CommunityEmpty>}
-  </CommunityCard>;
-}
-
 export function CommunityPolls({ data, busy, act }: SectionProps) {
   const online = useCommunityInteractions();
   return <CommunityCard title="Sua opinião conta" description="Vote em uma opção por enquete e acompanhe o resultado ao vivo.">
