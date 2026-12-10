@@ -56,8 +56,12 @@ export interface EventSummary { what: string; forWho: string; bring: string }
 /** "Pergunte sobre o evento": `answered` is false when the announcement does not say. */
 export interface EventAnswer { answer: string; answered: boolean }
 
-/** "Monte meu rolê": 1 to 3 real events, in order. Every field except `reason` comes from the database. */
-export interface OutingStop { id: string; name: string; category: string; dateLabel: string; timeLabel: string; place: string; priceLabel: string; reason: string }
+/**
+ * "Monte meu rolê": 1 to 3 real events, in order. Every field except `reason` comes from the database.
+ * `startDay`/`endDay` are calendar days in São Paulo (YYYY-MM-DD, "" when unknown); `cover` is the banner of the
+ * published event ("" when it has none).
+ */
+export interface OutingStop { id: string; name: string; category: string; dateLabel: string; timeLabel: string; place: string; priceLabel: string; reason: string; startDay: string; endDay: string; cover: string }
 export interface OutingPlan { understood: string; stops: OutingStop[] }
 
 /** Automatic translation of a published event. */

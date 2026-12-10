@@ -58,16 +58,123 @@ function checkPlan() {
   has(plan, /data\.stops\.length > 0 && data\.stops\.every\(isStop\)/, "runtime guard");
   has(plan, /data\.data\.stops\.slice\(0, 3\)/, "at most 3 stops");
   has(plan, /<ol /, "ordered list");
-  for (const field of ["name", "dateLabel", "place", "priceLabel", "reason"]) has(plan, new RegExp(`\\{stop\\.${field}\\}`), `shows ${field}`);
-  has(plan, /stop\.timeLabel \? ` · \$\{stop\.timeLabel\}` : ""/, "empty time is omitted");
+  for (const field of ["name", "priceLabel"]) has(plan, new RegExp(`\\{stop\\.${field}\\}`), `shows ${field}`);
+  has(plan, /const place = shortPlace\(stop\.place\)/, "short place derived in the UI");
+  has(plan, /CLIENT_TIMEOUT_MS = 20000/, "plan request has a 20 s time limit");
+  has(plan, /setTimeout\(\(\) => current\.abort\("timeout"\), CLIENT_TIMEOUT_MS\)/, "time limit aborts the request");
+  has(plan, /window\.clearTimeout\(timer\)/, "time limit cleared when the request ends");
+  has(plan, /if \(!cancelled\(\)\) setError\(unavailable\)/, "time limit shows the unavailable message");
+  has(plan, /\{reason && <p/, "reason only when it adds something");
+  has(plan, /\{category && <span/, "category only when it is not Outros");
+  has(plan, /\{stop\.timeLabel && <span/, "empty time is omitted");
   has(plan, /\{plan\.understood\}/, "understood sentence");
   has(plan, /href=\{`\/eventos\/\$\{encodeURIComponent\(stop\.id\)\}`\}/, "links to the event");
   has(plan, /Montar de novo/, "request can be edited and retried");
   assert.ok(plan.includes("Sugestão gerada por IA com eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais."), "plan disclaimer");
 
+  // New look: bottom sheet on phones, centered dialog from 640px, entrance motion off under reduced motion.
+  has(plan, /from "framer-motion"/, "Framer Motion");
+  has(plan, /const still = reduced !== false/, "no motion when reduced motion is on or unknown");
+  has(plan, /initial=\{still \? false :/, "reduced motion skips the entrance");
+  has(plan, /aria-modal="true"/, "modal for assistive tech");
+  has(plan, /window\.matchMedia\("\(max-width: 639px\)"\)/, "sheet only below 640px");
+  has(plan, /className="fixed inset-x-0 bottom-\[var\(--keyboard,0px\)\][^"]*\bh-\[min\(94dvh,[^"]*rounded-t-\[28px\][^"]*sm:left-1\/2 sm:top-1\/2[^"]*sm:\[translate:-50%_-50%\]"/, "sheet in dvh, lifted by the keyboard, dialog on desktop");
+  has(plan, /window\.visualViewport/, "follows the virtual keyboard");
+  has(plan, /pb-\[max\(0\.75rem,env\(safe-area-inset-bottom\)\)\]/, "footer respects the iPhone safe area");
+  has(plan, /<DialogClose [^>]*h-11 w-11/, "44px close button in the header");
+  has(plan, /type="submit" form=\{`\$\{ids\}-form`\}/, "primary button lives in the footer");
+  has(plan, /\{loading && <PlanSkeleton \/>\}/, "skeleton while loading");
+  has(plan, /aspect-\[2\/1\]/, "cover has a fixed ratio");
+  has(plan, /loading="lazy"/, "cover loads lazily");
+  has(plan, /onError=\{\(\) => setFailed\(true\)\}/, "broken cover falls back");
+
+  // Behaviour: examples send once, the form collapses, edit and share never call the AI.
+  has(plan, /if \(controller\.current\) return;\s*const request = value\.trim\(\)/, "one request at a time");
+  has(plan, /const pickExample = \(example: string\) => \{ if \(controller\.current\) return; setText\(example\); void run\(example\); \}/, "an example builds right away, once");
+  has(plan, /aria-disabled=\{loading\} onClick=\{\(\) => pickExample\(example\)\}/, "examples disabled while loading");
+  has(plan, /setSubmitted\(request\); setFormOpen\(false\);/, "form collapses after building");
+  has(plan, /const edit = \(\) => \{ focusInput\.current = true; setError\(""\); setFormOpen\(true\); \}/, "edit reopens without calling the AI");
+  assert.equal(plan.match(/fetch\(/g).length, 1, "a single fetch, in run()");
+  has(plan, /whatsappShareUrl\(outingShareText\(days, window\.location\.origin\)\)/, "WhatsApp link from the promo kit helper");
+  has(plan, /target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" \/>Enviar no WhatsApp/, "share button");
+
+  checkPlanHelpers();
+
   const home = plain(read("components/MyComponents/home/HomeDiscoveryClient.tsx"));
   has(home, /import \{ OutingPlanner \} from "@\/components\/MyComponents\/ai\/OutingPlanner"/, "home imports the planner");
   has(home, /<AiSearchBox [^>]*onClear=\{clearAiSearch\} \/> <OutingPlanner className="order-3 mt-2" \/>/, "planner next to the AI search");
+}
+
+/** Loads the pure helpers of OutingPlanner.tsx: project libs are real, UI packages are stubs. */
+function loadPlanner() {
+  const ts = require("typescript");
+  const cache = new Map();
+  const stub = new Proxy(function stub() { return null; }, { get: (_target, key) => key === "__esModule" ? true : stub });
+  function load(file) {
+    if (cache.has(file)) return cache.get(file).exports;
+    const mod = { exports: {} };
+    cache.set(file, mod);
+    const code = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+    const req = (name) => {
+      if (name.startsWith("@/lib/")) return load(path.join(root, name.slice(2) + ".ts"));
+      if (name.startsWith(".")) return load(path.resolve(path.dirname(file), name + ".ts"));
+      return stub;
+    };
+    new Function("require", "module", "exports", code)(req, mod, mod.exports);
+    return mod.exports;
+  }
+  return load(path.join(root, AI + "OutingPlanner.tsx"));
+}
+
+function checkPlanHelpers() {
+  const ui = loadPlanner();
+  const stop = (over) => ({ id: "a", name: "Samba do Zé", category: "Música", dateLabel: "x", timeLabel: "20:00 às 23:00", place: "Bar do Zé, Campinas", priceLabel: "Gratuito", reason: "Roda ao ar livre", startDay: "2030-12-14", endDay: "2030-12-14", cover: "", ...over });
+
+  // The name appears once: a reason that only repeats it is hidden (accents, case and punctuation ignored).
+  assert.equal(ui.visibleReason(stop({ reason: "SAMBA DO ZE!" })), "");
+  assert.equal(ui.visibleReason(stop({ reason: "  " })), "");
+  assert.equal(ui.visibleReason(stop({ reason: "Roda ao ar livre" })), "Roda ao ar livre");
+  assert.equal(ui.visibleCategory("Outros"), "", "Outros never shows");
+  assert.equal(ui.visibleCategory(" outros "), "");
+  assert.equal(ui.visibleCategory("Música"), "Música");
+
+  // Days: headings in São Paulo's calendar, ranges for several days.
+  assert.equal(ui.dayHeading("2030-12-14"), "SÁB 14 DEZ");
+  assert.equal(ui.dayHeading(""), "Data a confirmar");
+  assert.equal(ui.dayTitle("2030-12-14", "2030-12-14"), "HOJE · SÁB 14 DEZ");
+  assert.equal(ui.dayTitle("2030-12-15", "2030-12-14"), "AMANHÃ · DOM 15 DEZ");
+  assert.equal(ui.dayRange("2030-12-12", "2030-12-14"), "12 a 14 dez");
+  assert.equal(ui.dayRange("2030-11-30", "2030-12-02"), "30 nov a 2 dez");
+  assert.equal(ui.dayRange("2030-12-12", "2030-12-12"), "");
+
+  // Timeline: grouped by start day, a multi-day event appears once, repeated ids are dropped.
+  const days = ui.groupByDay([
+    stop({ id: "late", name: "Domingo", startDay: "2030-12-15", endDay: "2030-12-15", timeLabel: "10:00" }),
+    stop({ id: "fest", name: "Festival", startDay: "2030-12-12", endDay: "2030-12-14", timeLabel: "" }),
+    stop({ id: "night", name: "Sábado à noite", startDay: "2030-12-14", endDay: "2030-12-14", timeLabel: "23:30" }),
+    stop({ id: "noon", name: "Sábado cedo", startDay: "2030-12-14", endDay: "2030-12-14", timeLabel: "12:00" }),
+    stop({ id: "fest", name: "Festival de novo", startDay: "2030-12-13", endDay: "2030-12-14" }),
+  ]);
+  assert.deepEqual(days.map((day) => [day.day, day.stops.map((item) => item.id)]), [["2030-12-12", ["fest"]], ["2030-12-14", ["noon", "night"]], ["2030-12-15", ["late"]]]);
+
+  // Short place: neighborhood and city, or venue and city.
+  assert.equal(ui.shortPlace("R. Barão de Jaguara, 1000 - Centro, Campinas - SP, 13015-001, Brasil"), "Centro, Campinas");
+  assert.equal(ui.shortPlace("Bar do Zé, Campinas"), "Bar do Zé · Campinas");
+  assert.equal(ui.shortPlace("Teatro Castro Mendes, R. Conselheiro Gomide, 62 - Vila Industrial, Campinas - SP, 13035-200"), "Teatro Castro Mendes · Campinas");
+  assert.equal(ui.shortPlace("Campinas - SP"), "Campinas");
+  assert.equal(ui.shortPlace("Rua Doutor Emílio Ribas, 486, Campinas, SP, 13025-141"), "Campinas");
+  assert.equal(ui.shortPlace("Taquaral, Campinas, SP"), "Taquaral · Campinas");
+
+  // WhatsApp: day, time, name and public link, in timeline order; never the typed request.
+  const message = ui.outingShareText(days, "https://events-project-lake.vercel.app/qualquer?x=1");
+  assert.equal(message, [
+    "Bora? Montei este rolê no EventMap:",
+    "", "📅 12 a 14 dez", "*Festival*", "https://events-project-lake.vercel.app/eventos/fest",
+    "", "📅 Sáb 14 dez · 12:00", "*Sábado cedo*", "https://events-project-lake.vercel.app/eventos/noon",
+    "", "📅 Sáb 14 dez · 23:30", "*Sábado à noite*", "https://events-project-lake.vercel.app/eventos/night",
+    "", "📅 Dom 15 dez · 10:00", "*Domingo*", "https://events-project-lake.vercel.app/eventos/late",
+  ].join("\n"));
+  assert.doesNotMatch(ui.outingShareText(days, "javascript:alert(1)"), /javascript|undefined|null/, "invalid origin leaves the link out");
 }
 
 function checkAdmin() {

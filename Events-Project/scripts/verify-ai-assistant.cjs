@@ -137,7 +137,7 @@ function memoryDb(events = []) {
     },
   };
 }
-const event = (over = {}) => ({ id: "e1", status: "PUBLISHED", nome: "Samba do Zé", descricao: "Roda de samba com estacionamento gratuito no local. Crianças entram com os pais.", category: "Música", endereco: "Bar do Zé, Campinas", organizerName: "Zé", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "20:00", endTime: "23:00", isFree: false, priceCents: 3000, ageRating: null, accessibilityInfo: null, participationInfo: null, ...over });
+const event = (over = {}) => ({ id: "e1", status: "PUBLISHED", banner: "", nome: "Samba do Zé", descricao: "Roda de samba com estacionamento gratuito no local. Crianças entram com os pais.", category: "Música", endereco: "Bar do Zé, Campinas", organizerName: "Zé", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "20:00", endTime: "23:00", isFree: false, priceCents: 3000, ageRating: null, accessibilityInfo: null, participationInfo: null, ...over });
 
 // ---------- 3. Pergunte sobre o evento ----------
 section("ask.answers-only-with-a-real-quote", async () => {
@@ -218,6 +218,45 @@ section("plan.real-events-inside-the-request", async () => {
   assert.equal(result.data.stops[1].priceLabel, "A partir de R$ 30,00");
   const sent = calls[0].contents[0].parts[0].text;
   assert.ok(!/98888|Pendente|Já começou/.test(sent));
+});
+
+section("plan.cover-and-sao-paulo-days", async () => {
+  const events = [
+    event({ id: "a", nome: "Com capa", banner: "  https://cdn.example/capa.jpg " }),
+    event({ id: "b", nome: "Sem capa", banner: "", startTime: "10:00", endTime: "12:00" }),
+    event({ id: "c", nome: "Capa perigosa", banner: "javascript:alert(1)", startTime: "14:00", endTime: "15:00" }),
+    // Stored as a UTC instant: 2030-03-10T02:30Z is still Saturday 09/03, 23:30, in São Paulo.
+    event({ id: "d", nome: "Madrugada", dataInicio: "2030-03-10T02:30:00.000Z", dataFim: "2030-03-10T05:00:00.000Z", startTime: null, endTime: null, banner: "/uploads/x.webp" }),
+    event({ id: "e", nome: "Festival", dataInicio: "2030-03-09", dataFim: "2030-03-11", startTime: "16:00", endTime: "17:00" }),
+    event({ id: "p", nome: "Rascunho", status: "PENDING", banner: "https://cdn.example/rascunho.jpg" }),
+  ];
+  const db = memoryDb(events);
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push(JSON.parse(init.body));
+    const text = calls.at(-1).contents[0].parts[0].text;
+    const n = name => Number(text.match(new RegExp("\\[(\\d+)\\] " + name))?.[1] ?? 99);
+    return gemini({ precoMax: 0, soGratis: false, dataDe: "", dataAte: "", entendido: "x", escolhas: ["Com capa", "Sem capa", "Madrugada"].map(x => ({ n: n(x), motivo: x })) });
+  };
+  const result = await assistant.planOuting("k", "rolê de sábado com capa", { db, env: GEMINI, now: () => NOW, fetch });
+  assert.equal(result.ok, true);
+  const byId = Object.fromEntries(result.data.stops.map(s => [s.id, s]));
+  assert.equal(byId.a.cover, "https://cdn.example/capa.jpg", "capa do evento publicado, limpa");
+  assert.equal(byId.b.cover, "", "sem capa: vazio");
+  assert.equal(byId.d.cover, "/uploads/x.webp");
+  assert.equal(byId.d.startDay, "2030-03-09", "23:30 em São Paulo fica no dia certo");
+  assert.equal(byId.d.endDay, "2030-03-10");
+  assert.equal(byId.a.startDay, "2030-03-09");
+  assert.equal(byId.a.endDay, "2030-03-09");
+  const sent = calls[0].contents[0].parts[0].text;
+  assert.ok(!/cdn\.example|uploads|rascunho/i.test(sent), "a capa nunca vai para a IA");
+  assert.ok(!JSON.stringify(result).includes("rascunho"), "capa de rascunho nunca sai");
+
+  const unsafe = await assistant.planOuting("k", "rolê de sábado com capa", { db: memoryDb([events[2], events[4]]), env: GEMINI, now: () => NOW,
+    fetch: net([], gemini({ precoMax: 0, dataDe: "", dataAte: "", entendido: "x", escolhas: [{ n: 1, motivo: "a" }, { n: 2, motivo: "b" }] })) });
+  const map = Object.fromEntries(unsafe.data.stops.map(s => [s.id, s]));
+  assert.equal(map.c.cover, "", "endereço que não é http(s) é descartado");
+  assert.deepEqual([map.e.startDay, map.e.endDay], ["2030-03-09", "2030-03-11"], "evento de vários dias leva o período");
 });
 
 section("plan.unknown-price-is-not-free", async () => {
