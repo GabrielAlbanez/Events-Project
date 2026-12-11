@@ -17,7 +17,13 @@ export interface AssistantDeps { db: PrismaClient; env?: Record<string, string |
 export const VISITOR_AI_OFF = "A ajuda com IA não está disponível agora. Tente mais tarde.";
 export const NOT_INFORMED = "O anúncio não informa isso. Confirme com a organização antes de ir.";
 const NOT_FOUND = "Este evento não está disponível.";
-const NO_OUTING = "Não encontrei eventos que combinem com o pedido. Tente outra data, outro valor ou menos detalhes.";
+const NO_OUTING = "No momento não tem rolê que combine com o pedido. Tente outro tipo de evento, outra data ou outro valor.";
+const NO_OUTING_TIP = "Tente outro tipo de evento, outra data ou outro valor.";
+/** "No momento não tem rolê para “show de rock na sexta”." from what the model understood; the generic message without it. */
+export function noOutingMessage(understood: string): string {
+  const asked = understood.replace(/["“”]/g, "").replace(/[\s.!?…:;,]+$/, "").trim().slice(0, 90).trim();
+  return asked ? `No momento não tem rolê para “${asked}”. ${NO_OUTING_TIP}` : NO_OUTING;
+}
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const plain = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -193,11 +199,12 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
     spent += cost;
     picked.push({ event, reason: restoreAccents(noContacts(str(item.motivo, 140))) });
   }
-  if (!picked.length) return { ok: false, error: NO_OUTING };
+  const understood = restoreAccents(noContacts(str(data.entendido, 120)));
+  if (!picked.length) return { ok: false, error: noOutingMessage(understood) };
   picked.sort((a, b) => a.event.dataInicio.localeCompare(b.event.dataInicio) || (a.event.startTime ?? "99:99").localeCompare(b.event.startTime ?? "99:99"));
   const stops: OutingStop[] = picked.map(({ event, reason }) => {
     const startDay = saoPauloDay(event.dataInicio);
     return { id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason, startDay, endDay: saoPauloDay(event.dataFim) || startDay, cover: normalizeEventImageUrl(event.banner) };
   });
-  return { ok: true, data: { understood: restoreAccents(noContacts(str(data.entendido, 120))), stops } };
+  return { ok: true, data: { understood, stops } };
 }

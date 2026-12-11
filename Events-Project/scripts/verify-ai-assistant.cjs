@@ -265,7 +265,18 @@ section("plan.unknown-price-is-not-free", async () => {
   assert.equal((await run()).data.stops[0].priceLabel, "Valor não informado");
   const free = await run({ soGratis: true });
   assert.equal(free.ok, false, "preço desconhecido não entra em pedido grátis");
-  assert.match(free.error, /Não encontrei/);
+  assert.equal(free.error, "No momento não tem rolê para “x”. Tente outro tipo de evento, outra data ou outro valor.");
+});
+
+section("plan.no-outing-says-what-was-asked", async () => {
+  const db = memoryDb([event({ id: "a", nome: "Balada", category: "Festa" })]);
+  const run = entendido => assistant.planOuting("k", "show de rock na sexta", { db, env: GEMINI, now: () => NOW, fetch: net([], gemini({ precoMax: 0, dataDe: "", dataAte: "", entendido, escolhas: [] })) });
+  assert.deepEqual(await run("Show de rock na sexta."), { ok: false, error: "No momento não tem rolê para “Show de rock na sexta”. Tente outro tipo de evento, outra data ou outro valor." });
+  assert.equal((await run("")).error, "No momento não tem rolê que combine com o pedido. Tente outro tipo de evento, outra data ou outro valor.", "sem o que foi entendido, mensagem genérica");
+  assert.equal((await run("  \"Teatro\" infantil!  ")).error, "No momento não tem rolê para “Teatro infantil”. Tente outro tipo de evento, outra data ou outro valor.", "aspas e pontuação final saem");
+  const contact = (await run("Show do João, me chama no 11 98888-7777")).error;
+  assert.ok(!/98888/.test(contact), "contato nunca volta na mensagem");
+  assert.equal(assistant.noOutingMessage("x".repeat(200)).length < 200, true, "texto entendido é curto");
 });
 
 section("plan.input-limits-and-off", async () => {
