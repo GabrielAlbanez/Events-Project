@@ -205,7 +205,7 @@
 
 /* Regular search under the AI search. Phones fold it behind "Filtros" (never unmounted); larger screens always show it.
    Phones: the panel grows from 0 to its real height (grid rows 0fr -> 1fr), fades and settles from a slight lift,
-   and the 4 controls arrive in sequence. Closed, it is invisible and out of the tab order (visibility + inert). */
+   and the 4 controls arrive in sequence (last one done at ~400 ms: 160 ms delay + 240 ms). Closed, it is invisible and out of the tab order (visibility + inert). */
 .filtersToggle { display:none; }
 @media(max-width:639px) {
   .filtersToggle { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin-top:14px; padding:0 14px 0 15px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:14.5px; font-weight:600; -webkit-tap-highlight-color:transparent; touch-action:manipulation; transition:background-color .25s,border-color .25s,box-shadow .34s cubic-bezier(.2,.8,.2,1),transform .16s cubic-bezier(.2,.8,.2,1); }
@@ -217,20 +217,21 @@
   .filtersChevron { transition:transform .34s cubic-bezier(.2,.8,.2,1); }
   .filtersToggle[aria-expanded="true"] .filtersChevron { transform:rotate(180deg); }
 
-  .heroFilters { --filters-ease:cubic-bezier(.2,.8,.2,1); display:grid; grid-template-rows:0fr; visibility:hidden; transition:grid-template-rows .26s cubic-bezier(.4,0,.2,1),visibility 0s linear .26s; }
+  /* Easings keep the height change under ~31 px per frame at 60 Hz (open) and ~24 px (close), so it never looks like a jump. */
+  .heroFilters { --filters-ease:cubic-bezier(.3,.7,.2,1); --filters-close:cubic-bezier(.4,0,.6,1); display:grid; grid-template-rows:0fr; visibility:hidden; transition:grid-template-rows .26s var(--filters-close),visibility 0s linear .26s; }
   .heroFilters[data-open="true"] { grid-template-rows:1fr; visibility:visible; transition:grid-template-rows .34s var(--filters-ease),visibility 0s; }
-  .heroFiltersInner { min-height:0; overflow:hidden; opacity:0; transform:translate3d(0,-10px,0) scale(.98); transform-origin:50% 0; transition:opacity .18s ease-in,transform .26s cubic-bezier(.4,0,.2,1); }
+  .heroFiltersInner { min-height:0; overflow:hidden; opacity:0; transform:translate3d(0,-10px,0) scale(.98); transform-origin:50% 0; transition:opacity .18s ease-in,transform .26s var(--filters-close); }
   .heroFilters[data-open="true"] .heroFiltersInner { opacity:1; transform:none; transition:opacity .28s ease-out,transform .34s var(--filters-ease); }
   /* Once fully open, the form shadow and focus rings are no longer clipped. */
   .heroFilters[data-settled="true"] .heroFiltersInner { overflow:visible; }
   .heroFiltersInner > form { margin-top:12px; }
   /* Form children: 1 location field, 2 its suggestion list (display:contents, no box), 3 when, 4 category, 5 submit. */
   .heroFiltersInner > form > * { opacity:0; transform:translate3d(0,8px,0); transition:opacity .12s ease-in,transform .12s ease-in; }
-  .heroFilters[data-open="true"] .heroFiltersInner > form > * { opacity:1; transform:none; transition:opacity .26s ease-out var(--filters-delay,0ms),transform .34s var(--filters-ease) var(--filters-delay,0ms); }
-  .heroFiltersInner > form > :nth-child(1) { --filters-delay:60ms; }
-  .heroFiltersInner > form > :nth-child(3) { --filters-delay:110ms; }
-  .heroFiltersInner > form > :nth-child(4) { --filters-delay:160ms; }
-  .heroFiltersInner > form > :nth-child(5) { --filters-delay:210ms; }
+  .heroFilters[data-open="true"] .heroFiltersInner > form > * { opacity:1; transform:none; transition:opacity .2s ease-out var(--filters-delay,0ms),transform .24s var(--filters-ease) var(--filters-delay,0ms); }
+  .heroFiltersInner > form > :nth-child(1) { --filters-delay:40ms; }
+  .heroFiltersInner > form > :nth-child(3) { --filters-delay:80ms; }
+  .heroFiltersInner > form > :nth-child(4) { --filters-delay:120ms; }
+  .heroFiltersInner > form > :nth-child(5) { --filters-delay:160ms; }
 }
 /* Reduced motion: no growth, lift, cascade, spin or press; only a short fade. */
 @media(max-width:639px) and (prefers-reduced-motion:reduce) {
