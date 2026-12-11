@@ -183,11 +183,14 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   const picked = pickOutings(fits, window, now, MAX_STOPS);
   if (picked.length) return { ok: true, data: { understood, stops: picked.map(outingStop) } };
 
-  // "Parecidos": the search's rule, with the asked days and hours (or the next 45 days) as the period.
+  // "Parecidos": the search's own rule. The asked days and hours are a criterion only when the visitor named them, as in
+  // the search; without them the date never counts, so "festa universitária" shows what the search shows (no other theme).
+  const askedWhen = Boolean(read.dates || read.timeFrom || read.timeTo || intent.periodo !== "todos" || intent.dia);
   const period: OutingFilters = { ...NO_FILTERS, dates: window.dates, timeFrom: window.timeFrom, timeTo: window.timeTo };
   const asSearch: SearchIntent = { ...intent, gratis: free, preco: free || !filters.maxCents ? "" : String(filters.maxCents / 100) };
+  const inPeriod = askedWhen ? (row: OutingRow) => pickOutings([row], period, now, 1).length > 0 : undefined;
   // An event that only the search's looser word test accepts ("atlética" → "Atlético") differs in nothing: left out.
-  const similar: OutingSimilar[] = nearMatches(rows, asSearch, cityOf, now, MAX_STOPS + 2, row => pickOutings([row], period, now, 1).length > 0)
+  const similar: OutingSimilar[] = nearMatches(rows, asSearch, cityOf, now, MAX_STOPS + 2, inPeriod)
     .filter(item => item.differences.length > 0).slice(0, MAX_STOPS)
     .map(({ event, differences }) => ({ ...outingStop(event), differences: differences.map(item => differenceLabel(item, event)) }));
   console.warn("ai-plan", "status=empty");

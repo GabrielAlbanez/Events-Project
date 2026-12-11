@@ -53,8 +53,8 @@ const COST: Record<SearchDifference, number> = { data: 1, preco: 1.2, cidade: 1.
 /**
  * Real upcoming events closest to a search with no exact result, best first.
  * Each carries what differs from the request. Events that share nothing with it are left out.
- * `inDates` replaces the period of the intent with the caller's own (always asked): "Achar meu rolê" checks its
- * São Paulo days and times there.
+ * `inDates` replaces the period of the intent with the caller's own and counts as an asked criterion: pass it only when
+ * the visitor named a day or time ("Achar meu rolê" checks its São Paulo days and times there), never as a default.
  */
 export function nearMatches<T extends NearEvent = Evento>(events: readonly T[], intent: SearchIntent, cityOf: (address: string | null | undefined) => string | null | undefined, now = new Date(), limit = 3, inDates?: (event: T) => boolean): NearMatch<T>[] {
   const wantsTopic = Boolean(intent.q || intent.categoria);

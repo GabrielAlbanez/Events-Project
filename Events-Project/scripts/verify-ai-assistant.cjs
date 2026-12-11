@@ -242,30 +242,59 @@ section("plan.university-weekend-uses-the-search-and-never-guesses-by-name", asy
   assert.equal(calls.length, 0);
 });
 
-section("plan.university-party-without-one-says-so-and-shows-parecidos", async () => {
-  // Production on 11 Dec 2026: no university party, only the Gambá Tchau Semestre (R$ 20) and others.
-  const at = new Date("2030-03-08T04:30:00Z"); // Friday 01:30 in São Paulo
-  const events = [
-    event({ id: "gamba", nome: "Gambá Tchau Semestre", category: "Outros", descricao: "Encerramento do ano no bar.", dataInicio: "2030-03-08", dataFim: "2030-03-09", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
-    event({ ...CAFE, dataInicio: "2030-03-09", dataFim: "2030-03-09" }),
-    event({ id: "pinte", nome: "Pegue e Pinte", category: "Cultura", descricao: "Pintura em cerâmica.", startTime: "15:00", endTime: "18:00", priceCents: 4000 }),
-  ];
+// Production on 11 Dec 2026: no university party, only the Gambá Tchau Semestre (R$ 20) and others.
+const UNI_AT = new Date("2030-03-08T04:30:00Z"); // Friday 01:30 in São Paulo
+const uniEvents = () => [
+  event({ id: "gamba", nome: "Gambá Tchau Semestre", category: "Outros", descricao: "Encerramento do ano no bar.", dataInicio: "2030-03-08", dataFim: "2030-03-09", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
+  event({ ...CAFE, dataInicio: "2030-03-09", dataFim: "2030-03-09" }),
+  event({ id: "pinte", nome: "Pegue e Pinte", category: "Cultura", descricao: "Pintura em cerâmica.", startTime: "15:00", endTime: "18:00", priceCents: 4000 }),
+];
+const similarOf = result => result.data.similar.map(item => [item.id, item.differences]);
+
+section("plan.university-party-without-date-shows-what-the-search-shows", async () => {
+  const events = uniEvents();
   const calls = [];
-  const deps = { db: memoryDb(events), env: GEMINI, now: () => at, fetch: spy(calls, {}) };
+  const deps = { db: memoryDb(events), env: GEMINI, now: () => UNI_AT, fetch: spy(calls, {}) };
   const party = await assistant.planOuting("k", "Festa universitária", deps);
   assert.equal(party.ok, true);
   assert.deepEqual(party.data.stops, [], "nunca \"Achamos 1 opção\" com o evento errado");
   assert.equal(party.data.message, "Não achei festa universitária nos próximos dias.");
   assert.equal(party.data.understood, "Festa universitária");
-  assert.deepEqual(party.data.similar.map(item => [item.id, item.differences]), [["gamba", ["outro tema"]], ["cafe", ["outro tema"]], ["pinte", ["outro tema"]]]);
-  assert.equal(party.data.similar[0].priceLabel, "A partir de R$ 20,00", "parecido leva o próprio preço");
+  // The main search, with the same text, shows nothing: no "Parecidos" of another theme here either.
+  const search = await load("lib/ai/service.ts").searchWithAi("k", "Festa universitária", [], { db: memoryDb([]), now: () => UNI_AT });
+  assert.deepEqual([search.data.q, search.data.termos.includes("atlética"), search.data.periodo, search.data.dia], ["universitária", true, "todos", ""]);
+  const main = load("lib/ai/searchMatch.ts").nearMatches(events, search.data, () => "Campinas", UNI_AT, 3);
+  assert.deepEqual(main, [], "a busca principal não mostra parecidos");
+  assert.deepEqual(similarOf(party), [], "sem dia nem período: o rolê mostra o mesmo que a busca (sem Parecidos de outro tema)");
+  // A price is still a criterion of its own: the Gambá (R$ 20) differs only in the theme.
   const cheap = await assistant.planOuting("k", "festa universitária hoje até 30 reais", deps);
   assert.equal(cheap.data.message, "Não achei festa universitária até R$ 30 hoje.");
-  assert.deepEqual(cheap.data.similar.map(item => [item.id, item.differences]), [["gamba", ["outro tema"]]], "mesmo resultado da busca principal");
+  assert.deepEqual(similarOf(cheap), [["gamba", ["outro tema"]]], "mesmo resultado da busca principal");
+  assert.equal(cheap.data.similar[0].priceLabel, "A partir de R$ 20,00", "parecido leva o próprio preço");
   assert.equal(calls.length, 0, "a leitura local da busca já entende: nenhuma chamada de IA");
-  // The main search reads the same request the same way.
-  const search = await load("lib/ai/service.ts").searchWithAi("k", "Festa universitária", [], { db: memoryDb([]), now: () => at });
-  assert.deepEqual([search.data.q, search.data.termos.includes("atlética")], ["universitária", true]);
+});
+
+section("plan.university-party-saturday-shows-only-real-saturday-events", async () => {
+  const party = over => event({ category: "Festa", descricao: "Festa da Atlética, aberta a universitários.", priceCents: 2500, ...over });
+  const events = [
+    ...uniEvents(),
+    // Friday night until Saturday 03:00: a Friday party, not a Saturday one.
+    party({ id: "sexta", nome: "Festa universitária de sexta", dataInicio: "2030-03-08", dataFim: "2030-03-09", startTime: "22:00", endTime: "03:00" }),
+    party({ id: "sabado", nome: "Festa universitária de sábado", dataInicio: "2030-03-09", dataFim: "2030-03-10", startTime: "22:00", endTime: "04:00" }),
+    party({ id: "domingo", nome: "Festa universitária de domingo", dataInicio: "2030-03-10", dataFim: "2030-03-10", startTime: "16:00", endTime: "22:00" }),
+  ];
+  const calls = [];
+  const deps = { db: memoryDb(events), env: GEMINI, now: () => UNI_AT, fetch: spy(calls, {}) };
+  const found = await assistant.planOuting("k", "festa universitária sábado", deps);
+  assert.equal(found.ok, true);
+  assert.deepEqual(ids(found), ["sabado"], "só a festa real de sábado, nunca a de sexta à noite nem a de domingo");
+
+  // Without a Saturday party: "Parecidos" only with events that really happen on Saturday (the Gambá is Friday night).
+  const none = await assistant.planOuting("k", "festa universitária sábado", { ...deps, db: memoryDb(uniEvents()) });
+  assert.deepEqual(none.data.stops, []);
+  assert.deepEqual(similarOf(none).map(([id]) => id).sort(), ["cafe", "pinte"], "só eventos reais de sábado");
+  assert.ok(similarOf(none).every(([, differences]) => differences.join() === "outro tema"));
+  assert.equal(calls.length, 0, "a leitura local da busca já entende: nenhuma chamada de IA");
 });
 
 section("plan.show-today-includes-what-is-still-on", async () => {
