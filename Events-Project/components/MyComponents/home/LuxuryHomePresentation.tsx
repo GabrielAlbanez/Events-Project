@@ -133,6 +133,18 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
   const [ownFiltersOpen, setOwnFiltersOpen] = useState(false);
   const heroFiltersOpen = filtersOpen ?? ownFiltersOpen;
   const setHeroFiltersOpen = onFiltersOpenChange ?? setOwnFiltersOpen;
+  /** Phones (<640px) fold the hero form; only there is the closed form made inert (read after mount, so SSR markup matches). */
+  const [phone, setPhone] = useState(false);
+  /** The unfold animation finished: the form may draw its shadow outside the clipped panel. */
+  const [filtersSettled, setFiltersSettled] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  useEffect(() => { if (!heroFiltersOpen) setFiltersSettled(false); }, [heroFiltersOpen]);
   const sectionRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const ticketStack = useRef<HTMLDivElement>(null);
@@ -217,7 +229,7 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
         {/* Phones: the form folds behind "Filtros" (hidden with CSS, never unmounted, so typed values and the map consent stay). */}
         <div data-intro-step="search">
           <button type="button" className={styles.filtersToggle} aria-expanded={heroFiltersOpen} aria-controls="home-hero-filters" onClick={() => setHeroFiltersOpen(!heroFiltersOpen)}><SlidersHorizontal size={17} aria-hidden="true" />Filtros<ChevronDown size={17} aria-hidden="true" className={styles.filtersChevron} /></button>
-          <div id="home-hero-filters" className={styles.heroFilters} data-open={heroFiltersOpen}><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div>
+          <div id="home-hero-filters" className={styles.heroFilters} data-open={heroFiltersOpen} data-settled={heroFiltersOpen && filtersSettled} inert={phone && !heroFiltersOpen} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === "grid-template-rows") setFiltersSettled(heroFiltersOpen); }}><div className={styles.heroFiltersInner}><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div></div>
         </div>
         <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
       </div>
