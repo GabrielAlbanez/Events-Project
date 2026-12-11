@@ -496,11 +496,12 @@ test("tags.remove-filters-without-the-ai", () => {
   // Celular: formulário recolhido atrás de "Filtros" (escondido por CSS, nunca desmontado).
   const lux = read("components/MyComponents/home/LuxuryHomePresentation.tsx");
   assert.match(lux, /aria-expanded=\{heroFiltersOpen\} aria-controls="home-hero-filters"/);
-  assert.match(lux, /<div id="home-hero-filters" className=\{styles\.heroFilters\} data-open=\{heroFiltersOpen\}><HeroSearch /);
+  assert.match(lux, /<div id="home-hero-filters" className=\{styles\.heroFilters\} data-open=\{heroFiltersOpen\} data-settled=\{heroFiltersOpen && filtersSettled\} inert=\{phone && !heroFiltersOpen\}.*?><div className=\{styles\.heroFiltersInner\}><HeroSearch /, "painel recolhido fica inert só no celular");
   const css = read("components/MyComponents/home/LuxuryHome.module.css");
   const mobile = css.slice(css.lastIndexOf(".filtersToggle { display:none; }"));
   assert.match(mobile, /^\.filtersToggle \{ display:none; \}\n@media\(max-width:639px\) \{[^}]*\.filtersToggle \{ display:inline-flex;[^}]*min-height:44px/, "botão só no celular, alvo de 44px");
-  assert.match(mobile, /@media\(max-width:639px\) \{[\s\S]*\.heroFilters\[data-open="false"\] \{ display:none; \}[\s\S]*?\n\}/, "recolhido só abaixo de 640px");
+  assert.match(mobile, /@media\(max-width:639px\) \{[\s\S]*?\.heroFilters \{[^}]*grid-template-rows:0fr; visibility:hidden;[\s\S]*?\.heroFilters\[data-open="true"\] \{ grid-template-rows:1fr; visibility:visible;[\s\S]*?\n\}/, "recolhido (altura 0 e invisível) só abaixo de 640px");
+  assert.match(mobile, /@media\(max-width:639px\) and \(prefers-reduced-motion:reduce\) \{[\s\S]*\.heroFilters,\.heroFilters\[data-open="true"\] \{ transition:none; \}/, "sem animação de altura com movimento reduzido");
   assert.match(home, /document\.querySelector<HTMLElement>\("#home-hero-filters input, #home-hero-filters button"\)/, "+ filtro foca o primeiro campo");
 });
 
