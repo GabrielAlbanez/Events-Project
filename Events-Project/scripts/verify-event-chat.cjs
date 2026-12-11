@@ -37,6 +37,7 @@ async function run() {
     user: { findUnique: async () => alive ? { id: userId, role } : null },
     events: { findUnique: async args => args.where.id === eventId ? { id: eventId, nome: "Festa", userId: ownerId, status: eventStatus } : null },
     eventRegistration: { findUnique: async args => { assert.equal(args.where.eventId_userId.eventId, eventId); return status ? { status } : null; } },
+    communityTeamMember: { findMany: async args => { assert.equal(args.where.eventId, eventId); return []; } },
     communitySignal: { create: async args => { assert.equal(args.data.room, `chat:${eventId}`); signals++; } },
     eventChatMessage: {
       findUnique: async args => { const key = args.where.eventId_authorId_clientId; return messages.find(m => m.eventId === key.eventId && m.authorId === key.authorId && m.clientId === key.clientId) || null; },

@@ -242,7 +242,7 @@ export function EventChatView({ eventId, chat, realtime, suggestReplies = false,
 
       <section className={styles.conversation} aria-label="Conversa dos participantes">
 
-        <ChatHeader name={chat.event?.name ?? (privateMode ? "Conversa privada" : "Chat do evento")} image={chat.event?.partnerImage} status={headerStatus} tone={statusTone} typing={typingVisible} back={single || listSlot ? undefined : () => setConversationOpen(false)} backLink={headerBack} action={chat.denied ? undefined : headerAction} badge={headerBadge} />
+        <ChatHeader name={chat.event?.name ?? (privateMode ? "Conversa privada" : "Chat do evento")} image={chat.event?.partnerImage} cover={privateMode ? undefined : chat.event?.image} status={headerStatus} tone={statusTone} typing={typingVisible} back={single || listSlot ? undefined : () => setConversationOpen(false)} backLink={headerBack} action={chat.denied ? undefined : headerAction} badge={headerBadge} />
 
         {/* Phones: the "Match em…" badge leaves the crowded header for a thin full-width strip (44px tap target). */}
         {headerBadge && <div className={styles.badgeStrip}>{headerBadge}</div>}
