@@ -11,7 +11,7 @@ import { eventCommunityAccess as access } from "./access";
 import { communityEntries } from "./entries";
 import { handleAnnouncement } from "./announcements";
 import { handleQueue, queueState } from "./queues";
-import { notifyCommunityUser, notifyQuestionAnswer, notifyTaskHelp } from "./notifications";
+import { notifyCommunityUser, notifyQuestionAnswer, notifyQuestionAsked, notifyTaskHelp } from "./notifications";
 async function feedbackEligible(db: Prisma.TransactionClient, event: Awaited<ReturnType<typeof access>>["event"], actor: Actor | null) {
   const end = eventInstant(event.dataFim, event.endTime, event.timezone, "23:59");
   if (!actor || !["PUBLISHED", "ENDED"].includes(event.status) || !end || end > new Date()) return false;
@@ -63,7 +63,7 @@ export async function mutateEvent(eventId: string, actor: Actor, action: Communi
       return;
     }
     switch (action.action) {
-      case "question.ask": await create("question", { text: action.text, answer: "", highlighted: false }); break;
+      case "question.ask": await create("question", { text: action.text, answer: "", highlighted: false }); await notifyQuestionAsked(tx, eventId, event.nome, event.userId, actor.id, action.text); break;
       case "question.answer": { const question = await entry(action.id, "question"); await update(action.id, "question", { answer: action.answer, highlighted: action.highlighted }); if (question.authorId !== actor.id) await notifyQuestionAnswer(tx, eventId, question.authorId, string(question.data.answer), action.answer); break; }
       case "poll.create": await create("poll", { title: action.title, options: action.options, closed: false }); break;
       case "poll.close": await update(action.id, "poll", { closed: true }); break;
