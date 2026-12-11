@@ -60,7 +60,7 @@
 .messageLine { display: flex; gap: 8px; align-items: flex-end; }
 .ownLine { flex-direction: row-reverse; }
 .sequenceStart { margin-top: 10px; }
-.authorAvatar, .avatarSpacer { width: 28px; flex-shrink: 0; }
+.authorAvatar, .avatarSpacer { width: 32px; height: 32px; flex-shrink: 0; }
 /* Bubbles: 20px corners; inside a group the sender-side corners tighten and the last bubble carries the tail corner. */
 .bubble { position: relative; max-width: min(78%, 560px); padding: 8px 13px 6px; border-radius: var(--chat-radius); box-shadow: var(--chat-shadow); display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 10px; min-width: 0; }
 .bubble > :not(.messageText):not(.metadata) { flex-basis: 100%; }
@@ -80,7 +80,9 @@
 .messageText { font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .messageText a { color: hsl(var(--brand)); text-decoration: underline; text-underline-offset: 2px; border-radius: 4px; }
 .messageText a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.author { font-size: 12px; font-weight: 650; color: hsl(var(--brand)); margin-bottom: 2px; }
+.author { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 650; color: hsl(var(--brand)); margin-bottom: 2px; }
+.authorName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roleBadge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 650; line-height: 14px; letter-spacing: .01em; color: hsl(var(--brand)); background: hsl(var(--primary) / .12); }
 .metadata { display: inline-flex; margin-left: auto; gap: 3px; align-items: center; color: var(--chat-muted); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 16px; min-height: 16px; transform: translateY(2px); }
 .metadata > span { display: inline-flex; }
 .metadata .read { color: hsl(var(--brand)); }
