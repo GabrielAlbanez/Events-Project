@@ -1,9 +1,10 @@
 import { findSearchDay, saoPauloDay } from "./searchDay";
 
 /**
- * "Achar meu rolê": what the visitor asked (type, day, time, price), read in code, and the checks every event must pass.
- * Pure: no database, network or AI. Days and times are São Paulo's (the server runs in UTC), so they are computed
- * again on every request from the given clock.
+ * "Achar meu rolê": what the visitor asked (day, time, price), read in code, and the checks every event must pass.
+ * The subject (type of event) and the city are read by the AI search (searchWithAi) and checked with its own rules;
+ * the types below only name the subject in the words shown. Pure: no database, network or AI. Days and times are
+ * São Paulo's (the server runs in UTC), so they are computed again on every request from the given clock.
  */
 
 export type OutingKind = "universitario" | "show" | "festa" | "infantil" | "gastronomia";
@@ -26,7 +27,7 @@ export interface OutingFilters {
   kinds: OutingKind[];
   /** Type outside the table (read by the AI): folded words, at least one must appear. */
   terms: string[];
-  /** Label of that type ("Teatro"), "" without one. */
+  /** Label of the subject ("Teatro"), "" without one. Alone (no kinds or terms) it is only shown, never checked. */
   typeLabel: string;
   dates: OutingDates | null;
   /** HH:MM compared with the start time; "" = no bound. */
@@ -197,6 +198,8 @@ const PRICES = [
   /(?:r\$|\brs)\s*(\d{1,3}(?:\.\d{3})+|\d{1,4})(?:,(\d{1,2})|(?<!\.\d{3})\.(\d{1,2}))?(?!\d)/,
   /\b(\d{1,3}(?:\.\d{3})+|\d{1,4})(?:,(\d{1,2})|(?<!\.\d{3})\.(\d{1,2}))?\s*(?:reais|real|conto|contos|pila|pilas)\b/,
 ];
+const NOON = /\bmeio[\s-]dia\b/g;
+const MIDNIGHT = /(?:\b(?:depois|antes)\s+d[ao]\s+|\ba\s+partir\s+d[ao]\s+|\bate\s+(?:a\s+)?)?\bmeia[\s-]noite\b/g;
 const PERIODS: Record<string, [string, string]> = { manha: ["05:00", "11:59"], tarde: ["12:00", "17:59"], noite: ["18:00", ""] };
 
 const clockOf = (hour: string, minute = "0") => {
@@ -210,8 +213,7 @@ const fromMinutes = (value: number) => `${String(Math.floor(value / 60)).padStar
 export function readOutingRequest(request: string, now: Date): OutingRead {
   const today = saoPauloDay(now);
   // "meio-dia" is 12h; "meia-noite" ("depois da meia-noite", "até meia-noite") sets no useful bound and is dropped.
-  let low = strip(request).replace(/\bmeio[\s-]dia\b/g, "12h")
-    .replace(/(?:\b(?:depois|antes)\s+d[ao]\s+|\ba\s+partir\s+d[ao]\s+|\bate\s+(?:a\s+)?)?\bmeia[\s-]noite\b/g, " ");
+  let low = strip(request).replace(NOON, "12h").replace(MIDNIGHT, " ");
   const cut = (match: RegExpExecArray) => { low = low.slice(0, match.index) + " ".repeat(match[0].length) + low.slice(match.index + match[0].length); };
 
   let after = "", before = "";
@@ -281,6 +283,52 @@ export function readOutingRequest(request: string, now: Date): OutingRead {
 
   const unread = text.split(" ").some(word => word.length > 1 && !STOP.has(word));
   return { filters: { ...NO_FILTERS, kinds, terms, typeLabel, dates, timeFrom, timeTo, maxCents, free }, unread };
+}
+
+/**
+ * The request without the hours read above ("depois das 22h", "até as 23h", "às 21h", "meio-dia"), so the AI search
+ * only gets the words it reads: an hour alone would cost an AI call for nothing. The rest of the text is kept as typed.
+ */
+export function withoutClockWords(request: string): string {
+  const source = request.normalize("NFC");
+  let low = strip(source);
+  // Letters that change length without accents (rare): the search reads the whole request.
+  if (low.length !== source.length) return request.trim();
+  const cuts: Array<[number, number]> = [];
+  const blank = (from: number, to: number) => { cuts.push([from, to]); low = low.slice(0, from) + " ".repeat(to - from) + low.slice(to); };
+  const cut = (match: RegExpExecArray | null) => { if (match) blank(match.index, match.index + match[0].length); return Boolean(match); };
+  // Same reading as readOutingRequest: "meia-noite" sets no bound and goes with its preposition; "meio-dia" is 12h.
+  for (const match of [...low.matchAll(MIDNIGHT)]) blank(match.index ?? 0, (match.index ?? 0) + match[0].length);
+  const noons = [...low.matchAll(NOON)].map(match => [match.index ?? 0, (match.index ?? 0) + match[0].length] as [number, number]);
+  // Padded to the same length, so every position still points at the typed text.
+  low = low.replace(NOON, match => "12h".padEnd(match.length, " "));
+  const after = cut(AFTER.exec(low));
+  const before = cut(BEFORE.exec(low) ?? BEFORE_BARE.exec(low));
+  if (!after && !before) {
+    // Prices stay for the search, but "até 50" is never read as an hour.
+    let rest = low;
+    for (const pattern of PRICES) { const match = pattern.exec(rest); if (match) { rest = rest.slice(0, match.index) + " ".repeat(match[0].length) + rest.slice(match.index + match[0].length); break; } }
+    const at = AT.exec(rest);
+    if (at) blank(at.index, at.index + at[0].length);
+  }
+  // A cut "12h" takes the whole "meio-dia" with it.
+  for (const [from, to] of noons) if (cuts.some(([start, end]) => start <= from && end > from)) cuts.push([from, to]);
+  let kept = "";
+  for (let index = 0; index < source.length; index++) kept += cuts.some(([from, to]) => index >= from && index < to) ? " " : source[index];
+  return kept.replace(/\s+/g, " ").trim();
+}
+
+/** Days of a period read by the AI search ("hoje", "fim-de-semana", "mes" or one asked day), in São Paulo. */
+export function datesFromSearch(periodo: string, dia: string | undefined, now: Date): OutingDates | null {
+  const today = saoPauloDay(now);
+  if (dia && isRealDay(dia) && dia >= today) return oneDay(dia, today);
+  if (periodo === "hoje") return oneDay(today, today);
+  if (periodo === "fim-de-semana") return weekend(today, false);
+  if (periodo === "mes") {
+    const last = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
+    return { from: today, to: last, fromClock: "", kind: "month", next: false, text: "neste mês" };
+  }
+  return null;
 }
 
 /** Fills only what the code did not read; the code always wins. Invalid AI values are ignored. */
@@ -433,8 +481,8 @@ function kindsLabel(filters: OutingFilters): string {
   if (universityParty(filters.kinds)) return "Festa universitária";
   return filters.kinds.length ? capitalize(joined(filters.kinds.map((kind, index) => (index ? KINDS[kind].label.toLocaleLowerCase("pt-BR") : KINDS[kind].label)))) : "";
 }
-/** "Show de samba", "Universitário", "Teatro". */
-function typeLabel(filters: OutingFilters): string {
+/** "Show de samba", "Festa universitária", "Teatro": the subject in the visitor's words, "" without one. */
+export function typeLabel(filters: OutingFilters): string {
   const kinds = kindsLabel(filters);
   if (kinds && filters.typeLabel) return `${kinds} de ${lowerLabel(filters.typeLabel)}`;
   return kinds || filters.typeLabel;
@@ -464,9 +512,10 @@ function datesLabel(dates: OutingDates | null, today: string): string {
   return dates.from === dates.to ? shortDay(dates.from) : `${shortDay(dates.from)} a ${shortDay(dates.to)}`;
 }
 
-/** "Universitário · sáb 12 e dom 13 · até R$ 40", built from the filters actually applied. */
-export function describeOuting(filters: OutingFilters, now: Date): string {
-  const parts = [typeLabel(filters), datesLabel(filters.dates, saoPauloDay(now)), timeLabel(filters), priceLabel(filters)].filter(Boolean);
+/** "Universitário · Campinas, SP · sáb 12 e dom 13 · até R$ 40", built from the filters actually applied. */
+export function describeOuting(filters: OutingFilters, now: Date, city = ""): string {
+  // "Campinas, SP" → "Campinas".
+  const parts = [typeLabel(filters), city.split(",")[0].trim(), datesLabel(filters.dates, saoPauloDay(now)), timeLabel(filters), priceLabel(filters)].filter(Boolean);
   return parts.length ? parts.join(" · ") : "busca ampla, próximos eventos";
 }
 
@@ -484,12 +533,14 @@ function periodPhrase(dates: OutingDates | null, today: string): string {
   return `de ${shortDay(dates.from)} a ${shortDay(dates.to)}`;
 }
 
-/** "Não achei evento universitário neste fim de semana." */
-export function emptyOutingMessage(filters: OutingFilters, now: Date): string {
+/** "Não achei festa universitária até R$ 30 em Campinas neste fim de semana." */
+export function emptyOutingMessage(filters: OutingFilters, now: Date, city = ""): string {
   const kinds = universityParty(filters.kinds) ? "festa universitária" : joined(filters.kinds.map(kind => KINDS[kind].noun));
-  const label = filters.terms.length ? lowerLabel(filters.typeLabel) : "";
+  const label = filters.terms.length || !filters.kinds.length ? lowerLabel(filters.typeLabel) : "";
   const subject = kinds && label ? `${kinds} de ${label}` : kinds || label || "eventos";
-  return `Não achei ${[subject, priceLabel(filters), timeLabel(filters), periodPhrase(filters.dates, saoPauloDay(now))].filter(Boolean).join(" ")}.`;
+  // "Campinas, SP" → "em Campinas".
+  const place = city ? `em ${city.split(",")[0].trim()}` : "";
+  return `Não achei ${[subject, priceLabel(filters), timeLabel(filters), place, periodPhrase(filters.dates, saoPauloDay(now))].filter(Boolean).join(" ")}.`;
 }
 
 /**

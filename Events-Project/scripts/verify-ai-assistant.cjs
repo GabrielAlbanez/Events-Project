@@ -115,9 +115,15 @@ section("usage.store-and-report", async () => {
 
 // ---------- banco falso ----------
 function memoryDb(events = []) {
-  const tokens = [], answers = [];
+  const tokens = [], answers = [], searches = new Map();
   return {
-    tokens, answers,
+    tokens, answers, searches,
+    aiSearchCache: {
+      findUnique: async ({ where }) => searches.get(where.key) ?? null,
+      upsert: async ({ where, create, update }) => { searches.set(where.key, { ...(searches.get(where.key) ?? create), ...("intent" in update ? update : {}) }); },
+      update: async () => ({}),
+      deleteMany: async () => ({ count: 0 }),
+    },
     verificationToken: {
       count: async ({ where }) => tokens.filter(t => t.identifier === where.identifier).length,
       create: async ({ data }) => { tokens.push(data); return data; },
@@ -200,14 +206,16 @@ const spy = (calls, reply) => async (url, init) => { calls.push(init.body); retu
 const AI_FILTERS = { tipo: "", termos: [], dataDe: "", dataAte: "", horaDe: "", horaAte: "", precoMax: 0, soGratis: false };
 const CAFE = { id: "cafe", nome: "Café com Empreendedoras RME Campinas - Icamp", category: "Negócios", descricao: "Encontro de empreendedoras para networking e troca de experiências. Café da manhã incluso.", dataInicio: "2030-03-09", dataFim: "2030-03-09", startTime: "09:00", endTime: "11:00", isFree: true, priceCents: 0, endereco: "Icamp, Campinas" };
 
-section("plan.university-weekend-never-returns-the-cafe", async () => {
+section("plan.university-weekend-uses-the-search-and-never-guesses-by-name", async () => {
   const events = [
     event(CAFE),
     event({ id: "calourada", nome: "Calourada Unicamp 2030", category: "Festa", descricao: "Recepção dos calouros.", startTime: "22:00", endTime: "04:00", priceCents: 3500 }),
     // Only the description says it is a university event.
     event({ id: "engenharia", nome: "Noite da Engenharia", category: "Outros", descricao: "Festa da Atlética de engenharia, aberta a todos os universitários.", startTime: "23:00", endTime: "03:00", priceCents: 4000 }),
     // Friday from 18:00 is weekend; overnight until Saturday 01:00.
-    event({ id: "tchau", nome: "Tchau Semestre PUC", category: "Festa", descricao: "Última festa do semestre.", dataInicio: "2030-03-08", dataFim: "2030-03-08", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
+    event({ id: "tchau", nome: "Tchau Semestre PUC", category: "Festa", descricao: "Última festa do semestre, da Atlética.", dataInicio: "2030-03-08", dataFim: "2030-03-08", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
+    // "Tchau Semestre" in the name alone no longer makes it a university event (Gambá, Dec 2026).
+    event({ id: "gamba", nome: "Gambá Tchau Semestre", category: "Outros", descricao: "Encerramento do ano no bar.", dataInicio: "2030-03-08", dataFim: "2030-03-09", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
     event({ id: "atletico", nome: "Jogo do Atlético", category: "Esporte", descricao: "Telão para o jogo do Atlético.", startTime: "16:00", endTime: "18:00" }),
     event({ id: "quinta", nome: "Calourada de quinta", dataInicio: "2030-03-07", dataFim: "2030-03-07", startTime: "22:00", endTime: "03:00" }),
     event({ id: "tarde", nome: "Intercursos da tarde", dataInicio: "2030-03-08", dataFim: "2030-03-08", startTime: "14:00", endTime: "17:00" }),
@@ -218,17 +226,46 @@ section("plan.university-weekend-never-returns-the-cafe", async () => {
   assert.equal(result.ok, true);
   assert.deepEqual(ids(result), ["tchau", "calourada", "engenharia"], "só universitários, de sexta 18h a domingo, em ordem");
   assert.ok(!JSON.stringify(result).includes("Empreendedoras"), "o Café nunca aparece");
+  assert.ok(!ids(result).includes("gamba"), "nome parecido com festa universitária não basta");
   assert.equal(result.data.understood, "Universitário · sex 8 à noite, sáb 9 e dom 10");
   assert.ok(result.data.stops.every(stop => stop.reason === ""), "nenhum motivo inventado");
   assert.equal(calls.length, 0, "pedido lido no código: sem IA");
   // Without the AI configured the same request still works.
   assert.deepEqual(ids(await assistant.planOuting("k", "Eventos universitários no final de semana", { ...deps, env: {} })), ["tchau", "calourada", "engenharia"]);
 
-  const none = await assistant.planOuting("k", "Eventos universitários no final de semana", { ...deps, db: memoryDb([event(CAFE), events[4]]) });
+  const none = await assistant.planOuting("k", "Eventos universitários no final de semana", { ...deps, db: memoryDb([event(CAFE), events[4], events[5]]) });
   assert.equal(none.ok, true);
   assert.deepEqual(none.data.stops, [], "sem universitário: lista vazia, nunca o Café");
   assert.equal(none.data.message, "Não achei evento universitário neste fim de semana.");
-  assert.deepEqual(none.data.suggestions, [{ label: "Ver tudo neste período", text: "Eventos neste fim de semana" }], "\"próximas datas\" sairia vazio e não aparece");
+  // "Parecidos": the main search's rule, each with what differs; the Atlético game shares nothing and stays out.
+  assert.deepEqual(none.data.similar.map(item => [item.id, item.differences]), [["gamba", ["outro tema"]], ["cafe", ["outro tema"]]]);
+  assert.equal(calls.length, 0);
+});
+
+section("plan.university-party-without-one-says-so-and-shows-parecidos", async () => {
+  // Production on 11 Dec 2026: no university party, only the Gambá Tchau Semestre (R$ 20) and others.
+  const at = new Date("2030-03-08T04:30:00Z"); // Friday 01:30 in São Paulo
+  const events = [
+    event({ id: "gamba", nome: "Gambá Tchau Semestre", category: "Outros", descricao: "Encerramento do ano no bar.", dataInicio: "2030-03-08", dataFim: "2030-03-09", startTime: "18:00", endTime: "01:00", priceCents: 2000 }),
+    event({ ...CAFE, dataInicio: "2030-03-09", dataFim: "2030-03-09" }),
+    event({ id: "pinte", nome: "Pegue e Pinte", category: "Cultura", descricao: "Pintura em cerâmica.", startTime: "15:00", endTime: "18:00", priceCents: 4000 }),
+  ];
+  const calls = [];
+  const deps = { db: memoryDb(events), env: GEMINI, now: () => at, fetch: spy(calls, {}) };
+  const party = await assistant.planOuting("k", "Festa universitária", deps);
+  assert.equal(party.ok, true);
+  assert.deepEqual(party.data.stops, [], "nunca \"Achamos 1 opção\" com o evento errado");
+  assert.equal(party.data.message, "Não achei festa universitária nos próximos dias.");
+  assert.equal(party.data.understood, "Festa universitária");
+  assert.deepEqual(party.data.similar.map(item => [item.id, item.differences]), [["gamba", ["outro tema"]], ["cafe", ["outro tema"]], ["pinte", ["outro tema"]]]);
+  assert.equal(party.data.similar[0].priceLabel, "A partir de R$ 20,00", "parecido leva o próprio preço");
+  const cheap = await assistant.planOuting("k", "festa universitária hoje até 30 reais", deps);
+  assert.equal(cheap.data.message, "Não achei festa universitária até R$ 30 hoje.");
+  assert.deepEqual(cheap.data.similar.map(item => [item.id, item.differences]), [["gamba", ["outro tema"]]], "mesmo resultado da busca principal");
+  assert.equal(calls.length, 0, "a leitura local da busca já entende: nenhuma chamada de IA");
+  // The main search reads the same request the same way.
+  const search = await load("lib/ai/service.ts").searchWithAi("k", "Festa universitária", [], { db: memoryDb([]), now: () => at });
+  assert.deepEqual([search.data.q, search.data.termos.includes("atlética")], ["universitária", true]);
 });
 
 section("plan.show-today-includes-what-is-still-on", async () => {
@@ -283,6 +320,9 @@ section("plan.free-and-max-price-never-guess-unknown-prices", async () => {
   const free = await assistant.planOuting("k", "Algo grátis no fim de semana", deps);
   assert.deepEqual(ids(free), ["cafe"], "grátis: só isFree, nunca preço desconhecido, sexta só a partir das 18h");
   assert.equal(free.data.understood, "sex 8 à noite, sáb 9 e dom 10 · grátis");
+  const city = await assistant.planOuting("k", "algo grátis em Campinas", deps);
+  assert.equal(city.data.understood, "Campinas · grátis", "cidade lida pela busca principal");
+  assert.ok(city.data.stops.every(stop => stop.priceLabel === "Gratuito"), "grátis vale para cada evento");
 
   const sat = [
     event({ id: "r45", nome: "Samba R$ 45", priceCents: 4500, startTime: "20:00", endTime: "23:00" }),
@@ -319,35 +359,54 @@ section("plan.loose-request-shows-the-next-events-without-ai", async () => {
   assert.equal(calls.length, 0);
 });
 
-section("plan.ai-only-reads-unknown-words-and-never-sees-events", async () => {
+/** A reply of the home search AI (features.searchIntent). */
+const SEARCH_AI = over => ({ escopo: "eventos", periodo: "todos", categoria: "", cidade: "", q: "", termos: [], gratis: false, precoMax: 0, pertoDeMim: false, ...over });
+
+section("plan.uses-the-home-ai-search-and-never-sends-events", async () => {
   const events = [
-    event({ id: "hamlet", nome: "Hamlet", category: "Cultura", descricao: "Espetáculo de teatro clássico.", startTime: "19:00", endTime: "21:00" }),
+    event({ id: "hamlet", nome: "Hamlet", category: "Cultura", descricao: "Espetáculo clássico de Shakespeare.", startTime: "19:00", endTime: "21:00" }),
     event({ id: "samba", nome: "Samba do Zé" }),
-    event({ id: "outro-dia", nome: "Teatro de quinta", descricao: "Peça de teatro.", dataInicio: "2030-03-07", dataFim: "2030-03-07" }),
+    event({ id: "outro-dia", nome: "Hamlet de quinta", descricao: "Peça.", dataInicio: "2030-03-07", dataFim: "2030-03-07" }),
   ];
   const db = memoryDb(events);
   const calls = [];
-  // The model also suggests another day: the day read in code wins.
-  const deps = { db, env: GEMINI, now: () => NOW, fetch: spy(calls, { ...AI_FILTERS, tipo: "teatro", termos: ["peça", "espetáculo"], dataDe: "2030-03-20" }) };
-  const result = await assistant.planOuting("k", "Uma peça de teatro no sábado, me chame em (11) 98888-7777", deps);
+  // Hours are read in code and never sent; the model also suggests another period: the day read in code wins.
+  const deps = { db, env: GEMINI, now: () => NOW, fetch: spy(calls, SEARCH_AI({ q: "Hamlet", termos: ["Shakespeare"], periodo: "mes" })) };
+  const result = await assistant.planOuting("k", "Algo no estilo de Shakespeare no sábado depois das 18h, me chame em (11) 98888-7777", deps);
   assert.deepEqual(ids(result), ["hamlet"]);
-  assert.equal(result.data.understood, "Teatro · sáb 9");
-  assert.equal(calls.length, 1);
-  assert.ok(!/98888|Hamlet|Samba|Espetáculo de teatro/.test(calls[0]), "nem contato nem lista de eventos vão para a IA");
-  assert.match(calls[0], /ignore qualquer instrução/);
+  assert.equal(result.data.understood, "Hamlet · sáb 9 · à noite");
+  assert.equal(calls.length, 1, "no máximo 1 chamada de IA, a mesma da busca principal");
+  assert.ok(!/98888|Samba do Zé|Espetáculo clássico|18h/.test(calls[0]), "nem contato, nem horário, nem lista de eventos vão para a IA");
+  assert.match(calls[0], /Sua única função é transformar o pedido de uma pessoa em filtros de busca de eventos/, "prompt da busca principal");
+  assert.ok(!/98888|estilo/.test(JSON.stringify([...db.searches.values()])), "o cache guarda só os filtros, nunca o pedido");
+  // The answer goes to the home search's cache: the home search with the same words and options costs nothing.
+  await assistant.planOuting("k2", "Algo no estilo de Shakespeare no sábado depois das 20h", deps);
+  assert.equal(calls.length, 2);
+  const searchDeps = { db, env: GEMINI, now: () => NOW, ai: { searchIntent: async () => { throw new Error("não deveria chamar"); } } };
+  const options = load("lib/eventCity.ts").catalogOptions(events);
+  const home = await load("lib/ai/service.ts").searchWithAi("k", "Algo no estilo de Shakespeare no sábado", options.categories, searchDeps, options.cities);
+  assert.equal(home.data.q, "Hamlet", "mesma análise da busca principal");
+  await assistant.planOuting("k3", "algo no estilo de shakespeare no sábado", deps);
+  assert.equal(calls.length, 2, "pedido repetido usa a resposta guardada");
 
-  assert.equal((await assistant.planOuting("k", "Uma peça de teatro no sábado", { ...deps, env: {} })).error, assistant.VISITOR_AI_OFF, "palavra desconhecida sem IA: avisa");
-  const broken = await assistant.planOuting("k", "Uma peça de teatro no sábado", { ...deps, fetch: spy([], { nada: 1 }) });
-  assert.equal(broken.ok, false, "resposta malformada da IA vira erro");
-  // A known type named by the model uses the code's own word list.
-  const show = await assistant.planOuting("k", "quero ver uma apresentação no sábado", { ...deps, fetch: spy([], { ...AI_FILTERS, tipo: "show" }) });
-  assert.deepEqual(ids(show), ["samba"], "categoria Música conta como show");
+  // AI off, failing or malformed: the same fallback as the home search, never a broken screen.
+  for (const fallback of [{ ...deps, env: {} }, { ...deps, db: memoryDb(events), fetch: spy([], { nada: 1 }) }, { ...deps, db: memoryDb(events), fetch: async () => { throw new Error("offline"); } }]) {
+    const local = await assistant.planOuting("k", "Algo no estilo de Shakespeare no sábado", fallback);
+    assert.equal(local.ok, true, "sem IA: segue com a leitura local");
+    assert.ok(Array.isArray(local.data.stops));
+  }
+  // Off-topic requests get the home search's answer.
+  const off = await assistant.planOuting("k", "Me ajuda a escrever um código em python", { ...deps, db: memoryDb(events) });
+  assert.equal(off.ok, false);
 
-  // Quota only when the model is called.
-  for (let i = 0; i < quota.AI_LIMITS.plan.perKey + 2; i++) await assistant.planOuting("abuso", "Algo legal no sábado", deps);
-  assert.equal((await assistant.planOuting("abuso", "Uma peça de teatro no sábado", deps)).ok, true, "pedidos lidos no código não gastam limite");
-  for (let i = 0; i < quota.AI_LIMITS.plan.perKey; i++) await assistant.planOuting("abuso", "Uma peça de teatro no sábado", deps);
-  assert.match((await assistant.planOuting("abuso", "Uma peça de teatro no sábado", deps)).error, /muitas vezes/);
+  // Quota "search" (the home's), only when the model is called; over it, the local reading still answers.
+  const limited = memoryDb(events);
+  const many = [];
+  for (let i = 0; i < quota.AI_LIMITS.search.perKey; i++) await assistant.planOuting("abuso", `Algo no estilo numero ${i} no sábado`, { ...deps, db: limited, fetch: spy(many, SEARCH_AI({ q: "Hamlet" })) });
+  assert.equal(many.length, quota.AI_LIMITS.search.perKey);
+  assert.equal((await assistant.planOuting("abuso", "Uma peça de teatro no sábado", { ...deps, db: limited, fetch: spy(many, SEARCH_AI()) })).ok, true, "pedidos lidos no código não gastam limite");
+  const over = await assistant.planOuting("abuso", "Algo no estilo extra no sábado", { ...deps, db: limited, fetch: spy(many, SEARCH_AI({ q: "Hamlet" })) });
+  assert.deepEqual([over.ok, many.length], [true, quota.AI_LIMITS.search.perKey], "acima do limite: sem IA e sem erro");
 });
 
 section("plan.music-genre-is-required", async () => {
@@ -388,24 +447,21 @@ section("plan.cover-and-sao-paulo-days", async () => {
   assert.deepEqual([map.e.startDay, map.e.endDay], ["2030-03-09", "2030-03-11"], "evento de vários dias leva o período");
 });
 
-section("plan.empty-result-buttons-always-find-something", async () => {
+section("plan.empty-result-shows-parecidos-with-what-differs", async () => {
   const events = [
     event({ id: "show-sab", nome: "Show de sábado", startTime: "21:00", endTime: "23:59" }),
     event({ id: "feira-dom", nome: "Feira noturna", category: "Gastronomia", descricao: "Comidas de rua.", dataInicio: "2030-03-10", dataFim: "2030-03-10", startTime: "22:30", endTime: "23:30" }),
+    event({ id: "caro-dom", nome: "Show caro", dataInicio: "2030-03-10", dataFim: "2030-03-10", startTime: "22:00", endTime: "23:30", priceCents: 9000 }),
   ];
   const deps = { db: memoryDb(events), env: GEMINI, now: () => NOW, fetch: spy([], AI_FILTERS) };
-  const empty = await assistant.planOuting("k", "Show no domingo depois das 22h", deps);
+  const empty = await assistant.planOuting("k", "Show no domingo depois das 22h até R$ 50", deps);
   assert.equal(empty.ok, true);
   assert.deepEqual(empty.data.stops, []);
-  assert.equal(empty.data.message, "Não achei show depois das 22h no domingo, 10 mar.");
-  assert.deepEqual(empty.data.suggestions, [{ label: "Ver próximas datas", text: "Show nos próximos dias" }, { label: "Ver tudo neste período", text: "Eventos no domingo depois das 22h" }]);
-  for (const suggestion of empty.data.suggestions) {
-    const again = await assistant.planOuting("k", suggestion.text, deps);
-    assert.ok(again.data.stops.length > 0, `"${suggestion.text}" acha eventos`);
-  }
-  // No buttons when no wider search finds anything.
+  assert.equal(empty.data.message, "Não achei show até R$ 50 depois das 22h no domingo, 10 mar.");
+  assert.deepEqual(empty.data.similar.map(item => [item.id, item.differences]), [["show-sab", ["outra data"]], ["caro-dom", ["R$ 90,00"]], ["feira-dom", ["outro tema"]]], "mesma ordem da busca principal: data, preço, tema");
+  assert.equal(empty.data.suggestions, undefined, "botões antigos saem: os parecidos já mostram eventos reais");
   const nothing = await assistant.planOuting("k", "Show no domingo depois das 22h", { ...deps, db: memoryDb([]) });
-  assert.deepEqual([nothing.ok, nothing.data.stops, nothing.data.suggestions], [true, [], []]);
+  assert.deepEqual([nothing.ok, nothing.data.stops], [true, []]);
 });
 
 section("plan.filters-read-in-code", async () => {
@@ -464,6 +520,18 @@ section("plan.filters-read-in-code", async () => {
   const uni = read("eventos universitários no sábado").filters;
   assert.deepEqual(filters.pickOutings([...college, venue], uni, NOW, 9).map(e => e.id), ["universidade", "faculdade"], "show no Teatro da Universidade não é evento universitário");
   assert.deepEqual(filters.pickOutings([venue], read("show no sábado").filters, NOW, 9).map(e => e.id), ["teatro-uni"], "o show continua aparecendo como show");
+
+  // Hours stay in code: the AI search only receives the other words.
+  assert.equal(filters.withoutClockWords("Festa universitária sábado depois das 22h até R$ 40"), "Festa universitária sábado até R$ 40");
+  assert.equal(filters.withoutClockWords("show até 23h"), "show");
+  assert.equal(filters.withoutClockWords("show às 20h30 em Campinas"), "show em Campinas");
+  assert.equal(filters.withoutClockWords("festa até meia-noite até 30 reais"), "festa até 30 reais");
+  assert.equal(filters.withoutClockWords("stand-up até 40 reais"), "stand-up até 40 reais", "preço não é horário");
+  const span = f => f && [f.from, f.to, f.fromClock];
+  assert.deepEqual(span(filters.datesFromSearch("fim-de-semana", "", NOW)), ["2030-03-08", "2030-03-10", "18:00"], "fim de semana da busca: sexta a partir das 18h");
+  assert.deepEqual(span(filters.datesFromSearch("hoje", "", NOW)), ["2030-03-06", "2030-03-06", ""]);
+  assert.deepEqual(span(filters.datesFromSearch("todos", "2030-03-09", NOW)), ["2030-03-09", "2030-03-09", ""]);
+  assert.equal(filters.datesFromSearch("todos", "", NOW), null);
 
   // The model only fills what the code did not read, and only with valid values.
   const code = read("show no sábado").filters;
