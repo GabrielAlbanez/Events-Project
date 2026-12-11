@@ -6,7 +6,7 @@ import type { CommunityEventSnapshot, CommunityQuestion } from "@/types/communit
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { answerDraftKey, isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readAnswerDraft, readQuestionVisit, saveDraft, saveQuestionVisit, sentAnswerQuestion, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
+import { answerDraftKey, isAnswered, isNewQuestion, participantQuestions, questionCounts, questionVisitKey, readAnswerDraft, readQuestionVisit, saveDraft, clearSentAnswerDraft, saveQuestionVisit, sentAnswerQuestion, teamQuestions, timeAgo, type QuestionFilter } from "@/lib/community/livePage";
 import { COMMUNITY_SAVED_MESSAGE, useMountedCheck, type CommunityAct, type CommunitySaved } from "./CommunityResource";
 import { useCommunityInteractions } from "./CommunityUI";
 
@@ -85,16 +85,23 @@ export function CommunityQuestions({ data, busy, act, userId, message, saved, fi
   }
   const startEdit = (question: CommunityQuestion) => setDrafts(current => ({ ...current, [question.id]: { answer: question.answer, highlighted: question.highlighted, first: !isAnswered(question) } }));
   const cancelEdit = (id: string) => { setDrafts(current => { const next = { ...current }; delete next[id]; return next; }); storeDraft(id, null); if (failed === `save:${id}`) setFailed(""); };
-  // Tab switched and back before the answer: this panel restored the draft again. When that same answer is saved, close it here too.
-  const seenSaved = useRef(saved?.seq ?? 0);
   const eventId = data.event.id;
+  // After a successful save, close the answer and drop its stored draft only while both still hold exactly the saved text.
+  // An answer typed further during the send (or a newer draft of a remounted panel) stays open and stored.
+  const closeIfSent = (id: string, answer: string) => {
+    if (userId) clearSentAnswerDraft(draftStorage(), eventId, id, userId, answer);
+    setDrafts(current => { if (current[id]?.answer.trim() !== answer.trim()) return current; const next = { ...current }; delete next[id]; return next; });
+    setFailed(current => current === `save:${id}` ? "" : current);
+  };
+  // Same rule for a panel remounted by a tab switch before the answer.
+  const seenSaved = useRef(saved?.seq ?? 0);
   useEffect(() => {
     if (!saved || saved.seq <= seenSaved.current) return;
     seenSaved.current = saved.seq;
     const id = sentAnswerQuestion(saved.payload, drafts);
     if (!id) return;
-    setDrafts(current => { const next = { ...current }; delete next[id]; return next; });
-    if (userId) saveDraft(draftStorage(), answerDraftKey(eventId, id, userId), null);
+    if (userId) clearSentAnswerDraft(draftStorage(), eventId, id, userId, String(saved.payload.answer));
+    setDrafts(current => { if (current[id]?.answer.trim() !== saved.payload.answer) return current; const next = { ...current }; delete next[id]; return next; });
     setFailed(current => current === `save:${id}` ? "" : current);
   }, [saved, drafts, eventId, userId]);
   async function save(event: FormEvent<HTMLFormElement>, question: CommunityQuestion) {
@@ -102,7 +109,8 @@ export function CommunityQuestions({ data, busy, act, userId, message, saved, fi
     const draft = drafts[question.id];
     if (!draft || !draft.answer.trim()) return;
     // Editing keeps the current highlight; the first answer uses the checkbox.
-    if (await run(`save:${question.id}`, { action: "question.answer", id: question.id, answer: draft.answer.trim(), highlighted: draft.first ? draft.highlighted : question.highlighted })) cancelEdit(question.id);
+    const answer = draft.answer.trim();
+    if (await run(`save:${question.id}`, { action: "question.answer", id: question.id, answer, highlighted: draft.first ? draft.highlighted : question.highlighted })) closeIfSent(question.id, answer);
   }
   const toggleHighlight = (question: CommunityQuestion) => void run(`highlight:${question.id}`, { action: "question.answer", id: question.id, answer: question.answer, highlighted: !question.highlighted });
 
@@ -177,7 +185,8 @@ function AskCard({ busy, online, pending, failed, message, onAsk }: { busy: bool
     const value = text.trim();
     if (!value || pending) return;
     setSent(false);
-    if (await onAsk(value)) { setText(""); setSent(true); }
+    // Text typed while sending stays; only the sent question is cleared.
+    if (await onAsk(value)) { setText(current => current.trim() === value ? "" : current); setSent(true); }
   }
   return <section aria-labelledby={`${id}-title`} className="rounded-[22px] border border-border bg-card p-4 shadow-sm sm:p-5">
     <header className="flex items-start gap-3">

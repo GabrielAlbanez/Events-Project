@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { announcementDraftKey, isSentAnnouncement, orderedAnnouncements, readAnnouncementDraft, saveDraft, timeAgo } from "@/lib/community/livePage";
+import { announcementDraftKey, clearSentAnnouncementDraft, isSentAnnouncement, orderedAnnouncements, readAnnouncementDraft, saveDraft, timeAgo } from "@/lib/community/livePage";
 import { ConfirmAction } from "./ConfirmAction";
 import { CommunityInlineError, draftStorage } from "./CommunityQuestionsPanel";
 import { useCommunityInteractions } from "./CommunityUI";
@@ -73,23 +73,32 @@ function PublishCard({ eventId, userId, busy, message, saved, onPublish }: { eve
   const [pending, setPending] = useState(false);
   const [state, setState] = useState<"idle" | "sent" | "failed">("idle");
   const lock = useRef(false);
-  // Tab switched and back before the answer: this is a new card with the restored draft. When that same text is published, clear it here too.
+  // What is on screen right now, read when the answer arrives (the fields stay editable while sending).
+  const latest = useRef({ title, text });
+  useEffect(() => { latest.current = { title, text }; }, [title, text]);
+  // Rule for every success (this card, or a new card after a tab switch): only exactly the published text is cleared, on screen and in the stored draft.
   const seenSaved = useRef(saved?.seq ?? 0);
   useEffect(() => {
     if (!saved || saved.seq <= seenSaved.current) return;
     seenSaved.current = saved.seq;
     if (!isSentAnnouncement(saved.payload, title, text)) return;
-    if (draftKey) saveDraft(draftStorage(), draftKey, null);
+    if (userId) clearSentAnnouncementDraft(draftStorage(), eventId, userId, saved.payload);
     setTitle(""); setText(""); setState("sent");
-  }, [saved, title, text, draftKey]);
+  }, [saved, title, text, eventId, userId]);
   const ready = !!title.trim() && !!text.trim();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // Ref lock on top of the resource guard: two fast taps never publish twice.
     if (lock.current || !ready || busy || !online) return;
     lock.current = true; setPending(true); setState("idle");
+    const sent = { action: "announcement.publish", title: title.trim(), message: text.trim() };
     try {
-      if (await onPublish(title.trim(), text.trim(), mounted)) { if (draftKey) saveDraft(draftStorage(), draftKey, null); setTitle(""); setText(""); setState("sent"); }
+      if (await onPublish(sent.title, sent.message, mounted)) {
+        // Text typed during the send, or a newer draft from a remounted card, is kept: only the published text goes away.
+        if (userId) clearSentAnnouncementDraft(draftStorage(), eventId, userId, sent);
+        if (mounted() && isSentAnnouncement(sent, latest.current.title, latest.current.text)) { setTitle(""); setText(""); }
+        setState("sent");
+      }
       else setState("failed");
     } finally { lock.current = false; setPending(false); }
   }

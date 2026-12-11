@@ -132,6 +132,25 @@ export function isSentAnnouncement(payload: Readonly<Record<string, unknown>>, t
   return payload.action === "announcement.publish" && !!title.trim() && payload.title === title.trim() && payload.message === text.trim();
 }
 
+/**
+ * After a successful publish, removes the stored announcement draft only while it still holds exactly the published text.
+ * Text typed during the send (or a newer draft from a remounted card) stays. Returns true when it was removed.
+ */
+export function clearSentAnnouncementDraft(storage: DraftStorage | null | undefined, eventId: string, userId: string, payload: Readonly<Record<string, unknown>>): boolean {
+  const stored = readAnnouncementDraft(storage, eventId, userId);
+  if (!isSentAnnouncement(payload, stored.title, stored.text)) return false;
+  saveDraft(storage, announcementDraftKey(eventId, userId), null);
+  return true;
+}
+
+/** Same rule for a team answer: the stored draft goes away only while it still holds exactly the saved answer. */
+export function clearSentAnswerDraft(storage: DraftStorage | null | undefined, eventId: string, questionId: string, userId: string, answer: string): boolean {
+  const stored = readAnswerDraft(storage, eventId, questionId, userId);
+  if (!stored || !stored.answer.trim() || stored.answer.trim() !== answer.trim()) return false;
+  saveDraft(storage, answerDraftKey(eventId, questionId, userId), null);
+  return true;
+}
+
 /** Question whose open answer draft was just saved with exactly this text (the same rule for a remounted Perguntas panel), or "". */
 export function sentAnswerQuestion(payload: Readonly<Record<string, unknown>>, drafts: Readonly<Record<string, { answer: string }>>): string {
   if (payload.action !== "question.answer" || typeof payload.id !== "string" || typeof payload.answer !== "string") return "";

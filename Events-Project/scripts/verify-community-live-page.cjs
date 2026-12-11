@@ -7,7 +7,7 @@ new Function("require", "module", "exports", source)(require, mod, mod.exports);
 const {
   liveState, liveLabel, timeAgo, questionCounts, teamQuestions, participantQuestions, orderedAnnouncements,
   NEW_QUESTION_WINDOW_MS, questionVisitKey, readQuestionVisit, saveQuestionVisit, isNewQuestion,
-  announcementDraftKey, answerDraftKey, readAnnouncementDraft, readAnswerDraft, saveDraft, communityToastMessage, isSentAnnouncement, sentAnswerQuestion,
+  announcementDraftKey, answerDraftKey, readAnnouncementDraft, readAnswerDraft, saveDraft, communityToastMessage, isSentAnnouncement, sentAnswerQuestion, clearSentAnnouncementDraft, clearSentAnswerDraft,
 } = mod.exports;
 
 // Status pill: offline wins over error, error wins over the socket state.
@@ -123,4 +123,20 @@ assert.equal(sentAnswerQuestion(answer, { "q-1": { answer: "Outra resposta" } })
 assert.equal(sentAnswerQuestion(answer, {}), "");
 assert.equal(sentAnswerQuestion({ ...answer, action: "question.ask" }, { "q-1": { answer: "Pela rua lateral" } }), "");
 
-console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge, per-user drafts, toast by sending form, remounted form clears what was sent)");
+// A success only removes the stored draft that still holds exactly the sent text (typing during the send, or a newer draft of a remounted card, stays).
+saveDraft(session, announcementDraftKey("event-9", "user-a"), { title: "Portão B", text: "Entrada pelo portão B. E mais um detalhe" });
+assert.equal(clearSentAnnouncementDraft(session, "event-9", "user-a", published), false);
+assert.deepEqual(readAnnouncementDraft(session, "event-9", "user-a"), { title: "Portão B", text: "Entrada pelo portão B. E mais um detalhe" }, "newer draft kept");
+saveDraft(session, announcementDraftKey("event-9", "user-a"), { title: "Portão B ", text: "Entrada pelo portão B." });
+assert.equal(clearSentAnnouncementDraft(session, "event-9", "user-a", published), true);
+assert.equal(drafts.has(announcementDraftKey("event-9", "user-a")), false, "sent draft removed");
+assert.equal(clearSentAnnouncementDraft(null, "event-9", "user-a", published), false);
+saveDraft(session, answerDraftKey("event-9", "q-1", "user-a"), { answer: "Pela rua lateral, ao lado do bar", highlighted: false });
+assert.equal(clearSentAnswerDraft(session, "event-9", "q-1", "user-a", "Pela rua lateral"), false);
+assert.equal(readAnswerDraft(session, "event-9", "q-1", "user-a").answer, "Pela rua lateral, ao lado do bar", "newer answer kept");
+saveDraft(session, answerDraftKey("event-9", "q-1", "user-a"), { answer: "Pela rua lateral", highlighted: false });
+assert.equal(clearSentAnswerDraft(session, "event-9", "q-1", "user-a", "Pela rua lateral"), true);
+assert.equal(readAnswerDraft(session, "event-9", "q-1", "user-a"), null);
+assert.equal(clearSentAnswerDraft(session, "event-9", "q-2", "user-a", "x"), false);
+
+console.log("Live page helpers: PASS (status, time, question order, filters, notices order, new badge, per-user drafts, toast by sending form, success clears only what was sent)");
