@@ -78,8 +78,15 @@ function checkPlan() {
   assert.doesNotMatch(plan, /Monte meu rolê|Montar|Montando|Montei/, "old name is gone");
   assert.ok(plan.includes("Busca com ajuda de IA nos eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais."), "plan disclaimer");
   // Empty result: a neutral card with the message, the filters and up to 2 wider searches sent right away.
-  has(plan, /\{plan && plan\.stops\.length === 0 && <section aria-labelledby=\{`\$\{ids\}-result`\} className="rounded-\[22px\] border border-border bg-card p-4">/, "empty state card");
+  has(plan, /\{plan && plan\.stops\.length === 0 && <><section aria-labelledby=\{`\$\{ids\}-result`\} className="rounded-\[22px\] border border-border bg-card p-4">/, "empty state card");
   has(plan, /<SearchX /, "empty state icon");
+  // "Parecidos": a separate section after the empty card, with what differs from the request; never counted as found.
+  has(plan, /data\.similar\.every\(isSimilar\)/, "parecidos are checked");
+  has(plan, /similar: \(data\.data\.similar \?\? \[\]\)\.slice\(0, 3\)/, "at most 3 parecidos");
+  has(plan, /<\/section> \{plan\.similar && plan\.similar\.length > 0 && <section aria-labelledby=\{`\$\{ids\}-similar`\}/, "parecidos only in their own section, after the empty card");
+  for (const text of ["Parecidos", "Mas olha o que chegou perto:", "Diferente do pedido: "]) assert.ok(plan.includes(text), `text: ${text}`);
+  has(plan, /\{item\.differences\.map\(\(label\) => <span key=\{label\}/, "each difference is shown");
+  has(plan, /href=\{`\/eventos\/\$\{encodeURIComponent\(item\.id\)\}`\}/, "parecido links to the event");
   has(plan, /\{plan\.message \|\| "Não achei eventos para esse pedido\."\}/, "server message, with a fallback");
   has(plan, /const pickSuggestion = \(value: string\) => \{ if \(controller\.current\) return; setText\(value\); setSubmitted\(value\); void run\(value\); \}/, "a suggestion searches once, right away");
   has(plan, /aria-disabled=\{loading\} onClick=\{\(\) => pickSuggestion\(suggestion\.text\)\}/, "suggestions disabled while loading");

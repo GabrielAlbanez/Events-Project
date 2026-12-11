@@ -13,7 +13,7 @@ import { animationConfig, loadAnimationFeatures } from "@/components/animations/
 import { normalizeEventImageUrl } from "@/lib/eventImageUrl";
 import { promoEventUrl, whatsappShareUrl } from "@/lib/promoKit";
 import { cn } from "@/lib/utils";
-import type { AiResult, OutingPlan, OutingStop, OutingSuggestion } from "@/types/ai";
+import type { AiResult, OutingPlan, OutingSimilar, OutingStop, OutingSuggestion } from "@/types/ai";
 
 const examples = [
   { text: "Show sábado à noite", Icon: Music },
@@ -32,6 +32,12 @@ function isStop(value: unknown): value is OutingStop {
   return stopFields.every((field) => typeof stop[field] === "string") && stop.id !== "";
 }
 
+function isSimilar(value: unknown): value is OutingSimilar {
+  if (!isStop(value)) return false;
+  const differences = (value as unknown as Record<string, unknown>).differences;
+  return Array.isArray(differences) && differences.length <= 4 && differences.every((item) => typeof item === "string" && item.length <= 40);
+}
+
 function isSuggestion(value: unknown): value is OutingSuggestion {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
@@ -46,6 +52,7 @@ function isPlanResult(value: unknown): value is AiResult<OutingPlan> {
   const data = result.data as Record<string, unknown>;
   if (typeof data.understood !== "string" || !Array.isArray(data.stops) || !data.stops.every(isStop)) return false;
   if (data.message !== undefined && typeof data.message !== "string") return false;
+  if (data.similar !== undefined && !(Array.isArray(data.similar) && data.similar.every(isSimilar))) return false;
   if (data.suggestions !== undefined && !(Array.isArray(data.suggestions) && data.suggestions.every(isSuggestion))) return false;
   // Without events the server always says what it did not find.
   return data.stops.length > 0 || typeof data.message === "string";
@@ -219,6 +226,37 @@ function StopCard({ stop }: { stop: OutingStop }) {
   </article>;
 }
 
+const PRICE_DIFFERENCE = /^(?:R\$|pago$)/;
+
+/** A close event when nothing matched: date block, name, time and place, and what differs from the request. */
+function SimilarCard({ item }: { item: OutingSimilar }) {
+  const parts = dayParts(item.startDay);
+  const place = shortPlace(item.place);
+  const when = [item.timeLabel, dayRange(item.startDay, item.endDay)].filter(Boolean).join(" · ");
+  // A price difference already shows the price.
+  const showPrice = !item.differences.some((label) => PRICE_DIFFERENCE.test(label));
+  return <Link href={`/eventos/${encodeURIComponent(item.id)}`} className="group flex items-start gap-3 rounded-[20px] border border-border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span aria-hidden="true" className="flex w-12 shrink-0 flex-col items-center rounded-2xl bg-primary/10 py-1.5 text-brand">
+      {parts ? <>
+        <span className="text-[10px] font-bold uppercase leading-4 tracking-[0.06em]">{parts.weekday}</span>
+        <span className="text-lg font-bold leading-5">{parts.day}</span>
+        <span className="text-[10px] font-semibold uppercase leading-4">{parts.month}</span>
+      </> : <CalendarDays className="my-2 h-5 w-5" />}
+    </span>
+    <span className="min-w-0 flex-1">
+      <span className="sr-only">{dayHeading(item.startDay)}: </span>
+      <span title={item.name} className="line-clamp-2 break-words text-sm font-bold leading-snug">{item.name}</span>
+      {(when || place) && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[when, place].filter(Boolean).join(" · ")}</span>}
+      <span className="mt-2 flex flex-wrap gap-1.5">
+        {item.differences.length > 0 && <span className="sr-only">Diferente do pedido: </span>}
+        {item.differences.map((label) => <span key={label} className="rounded-full bg-foreground/[0.07] px-2 py-0.5 text-xs font-semibold">{label}</span>)}
+        {showPrice && <span className="rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">{item.priceLabel}</span>}
+      </span>
+    </span>
+    <ArrowRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-brand" />
+  </Link>;
+}
+
 /** Same shape as the result: day label, cover and three lines. */
 function PlanSkeleton() {
   const bar = "block rounded-full bg-muted animate-pulse motion-reduce:animate-none";
@@ -235,7 +273,8 @@ function PlanSkeleton() {
 
 /**
  * "Achar meu rolê": up to 3 real events that pass the type, day, time and price asked in a sentence, in a bottom sheet
- * (phone) or dialog (desktop). Without events, it says what it did not find and offers up to 2 wider searches.
+ * (phone) or dialog (desktop). Subject and city are read by the same AI search as the home. Without events, it says what
+ * it did not find and lists "Parecidos" apart, with what differs from the request.
  */
 export function OutingPlanner({ className }: { className?: string }) {
   const ids = useId();
@@ -301,7 +340,7 @@ export function OutingPlanner({ className }: { className?: string }) {
       if (!data.ok) { setError(data.error); return; }
       setSubmitted(request);
       setFormOpen(false);
-      setPlan({ understood: data.data.understood, stops: data.data.stops.slice(0, 3), message: data.data.message, suggestions: (data.data.suggestions ?? []).slice(0, 2) });
+      setPlan({ understood: data.data.understood, stops: data.data.stops.slice(0, 3), message: data.data.message, similar: (data.data.similar ?? []).slice(0, 3), suggestions: (data.data.suggestions ?? []).slice(0, 2) });
     } catch {
       if (!cancelled()) setError(unavailable);
     } finally {
@@ -392,7 +431,7 @@ export function OutingPlanner({ className }: { className?: string }) {
                 </ol>
               </section>}
 
-              {plan && plan.stops.length === 0 && <section aria-labelledby={`${ids}-result`} className="rounded-[22px] border border-border bg-card p-4">
+              {plan && plan.stops.length === 0 && <><section aria-labelledby={`${ids}-result`} className="rounded-[22px] border border-border bg-card p-4">
                 <div className="flex items-start gap-3">
                   <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><SearchX className="h-5 w-5" /></span>
                   <div className="min-w-0 flex-1">
@@ -404,7 +443,16 @@ export function OutingPlanner({ className }: { className?: string }) {
                 {plan.suggestions && plan.suggestions.length > 0 && <div role="group" aria-label="Outras buscas" className="mt-3 flex flex-wrap gap-2">
                   {plan.suggestions.map((suggestion) => <Button key={suggestion.label} type="button" variant="outline" size="sm" aria-disabled={loading} onClick={() => pickSuggestion(suggestion.text)} className="min-h-11 aria-disabled:opacity-60">{suggestion.label}<ArrowRight aria-hidden="true" /></Button>)}
                 </div>}
-              </section>}
+              </section>
+              {plan.similar && plan.similar.length > 0 && <section aria-labelledby={`${ids}-similar`} className="space-y-2.5">
+                <div>
+                  <h3 id={`${ids}-similar`} className="text-sm font-bold tracking-[-0.01em]">Parecidos</h3>
+                  <p className="text-xs leading-5 text-muted-foreground">Mas olha o que chegou perto:</p>
+                </div>
+                <ul className="space-y-2">
+                  {plan.similar.map((item) => <li key={item.id}><SimilarCard item={item} /></li>)}
+                </ul>
+              </section>}</>}
 
               <p id={`${ids}-note`} className="text-xs leading-5 text-muted-foreground">Busca com ajuda de IA nos eventos do site. Confira data, horário e valor antes de ir. Não escreva dados pessoais.</p>
             </div>

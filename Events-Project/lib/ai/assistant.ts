@@ -1,19 +1,26 @@
 import { createHash } from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { EventStatus, Prisma, PrismaClient } from "@prisma/client";
 import { geminiText, textAiEnabled, type GeminiFetch } from "../gemini/client";
 import { normalizeEventImageUrl } from "../eventImageUrl";
 import { consumeAiQuota, type AiFeature } from "./quota";
 import { PT_BR, UNTRUSTED, noContacts, parseJson, restoreAccents, str, todayInSaoPaulo } from "./features";
-import { AI_BUSY, AI_LIMIT } from "./service";
-import { describeOuting, emptyOutingMessage, eventDay, hasType, mergeOutingFilters, outingRequestText, pickOutings, readOutingRequest, withLateNight, withoutDates, withoutType, type OutingFilters } from "./outingFilters";
-import type { AiResult, EventAnswer, OutingPlan, OutingStop, OutingSuggestion } from "../../types/ai";
+import { AI_BUSY, AI_LIMIT, searchWithAi, type AiServiceDeps } from "./service";
+import * as features from "./features";
+import { catalogOptions, eventCity, resolveCity } from "../eventCity";
+import { differenceLabel, matchesSearchTopic, nearMatches } from "./searchMatch";
+import { NO_FILTERS, datesFromSearch, describeOuting, emptyOutingMessage, eventDay, pickOutings, readOutingRequest, typeLabel, withLateNight, withoutClockWords, type OutingFilters } from "./outingFilters";
+import type { AiResult, EventAnswer, OutingPlan, OutingSimilar, OutingStop, SearchIntent } from "../../types/ai";
 
 /**
  * Visitor features: questions about one published event and "Achar meu rolê".
  * The model never supplies facts: answers need a literal quote from the announcement,
- * and outings are filtered in code from database rows (the model only helps read the request).
+ * and outings are filtered in code from database rows (the AI search only helps read the request).
  */
-export interface AssistantDeps { db: PrismaClient; env?: Record<string, string | undefined>; now?: () => Date; fetch?: GeminiFetch }
+export interface AssistantDeps {
+  db: PrismaClient; env?: Record<string, string | undefined>; now?: () => Date; fetch?: GeminiFetch;
+  /** Categories and cities the AI search may pick: the route passes the same lists as the search box (loadSearchOptions). */
+  searchOptions?: () => Promise<{ categories: string[]; cities: string[] }>;
+}
 
 export const VISITOR_AI_OFF = "A ajuda com IA não está disponível agora. Tente mais tarde.";
 export const NOT_INFORMED = "O anúncio não informa isso. Confirme com a organização antes de ir.";
@@ -106,44 +113,31 @@ export async function askEvent(clientKey: string, eventId: unknown, question: un
 }
 
 // ---------- Achar meu rolê ----------
-/** The model only turns words the code could not read into filters. It never sees the events. */
-const filterSchema = {
-  type: "OBJECT",
-  properties: {
-    tipo: { type: "STRING" }, termos: { type: "ARRAY", items: { type: "STRING" } }, dataDe: { type: "STRING" }, dataAte: { type: "STRING" },
-    horaDe: { type: "STRING" }, horaAte: { type: "STRING" }, precoMax: { type: "NUMBER" }, soGratis: { type: "BOOLEAN" },
-  },
-  required: ["tipo", "termos", "dataDe", "dataAte", "horaDe", "horaAte", "precoMax", "soGratis"],
-};
 const MAX_STOPS = 3;
-const MAX_SUGGESTIONS = 2;
 const WINDOW_DAYS = 45;
+/** Nothing read: no subject, no city. */
+/** "rolê", "rolês", "rolezinho" as whole words. */
+const OUTING_WORD = /(^|[^\p{L}\p{N}])(?:rol[eê]s?|rolezinhos?)(?=$|[^\p{L}\p{N}])/giu;
+const NO_SEARCH: SearchIntent = { q: "", termos: [], periodo: "todos", categoria: "", cidade: "", gratis: false, preco: "", nearMe: false, understood: "" };
 
-type OutingRow = { id: string; nome: string; descricao: string; category: string; dataInicio: string; dataFim: string; startTime: string | null; endTime: string | null; endereco: string; isFree: boolean; priceCents: number; banner: string | null };
+type OutingRow = { id: string; status: EventStatus; nome: string; descricao: string; category: string; dataInicio: string; dataFim: string; startTime: string | null; endTime: string | null; timezone: string; endereco: string; isFree: boolean; priceCents: number; banner: string | null };
 
-/** Buttons for an empty result. Each one is a request the code reads back into filters that do find events. */
-function emptySuggestions(filters: OutingFilters, rows: OutingRow[], now: Date): OutingSuggestion[] {
-  const options: Array<{ label: string; filters: OutingFilters }> = [];
-  if (filters.dates || filters.timeFrom || filters.timeTo) options.push({ label: "Ver próximas datas", filters: withoutDates(filters) });
-  if (hasType(filters) && (!filters.dates || filters.dates.text)) options.push({ label: "Ver tudo neste período", filters: withoutType(filters) });
-  const suggestions: OutingSuggestion[] = [];
-  for (const option of options) {
-    const text = outingRequestText(option.filters);
-    if (!text) continue;
-    // A type read by the model ("teatro") is not read back by the code: keep it as the model would read it again.
-    const again = { ...readOutingRequest(text, now).filters, terms: option.filters.terms, typeLabel: option.filters.typeLabel };
-    if (pickOutings(rows, withLateNight(again, now), now, 1).length) suggestions.push({ label: option.label, text });
-  }
-  return suggestions.slice(0, MAX_SUGGESTIONS);
+function outingStop(event: OutingRow): OutingStop {
+  const startDay = eventDay(event.dataInicio);
+  return { id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason: "", startDay, endDay: eventDay(event.dataFim) || startDay, cover: normalizeEventImageUrl(event.banner) };
 }
 
+/**
+ * Subject and city come from the AI search of the home (searchWithAi: local reading, its cache, or one AI call, with the
+ * same fallback), checked with the same rules (matchesSearchTopic, city of the address). Days, times and prices are read
+ * here in São Paulo time (Friday from 18:00, a night that started is shown until it ends, before 06:00 "hoje" starts
+ * yesterday) and each event's price is checked. Without a result, "Parecidos" uses the search's nearMatches.
+ */
 export async function planOuting(clientKey: string, request: unknown, deps: AssistantDeps): Promise<AiResult<OutingPlan>> {
   const asked = visitorText(request, 300);
   if (normalized(asked).length < 5) return { ok: false, error: "Conte o que você quer, por exemplo: sábado, até R$ 80, com criança." };
   const now = nowOf(deps);
-  const read = readOutingRequest(asked, now);
-  const aiOn = textAiEnabled(deps.env ?? process.env);
-  if (read.unread && !aiOn) return { ok: false, error: VISITOR_AI_OFF };
+  const read = readOutingRequest(asked, now).filters;
   const today = todayInSaoPaulo(now);
   const until = new Date(new Date(today + "T12:00:00Z").getTime() + WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
   // A night that started yesterday (dataFim = yesterday) may still be on before 06:00: pickOutings checks the real end.
@@ -151,42 +145,58 @@ export async function planOuting(clientKey: string, request: unknown, deps: Assi
   const rows: OutingRow[] = await deps.db.events.findMany({
     where: { status: "PUBLISHED", dataFim: { gte: yesterday }, dataInicio: { lte: until } },
     // banner is only read here, where status is PUBLISHED: a draft cover never reaches the visitor.
-    select: { id: true, nome: true, descricao: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, endereco: true, isFree: true, priceCents: true, banner: true },
+    select: { id: true, status: true, nome: true, descricao: true, category: true, dataInicio: true, dataFim: true, startTime: true, endTime: true, timezone: true, endereco: true, isFree: true, priceCents: true, banner: true },
     orderBy: [{ dataInicio: "asc" }, { id: "asc" }], take: 400,
   });
 
-  let filters = read.filters;
-  if (read.unread && rows.length) {
-    if (!await quota(deps, "plan", clientKey)) return { ok: false, error: AI_LIMIT };
-    const weekday = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long" }).format(now);
-    const system = [
-      "Você transforma o pedido de uma pessoa que procura eventos em filtros. Não escolha eventos.",
-      UNTRUSTED,
-      PT_BR,
-      `Hoje é ${weekday}, ${today} (horário de São Paulo).`,
-      "tipo: o tipo de evento pedido em 1 ou 2 palavras (por exemplo \"teatro\", \"stand-up\", \"feira\"), ou \"\" se não pedir um tipo. termos: até 5 palavras que costumam aparecer no nome ou na descrição de eventos desse tipo, ou [].",
-      "dataDe e dataAte: período pedido em AAAA-MM-DD, ou \"\" se não disser. horaDe e horaAte: faixa de horário de início em HH:MM, ou \"\".",
-      "precoMax: valor máximo em reais por evento se a pessoa disser, senão 0. soGratis: true só se pedir grátis.",
-    ].join("\n");
-    const data = parseJson(await geminiText({ system, parts: [{ text: `Pedido:\n"""\n${asked}\n"""` }], schema: filterSchema, publicText: true }, { env: deps.env, fetch: deps.fetch, timeoutMs: 15000 }, "ai-plan"));
-    if (!data || typeof data.tipo !== "string") return { ok: false, error: AI_BUSY };
-    const words = Array.isArray(data.termos) ? (data.termos as unknown[]).slice(0, 8).map(value => noContacts(str(value, 40))).filter(Boolean) : [];
-    filters = mergeOutingFilters(read.filters, {
-      tipo: noContacts(str(data.tipo, 40)), termos: words, dataDe: str(data.dataDe, 10), dataAte: str(data.dataAte, 10),
-      horaDe: str(data.horaDe, 5), horaAte: str(data.horaAte, 5),
-      precoMax: typeof data.precoMax === "number" ? data.precoMax : 0, soGratis: data.soGratis === true,
-    }, now);
+  // Hours are read above; only the other words go to the search, so "depois das 22h" never costs an AI call.
+  // Here "rolê" is the outing itself, not a party (the home search reads it as "festa").
+  const searchText = withoutClockWords(asked).replace(OUTING_WORD, "$1 ").replace(/\s+/g, " ").replace(/ ([,.;!?])/g, "$1").trim();
+  let intent = NO_SEARCH;
+  if (rows.length && searchText.length >= 3 && /\p{L}{2}/u.test(searchText)) {
+    const options = deps.searchOptions ? await deps.searchOptions() : catalogOptions(rows);
+    const searchDeps: AiServiceDeps = {
+      db: deps.db, env: deps.env, now: deps.now,
+      ...(deps.fetch ? { ai: { searchIntent: (...args: Parameters<typeof features.searchIntent>) => features.searchIntent(args[0], args[1], args[2], { ...args[3], fetch: deps.fetch }, args[4]) } } : {}),
+    };
+    const searched = await searchWithAi(clientKey, searchText, options.categories, searchDeps, options.cities);
+    if (!searched.ok) return { ok: false, error: searched.error };
+    intent = searched.data;
   }
 
-  const understood = describeOuting(filters, now);
-  const picked = pickOutings(rows, withLateNight(filters, now), now, MAX_STOPS);
-  if (!picked.length) {
-    console.warn("ai-plan", "status=empty");
-    return { ok: true, data: { understood, stops: [], message: emptyOutingMessage(filters, now), suggestions: emptySuggestions(filters, rows, now) } };
-  }
-  const stops: OutingStop[] = picked.map(event => {
-    const startDay = eventDay(event.dataInicio);
-    return { id: event.id, name: event.nome, category: event.category, dateLabel: dateLabel(event), timeLabel: timeLabel(event), place: event.endereco, priceLabel: priceLabel(event), reason: "", startDay, endDay: eventDay(event.dataFim) || startDay, cover: normalizeEventImageUrl(event.banner) };
-  });
-  return { ok: true, data: { understood, stops } };
+  // The request's own days, hours and price win (they keep cents and "próximo fim de semana"); else the search's.
+  const searchCents = intent.gratis ? 0 : Math.round(Number(intent.preco) * 100) || 0;
+  const free = read.free || (!read.maxCents && intent.gratis);
+  const filters: OutingFilters = {
+    ...NO_FILTERS,
+    // Only named here: the subject is checked by matchesSearchTopic below, never by the type words of the request.
+    typeLabel: intent.q || intent.categoria ? typeLabel(read) || capitalize(intent.q || intent.categoria) : "",
+    dates: read.dates ?? datesFromSearch(intent.periodo, intent.dia, now),
+    timeFrom: read.timeFrom, timeTo: read.timeTo,
+    maxCents: free ? 0 : read.maxCents || searchCents, free,
+  };
+  const known = new Set(rows.map(row => eventCity(row.endereco)).filter((name): name is string => Boolean(name)));
+  const cityOf = (address: string | null | undefined) => resolveCity(eventCity(address), known);
+  const fits = rows.filter(row => matchesSearchTopic(row, intent) && (!intent.cidade || cityOf(row.endereco) === intent.cidade));
+  const window = withLateNight(filters, now);
+  const understood = describeOuting(filters, now, intent.cidade);
+  const picked = pickOutings(fits, window, now, MAX_STOPS);
+  if (picked.length) return { ok: true, data: { understood, stops: picked.map(outingStop) } };
+
+  // "Parecidos": the search's own rule. The asked days and hours are a criterion only when the visitor named them, as in
+  // the search; without them the date never counts, so "festa universitária" shows what the search shows (no other theme).
+  const askedWhen = Boolean(read.dates || read.timeFrom || read.timeTo || intent.periodo !== "todos" || intent.dia);
+  const period: OutingFilters = { ...NO_FILTERS, dates: window.dates, timeFrom: window.timeFrom, timeTo: window.timeTo };
+  const asSearch: SearchIntent = { ...intent, gratis: free, preco: free || !filters.maxCents ? "" : String(filters.maxCents / 100) };
+  const inPeriod = askedWhen ? (row: OutingRow) => pickOutings([row], period, now, 1).length > 0 : undefined;
+  // An event that only the search's looser word test accepts ("atlética" → "Atlético") differs in nothing: left out.
+  const similar: OutingSimilar[] = nearMatches(rows, asSearch, cityOf, now, MAX_STOPS + 2, inPeriod)
+    .filter(item => item.differences.length > 0).slice(0, MAX_STOPS)
+    .map(({ event, differences }) => ({ ...outingStop(event), differences: differences.map(item => differenceLabel(item, event)) }));
+  console.warn("ai-plan", "status=empty");
+  // The message names the subject with the request's own nouns when it has them ("evento universitário").
+  const named = filters.typeLabel && typeLabel(read) ? { ...filters, kinds: read.kinds, terms: read.terms, typeLabel: read.typeLabel } : filters;
+  return { ok: true, data: { understood, stops: [], message: emptyOutingMessage(named, now, intent.cidade), similar } };
 }
+
+const capitalize = (value: string) => value.charAt(0).toLocaleUpperCase("pt-BR") + value.slice(1);
