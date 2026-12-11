@@ -265,6 +265,10 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
   const category = active?.category?.trim();
   const price = active ? priceLabel(active) : null;
   const reason = active ? reasons?.[active.id]?.trim() : undefined;
+  // Fixed-height slots: when any slide has tags or a reason, every slide reserves that row (empty when it has none),
+  // so the card keeps one height across slides and the content below never jumps.
+  const reserveTags = events.some(event => Boolean(event.category?.trim() || priceLabel(event)));
+  const reserveReason = events.some(event => Boolean(reasons?.[event.id]?.trim()));
   // Next events peek behind the active card (decorative) and their images load ahead of the transition.
   const backCards = count > 1 ? Array.from({ length: Math.min(BACK_CARDS, count - 1) }, (_, offset) => (safeIndex + offset + 1) % count) : [];
   // Nested LazyMotion loads domMax so drag works on top of the page-level domAnimation features.
@@ -285,9 +289,10 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
               <div className={styles.panel}>
                 <div className={styles.panelBody}>
                   <p className={styles.meta}><span className={styles.date}><Calendar size={16} aria-hidden="true" />{eventDate(active)}</span><span className={styles.city}><MapPin size={16} aria-hidden="true" /><span>{shortCity(active.endereco || "")}</span></span></p>
-                  <h2 className={styles.title}>{active.nome}</h2>
-                  {(category || price) && <p className={styles.tags}>{category && <span className={styles.tag}><Tag size={13} strokeWidth={2.4} aria-hidden="true" />{category}</span>}{price && <span className={styles.priceChip} data-free={active.isFree ? "true" : undefined}>{price}</span>}</p>}
-                  {reason && <p className={styles.reason}><Sparkles size={14} aria-hidden="true" /><span><span className="sr-only">Sugestão: </span>{reason}</span></p>}
+                  {/* At most 2 lines with an ellipsis and always 2 lines tall; the full name stays in the tooltip and the card's aria-label. */}
+                  <h2 className={styles.title} title={active.nome}>{active.nome}</h2>
+                  {reserveTags && <p className={styles.tags} aria-hidden={category || price ? undefined : true}>{category && <span className={styles.tag} title={category}><Tag size={13} strokeWidth={2.4} aria-hidden="true" /><span>{category}</span></span>}{price && <span className={styles.priceChip} data-free={active.isFree ? "true" : undefined}>{price}</span>}</p>}
+                  {reserveReason && <p className={styles.reason} aria-hidden={reason ? undefined : true}>{reason ? <><Sparkles size={14} aria-hidden="true" /><span title={reason}><span className="sr-only">Sugestão: </span>{reason}</span></> : null}</p>}
                 </div>
                 <Link href={`/eventos/${encodeURIComponent(active.id)}`} className={styles.detailsButton} draggable={false}>Ver detalhes <ArrowRight size={17} aria-hidden="true" /></Link>
               </div>
