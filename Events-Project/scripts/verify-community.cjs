@@ -63,6 +63,39 @@ async function run() {
   db.user.findUnique = async () => ({ id: actorId, role: "ADMIN" }); db.communityFeedback.findMany = async () => [];
   assert.equal((await mockSnapshot(mockEventId, { id: actorId, role: "ADMIN" })).announcements.length, 2);
   console.log("PASS community: snapshot rechecks roles, limits private comments, orders timezone offsets and reads aggregate votes/queue positions");
+  // Read-only fields for the live page: questions[].mine/createdAt never expose the author; event.today follows the event timezone.
+  assert.equal(mock.event.today, false);
+  const otherAuthor = "other-author-" + randomUUID();
+  db.communityEntry.findMany = async () => [
+    { id: "q1", kind: "question", authorId: actorId, createdAt: new Date("2026-01-01T10:00:00Z"), data: { text: "Mine?", answer: "", highlighted: false }, votes: [], tickets: [], claims: [] },
+    { id: "q2", kind: "question", authorId: otherAuthor, createdAt: new Date("2026-01-01T11:00:00Z"), data: { text: "Other?", answer: "Yes", highlighted: true }, votes: [], tickets: [], claims: [] },
+  ];
+  const asAuthor = await mockSnapshot(mockEventId, { id: actorId, role: "BASIC" });
+  const asSomeoneElse = await mockSnapshot(mockEventId, { id: randomUUID(), role: "BASIC" });
+  const anonymous = await mockSnapshot(mockEventId, null);
+  assert.deepEqual(asAuthor.questions.map(question => question.mine), [true, false]);
+  assert.deepEqual(asSomeoneElse.questions.map(question => question.mine), [false, false]);
+  assert.deepEqual(anonymous.questions.map(question => question.mine), [false, false]);
+  assert.deepEqual(asAuthor.questions.map(question => question.createdAt), ["2026-01-01T10:00:00.000Z", "2026-01-01T11:00:00.000Z"]);
+  for (const snapshot of [asAuthor, asSomeoneElse, anonymous]) for (const question of snapshot.questions) {
+    assert.deepEqual(Object.keys(question).sort(), ["answer", "createdAt", "highlighted", "id", "mine", "text"]);
+    assert.equal(JSON.stringify(question).includes(otherAuthor) || JSON.stringify(question).includes(actorId), false);
+  }
+  const { eventToday } = load("lib/community/events.ts");
+  const day = { dataInicio: "2026-12-10", dataFim: "2026-12-10", timezone: "America/Sao_Paulo" };
+  assert.equal(eventToday(day, new Date("2026-12-10T02:59:00Z")), false, "23:59 of the day before (UTC-3) is not today");
+  assert.equal(eventToday(day, new Date("2026-12-10T03:00:00Z")), true, "00:00 local opens the window");
+  assert.equal(eventToday(day, new Date("2026-12-10T22:00:00Z")), true);
+  assert.equal(eventToday(day, new Date("2026-12-11T03:30:00Z")), true, "after midnight of the last day still counts");
+  assert.equal(eventToday(day, new Date("2026-12-11T08:59:00Z")), true, "05:59 of the next day still counts");
+  assert.equal(eventToday(day, new Date("2026-12-11T09:00:00Z")), false, "06:00 of the next day closes the window");
+  assert.equal(eventToday({ ...day, dataFim: "2026-12-12" }, new Date("2026-12-12T20:00:00Z")), true, "multi-day events stay open");
+  assert.equal(eventToday({ ...day, timezone: "Asia/Tokyo" }, new Date("2026-12-09T15:30:00Z")), true, "uses the event timezone, not the server one");
+  assert.equal(eventToday({ ...day, dataInicio: "2026-12-10T00:00:00.000Z" }, new Date("2026-12-10T12:00:00Z")), false, "invalid date is never today");
+  assert.equal(eventToday({ ...day, timezone: "Invalid/Zone" }, new Date("2026-12-10T12:00:00Z")), false);
+  assert.equal(eventToday({ ...day, dataFim: "2026-12-08" }, new Date("2026-12-10T12:00:00Z")), false);
+  assert.equal(eventToday({ dataFim: "2026-12-10" }, new Date("2026-12-10T12:00:00Z")), false);
+  console.log("PASS community: questions expose mine/createdAt without authorId for author, other person and anonymous; event.today window in the event timezone");
   const { handleAnnouncement } = load("lib/community/announcements.ts");
   const { handleQueue, queueState } = load("lib/community/queues.ts");
   const { notifyQuestionAnswer, notifyTaskHelp, notifyCommunityUser } = load("lib/community/notifications.ts");
@@ -118,6 +151,8 @@ async function run() {
     await assert.rejects(mutate(first, { action: "poll.create", title: "Question", options: ["A", "B"] }), error => error.status === 403);
     await mutate(first, { action: "question.ask", text: "How?" });
     let snapshot = await eventSnapshot(event.id, null); assert.equal(snapshot.questions.length, 1);
+    assert.equal(snapshot.questions[0].mine, false); assert.equal("authorId" in snapshot.questions[0], false);
+    assert.equal((await eventSnapshot(event.id, first)).questions[0].mine, true); assert.equal((await eventSnapshot(event.id, second)).questions[0].mine, false);
     await mutate(owner, { action: "question.answer", id: snapshot.questions[0].id, answer: "Here", highlighted: true });
     phase = "poll concurrency";
     await mutate(owner, { action: "poll.create", title: "Choice", options: ["A", "B"] });

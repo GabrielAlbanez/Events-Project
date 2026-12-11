@@ -18,18 +18,28 @@ async function feedbackEligible(db: Prisma.TransactionClient, event: Awaited<Ret
   const registration = await db.eventRegistration.findUnique({ where: { eventId_userId: { eventId: event.id, userId: actor.id } } });
   return !!registration && ["CONFIRMED", "CHECKED_IN"].includes(registration.status);
 }
+/** Live window for the event day: 00:00 of the first day until 06:00 after the last day, in the event timezone. Invalid dates are never "today". */
+export function eventToday(event: { dataInicio?: string | null; dataFim?: string | null; timezone?: string | null }, now = new Date()): boolean {
+  const timezone = event.timezone || undefined;
+  const start = eventInstant(event.dataInicio ?? "", "00:00", timezone);
+  const last = /^\d{4}-\d{2}-\d{2}$/.test(event.dataFim ?? "") ? new Date(`${event.dataFim}T00:00:00Z`) : null;
+  if (!start || !last || Number.isNaN(last.getTime())) return false;
+  last.setUTCDate(last.getUTCDate() + 1);
+  const end = eventInstant(last.toISOString().slice(0, 10), "06:00", timezone);
+  return !!end && start < end && now >= start && now < end;
+}
 export async function eventSnapshot(eventId: string, actor: Actor | null): Promise<CommunityEventSnapshot> {
   return prisma.$transaction(async tx => {
   const { event, manage, team } = await access(tx, eventId, actor);
   const entries = await tx.communityEntry.findMany({ where: { eventId, ...(team ? {} : { kind: { not: "task" } }) }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { votes: { where: { userId: actor?.id ?? "" } }, tickets: { where: { userId: actor?.id ?? "" } }, claims: { where: team ? {} : { userId: actor?.id ?? "" }, orderBy: [{ resolved: "asc" }, { id: "asc" }] } } });
   const voteCounts = await tx.communityVote.groupBy({ by: ["entryId", "option"], where: { entry: { eventId } }, _count: true });
   const waitingCounts = await tx.communityQueueTicket.groupBy({ by: ["entryId"], where: { entry: { eventId }, status: "WAITING" }, _count: true });
-  const snapshot: CommunityEventSnapshot = { event: { id: event.id, name: event.nome }, permissions: { authenticated: !!actor, manage, team }, announcements: [], questions: [], polls: [], program: [], queues: [], tasks: [], lostItems: [], team: [], feedback: { eligible: await feedbackEligible(tx, event, actor), mine: null, average: null, count: 0, comments: [] } };
+  const snapshot: CommunityEventSnapshot = { event: { id: event.id, name: event.nome, today: eventToday(event) }, permissions: { authenticated: !!actor, manage, team }, announcements: [], questions: [], polls: [], program: [], queues: [], tasks: [], lostItems: [], team: [], feedback: { eligible: await feedbackEligible(tx, event, actor), mine: null, average: null, count: 0, comments: [] } };
   for (const entry of entries) {
     if (entry.kind === "party.receipt" || entry.kind === "party.image") continue;
     const d = data(entry.data);
     if (entry.kind === "announcement" && (manage || d.archived !== true)) snapshot.announcements.push({ id: entry.id, title: string(d.title), message: string(d.message), createdAt: entry.createdAt.toISOString(), archived: d.archived === true });
-    if (entry.kind === "question") snapshot.questions.push({ id: entry.id, text: string(d.text), answer: string(d.answer), highlighted: d.highlighted === true });
+    if (entry.kind === "question") snapshot.questions.push({ id: entry.id, text: string(d.text), answer: string(d.answer), highlighted: d.highlighted === true, createdAt: entry.createdAt.toISOString(), mine: !!actor && entry.authorId === actor.id });
     if (entry.kind === "poll") { const options = strings(d.options); snapshot.polls.push({ id: entry.id, title: string(d.title), options, counts: options.map((_, index) => voteCounts.find(count => count.entryId === entry.id && count.option === index)?._count ?? 0), mine: entry.votes[0]?.option ?? null, closed: d.closed === true }); }
     if (entry.kind === "program") snapshot.program.push({ id: entry.id, title: string(d.title), startsAt: string(d.startsAt), status: d.status === "LIVE" || d.status === "DONE" ? d.status : "UPCOMING" });
     if (entry.kind === "queue") {
