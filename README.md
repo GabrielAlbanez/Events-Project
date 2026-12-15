@@ -16,7 +16,7 @@
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-06b6d4?logo=tailwindcss&logoColor=white)
 
-[Ver o site](https://events-project-lake.vercel.app/) · [Para organizadores](https://events-project-lake.vercel.app/para-organizadores) · [Como o Git é organizado](docs/git-workflow.md) · [Documentação técnica](Events-Project/docs/README.md)
+[Ver o site](https://events-project-lake.vercel.app/) · [Para organizadores](https://events-project-lake.vercel.app/para-organizadores) · [Roadmap](ROADMAP.md) · [Como contribuir](CONTRIBUTING.md) · [Como o Git é organizado](docs/git-workflow.md) · [Documentação técnica](Events-Project/docs/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Events-Project/docs/portfolio/home-desktop-dark.jpg">
@@ -36,6 +36,7 @@
 - [Estrutura do repositório](#-estrutura-do-repositório)
 - [Rodar localmente](#-rodar-localmente)
 - [Qualidade e testes](#-qualidade-e-testes)
+- [Roadmap](#-roadmap)
 - [Como trabalhamos com Git](#-como-trabalhamos-com-git)
 - [Limites conhecidos](#️-limites-conhecidos)
 
@@ -52,9 +53,12 @@ O EventMap junta, em um só produto, quem procura o que fazer e quem organiza ev
 
 ## 🖼 Telas
 
-Capturas reais da produção, feitas em sessão anônima em 04/12/2026 ([como atualizar](Events-Project/docs/portfolio/README.md)).
+Capturas reais da produção, feitas em sessão anônima em 04/12/2026 e 09/12/2026 ([como atualizar](Events-Project/docs/portfolio/README.md)).
 
 <table>
+  <tr>
+    <td colspan="2"><img src="Events-Project/docs/portfolio/conheca-desktop-dark.jpg" alt="Página Como funciona: a sua cidade em um mapa, com cartões de eventos reais e aviso de Pix aprovado"><br><sub><b>Como funciona</b>: do primeiro clique ao QR Code de entrada, com demonstração interativa feita com eventos reais da agenda</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="Events-Project/docs/portfolio/agenda-desktop-light.jpg" alt="Agenda de eventos com filtros rápidos e o próximo evento em destaque"><br><sub><b>Agenda</b>: filtros por período e categoria, visão em lista ou calendário</sub></td>
     <td width="50%"><img src="Events-Project/docs/portfolio/evento-desktop-dark.jpg" alt="Página de um evento em destaque com borda verde-lima e selo Destaque"><br><sub><b>Página do evento</b>: um destaque ativo ganha a borda e o selo verde-lima</sub></td>
@@ -70,6 +74,7 @@ Capturas reais da produção, feitas em sessão anônima em 04/12/2026 ([como at
     <td align="center"><img src="Events-Project/docs/portfolio/home-mobile-dark.jpg" alt="Página inicial no celular, tema escuro" width="200"><br><sub>Início</sub></td>
     <td align="center"><img src="Events-Project/docs/portfolio/agenda-mobile-light.jpg" alt="Agenda no celular, tema claro" width="200"><br><sub>Agenda</sub></td>
     <td align="center"><img src="Events-Project/docs/portfolio/evento-mobile-light.jpg" alt="Página do evento no celular" width="200"><br><sub>Evento</sub></td>
+    <td align="center"><img src="Events-Project/docs/portfolio/conheca-mobile-dark.jpg" alt="Como funciona no celular, com a barra de navegação inferior" width="200"><br><sub>Como funciona</sub></td>
     <td align="center"><img src="Events-Project/docs/portfolio/login-mobile-dark.jpg" alt="Login no celular, tema escuro" width="200"><br><sub>Login</sub></td>
   </tr>
 </table>
@@ -249,6 +254,16 @@ Dentro de `Events-Project/`:
 | `npx next build` | Build de produção, sem rodar migrações |
 
 O [Web CI](.github/workflows/ci.yml) roda essa mesma sequência em todo push e pull request. Scripts com sufixo `:db` ou `:http` criam registros temporários: use só com banco de testes.
+
+## 🗺 Roadmap
+
+O que já foi entregue, o que está em andamento e o que vem a seguir está no **[ROADMAP.md](ROADMAP.md)**. Quer sugerir algo? Abra uma [issue](../../issues/new/choose). Para contribuir com código, veja o [CONTRIBUTING.md](CONTRIBUTING.md).
+
+| Fase | Foco |
+| --- | --- |
+| ✅ Entregue | Agenda, mapa, ingressos por Pix, check-in, comunidade, LGPD, SEO e páginas por cidade |
+| 🚧 Em andamento | Pix de pedido sem QR, atualização de dependências, check-in alinhado entre web e mobile |
+| 🔜 Próximo | CSP ativa, tempo real sempre ligado e em várias instâncias, push nativo no app |
 
 ## 🌿 Como trabalhamos com Git
 
