@@ -9,7 +9,7 @@ import { requestBrowserPosition } from "@/lib/geolocationHelp";
 import { Evento } from "@/types";
 import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, LayoutGrid, List, MapPin, Map as MapIcon, Search, SlidersHorizontal, Star, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isSearchDay, matchesDay, matchesPeriod, searchDayLabel, type DiscoveryPeriod as Period } from "@/lib/discoveryPeriod";
 import styles from "@/app/discovery.module.css";
 import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHomePresentation";
@@ -42,6 +42,8 @@ function visibleHomeEvents(events: Evento[]): Evento[] {
 type HomeDiscoveryClientProps = {
   /** Published catalog rendered on the server (null when the server could not load it in time). */
   initialEvents: Evento[] | null;
+  /** Server-rendered campaign strip shown above the hero (e.g. Réveillon); renders nothing when empty. */
+  promo?: ReactNode;
 };
 
 /**
@@ -49,7 +51,7 @@ type HomeDiscoveryClientProps = {
  * With server data the first paint already lists events (SEO/LCP); the socket effect
  * still revalidates on mount so nothing published between render and hydration is missed.
  */
-export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClientProps) {
+export default function HomeDiscoveryClient({ initialEvents, promo }: HomeDiscoveryClientProps) {
   const socket = useSocket();
   const router = useRouter();
   const homeScrollContainer = useRef<HTMLDivElement>(null);
@@ -426,7 +428,7 @@ export default function HomeDiscoveryClient({ initialEvents }: HomeDiscoveryClie
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} filtersOpen={heroFiltersOpen} onFiltersOpenChange={setHeroFiltersOpen} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} tags={searchTags} current={currentIntent} onApply={applyAiSearch} onReveal={revealAiResults} findNear={findNear} onClear={clearAiSearch} onOpenFilters={openHeroFilters} />} />
+      <LuxuryHomePresentation promo={promo} events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} filtersOpen={heroFiltersOpen} onFiltersOpenChange={setHeroFiltersOpen} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} tags={searchTags} current={currentIntent} onApply={applyAiSearch} onReveal={revealAiResults} findNear={findNear} onClear={clearAiSearch} onOpenFilters={openHeroFilters} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>
