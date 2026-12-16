@@ -3,6 +3,8 @@ import { cityShortName } from "@/lib/citySlug";
 /** Pure text and links of the city pages, kept out of the page module so they can be tested offline. */
 
 export const cityPath = (slug: string) => "/cidades/" + encodeURIComponent(slug);
+/** The city's weekend page ("Este fim de semana" chip, share link). */
+export const cityWeekendPath = (slug: string) => cityPath(slug) + "/fim-de-semana";
 const eventPath = (id: string) => "/eventos/" + encodeURIComponent(id);
 
 /**
