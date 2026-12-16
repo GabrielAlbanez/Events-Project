@@ -56,9 +56,14 @@ export function buildShareText({ nome, dataInicio, startTime, endereco, isFree, 
   return [`🎉 ${title}`, date && `📅 ${date}`, city && `📍 ${city}`, price && `🎟️ ${price}`].filter(Boolean).join("\n");
 }
 
-/** Public event link with the share marker. Never carries who shared it. */
-export function shareUrl(origin: string, eventId: string): string {
-  const url = new URL("/eventos/" + encodeURIComponent(eventId), origin);
+/** Any public page link with the share marker (e.g. "/reveillon/campinas-sp"). Never carries who shared it. */
+export function sharePageUrl(origin: string, path: string): string {
+  const url = new URL(path, origin);
   url.searchParams.set("ref", "share");
   return url.href;
+}
+
+/** Public event link with the share marker. Never carries who shared it. */
+export function shareUrl(origin: string, eventId: string): string {
+  return sharePageUrl(origin, "/eventos/" + encodeURIComponent(eventId));
 }
