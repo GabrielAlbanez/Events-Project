@@ -63,7 +63,8 @@ export default async function WeekendPage(props: Props) {
       <Link href={city} className={link}>← Eventos em {page.short}</Link>
       <FadeInView><header className="space-y-4">
         <p className="em-eyebrow">Agenda do fim de semana</p>
-        <h1 className="em-title break-words">{copy.heading}</h1>
+        {/* Same words as copy.heading; the no-break space keeps "·" off the start of a line at 360 px. */}
+        <h1 className="em-title break-words">{copy.title}{" · "}<span className="whitespace-nowrap">{page.window.label}</span></h1>
         {page.count > 0
           ? <>
             <p className="max-w-2xl text-lg font-semibold tabular-nums text-foreground">{copy.subtitle}</p>
