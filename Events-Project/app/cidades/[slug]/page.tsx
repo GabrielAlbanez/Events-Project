@@ -35,8 +35,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     title: { absolute: title },
     description,
     alternates: { canonical },
+    // The image comes from ./opengraph-image.tsx (file convention); Twitter falls back to it.
     openGraph: { type: "website", url: canonical, title, description },
-    twitter: { card: "summary", title, description },
+    twitter: { card: "summary_large_image", title, description },
   };
 }
 
