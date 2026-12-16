@@ -69,6 +69,22 @@ export function reveillonDayRange(year: number): { gte: string; lte: string } {
   return { gte: `${year}-12-29`, lte: `${year + 1}-01-02￿` };
 }
 
+/** City the home strip points to (the only one with a Réveillon page today). */
+export const REVEILLON_HOME_CITY: ReveillonCitySlug = "campinas-sp";
+
+/**
+ * Home strip window, São Paulo time: December only, so it leaves on its own after 31/12 23:59:59 (on 01/01 the
+ * page still lists the parties of the night before, but the home no longer advertises them).
+ */
+export function isReveillonHomeStripTime(now: Date): boolean {
+  return saoPauloDate(now).month === 12;
+}
+
+/** Number shown on the home strip, or null when the strip must not render (outside the window or no party). */
+export function reveillonHomeStripCount(count: number, now: Date): number | null {
+  return isReveillonHomeStripTime(now) && Number.isFinite(count) && count >= 1 ? count : null;
+}
+
 /** "1 festa" / "3 festas". */
 export const partyCount = (count: number) => `${count} ${count === 1 ? "festa" : "festas"}`;
 

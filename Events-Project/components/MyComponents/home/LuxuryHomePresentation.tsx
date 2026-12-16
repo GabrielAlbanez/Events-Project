@@ -127,9 +127,11 @@ type LuxuryHomePresentationProps = HomePresentationProps & {
   /** Phones (<640px): whether the regular search form is unfolded under the AI search. Kept inside when not given. */
   filtersOpen?: boolean;
   onFiltersOpenChange?: (open: boolean) => void;
+  /** Campaign strip above the hero, rendered on the server (e.g. "Réveillon em Campinas · 5 festas"). */
+  promo?: ReactNode;
 };
 
-export function LuxuryHomePresentation({ events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch, filtersOpen, onFiltersOpenChange }: LuxuryHomePresentationProps) {
+export function LuxuryHomePresentation({ promo, events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch, filtersOpen, onFiltersOpenChange }: LuxuryHomePresentationProps) {
   const [ownFiltersOpen, setOwnFiltersOpen] = useState(false);
   const heroFiltersOpen = filtersOpen ?? ownFiltersOpen;
   const setHeroFiltersOpen = onFiltersOpenChange ?? setOwnFiltersOpen;
@@ -217,6 +219,7 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
   };
   // LazyMotion + m: animation features load on demand instead of the full motion bundle (FE-06).
   return <LazyMotion features={loadAnimationFeatures}><div ref={sectionRef} className={styles.presentation} data-luxury-home>
+    {promo && <div className={styles.promoBar}>{promo}</div>}
     <section ref={heroRef} className={styles.hero} aria-labelledby="luxury-home-title" data-scroll-hero>
       <span className={styles.heroRing} aria-hidden="true" />
       <div className={styles.heroPin} data-scroll-hero-pin>
@@ -277,6 +280,8 @@ export function LuxuryHomePresentation({ events, loading, loadError, scrollConta
         <div className={styles.mapCopy}><h2 id="luxury-map-title">Encontre seu <Highlight>lugar</Highlight> na cidade.</h2><p>Veja os locais e filtre a programação no mapa.</p></div>
         <a href="#home-discovery" onClick={navigate} className={styles.primaryAction}>Explorar no mapa <ArrowDown size={18} aria-hidden="true" /></a>
       </div>
+      {/* The site footer is hidden on the home (the map fills the end of the page), so the city index link lives here. */}
+      <nav aria-label="Eventos por cidade" className={styles.cityLinks}><Link href="/cidades" className={styles.sectionLink}>Eventos por cidade <ArrowRight size={16} aria-hidden="true" /></Link></nav>
     </m.section>
   </div></LazyMotion>;
 }
