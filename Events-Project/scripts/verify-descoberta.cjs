@@ -75,7 +75,7 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   assert.equal(await slow.homeReveillonCount(DEC, 50), 1, "the refresh finished in the background and serves the next render");
 
   // 3. Strip: reuses CityPromoStrip, links to /reveillon/campinas-sp, counts the click as reveillon_home_click.
-  const promo = load("components/MyComponents/city/CityPromoStrip.tsx", { "next/link": { __esModule: true, default: "a" }, "lucide-react": { Sparkles: "svg" }, "react/jsx-runtime": jsxRuntime });
+  const promo = load("components/MyComponents/city/CityPromoStrip.tsx", { "next/link": { __esModule: true, default: "a" }, "lucide-react": { ArrowRight: "svg" }, "react/jsx-runtime": jsxRuntime });
   const click = function MarketingClickArea() { return null; };
   const { HomeReveillonStrip } = load("components/MyComponents/home/HomeReveillonStrip.tsx", {
     "@/components/MyComponents/city/CityPromoStrip": promo, "@/components/MyComponents/share/MarketingClickArea": { MarketingClickArea: click },
@@ -91,8 +91,14 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   assert.equal(inner.props.href, "/reveillon/campinas-sp");
   const rendered = promo.CityPromoStrip(inner.props);
   assert.equal(rendered.props.href, "/reveillon/campinas-sp");
-  assert.match(texts(rendered), /^Réveillon em Campinas · 5 festas→$/);
-  assert.match(texts(promo.CityPromoStrip({ ...inner.props, count: 1 })), /1 festa→$/);
+  assert.equal(inner.props.tag, "31 dez");
+  assert.match(texts(rendered), /^31 dezRéveillon em Campinas5 festas confirmadas$/);
+  assert.match(texts(promo.CityPromoStrip({ ...inner.props, count: 1 })), /1 festa confirmada$/);
+  // Clean look: no sparkles, glow or gradient; neutral border, card surface and pill radius like the chips; 44px tall; lime only in the date tag.
+  const promoSource = read("components/MyComponents/city/CityPromoStrip.tsx");
+  assert.doesNotMatch(promoSource, /Sparkles|gradient|shadow|glow|primary\//);
+  assert.match(promoSource, /min-h-11 [^"]*rounded-full border border-border bg-card /);
+  assert.match(promoSource, /bg-cta [^"]*text-cta-foreground/);
 
   // 4. Click counter: only with consent (trackMarketing), new key appended at the end, no database change.
   let tracked = [];
