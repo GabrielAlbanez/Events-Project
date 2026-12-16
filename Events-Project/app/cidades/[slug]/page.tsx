@@ -8,6 +8,9 @@ import { cityDescription, cityItemList, cityPath, cityTitle, homeFilterHref, jso
 import { EventCards } from "@/components/MyComponents/TableEventsClient";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { publicSiteUrl } from "@/lib/publicUrl";
+import { CityPromoStrip } from "@/components/MyComponents/city/CityPromoStrip";
+import { countReveillonEvents } from "@/lib/services/reveillonPage";
+import { isReveillonCitySlug, reveillonPath } from "@/lib/reveillon";
 
 // The root layout reads cookies, so this route renders per request; the city data itself is cached for an hour.
 export const revalidate = 3600;
@@ -44,6 +47,8 @@ export default async function CityEvents(props: Props) {
   const page = await getCityPage(slug);
   if (!page) notFound();
   const short = cityShortName(page.name);
+  // Shortcut to the city's Réveillon page, only while it lists at least one party (same count as that page).
+  const reveillonCount = isReveillonCitySlug(page.slug) ? await countReveillonEvents(page.slug) : 0;
   const chips = [
     { label: "Hoje", href: homeFilterHref(page.name, { periodo: "hoje" }), icon: CalendarDays },
     { label: "Este fim de semana", href: homeFilterHref(page.name, { periodo: "fim-de-semana" }), icon: Sparkles },
@@ -60,6 +65,7 @@ export default async function CityEvents(props: Props) {
         <nav aria-label={`Buscar eventos de ${short}`}><ul className="flex flex-wrap gap-2">
           {chips.map(({ label, href, icon: Icon }) => <li key={label}><Link href={href} className={chip}><Icon aria-hidden="true" className="h-4 w-4 text-brand" />{label}</Link></li>)}
         </ul></nav>
+        {reveillonCount > 0 && isReveillonCitySlug(page.slug) && <CityPromoStrip href={reveillonPath(page.slug)} label={`Réveillon em ${short}`} count={reveillonCount} unit={{ one: "festa", other: "festas" }} />}
       </header></FadeInView>
       <section aria-labelledby="city-events-title" className="space-y-5">
         <h2 id="city-events-title" className="text-2xl font-semibold">Próximos eventos</h2>

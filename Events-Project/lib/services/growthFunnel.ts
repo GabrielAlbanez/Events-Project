@@ -11,6 +11,8 @@ export type GrowthFunnel = {
   events: { created: number };
   revenue: { paidOrders: number; ticketsSold: number; grossCents: number; feeCents: number; promotionsSold: number; promotionCents: number };
   daily: Array<{ day: string; organizerPage: number; ctaClicks: number }>;
+  /** Public campaign pages (with consent): Réveillon page views and taps on its Compartilhar. */
+  campaigns: { reveillonViews: number; reveillonShares: number };
   /** Weekend digest: current opt-ins and people sent a digest in the last 7 days (independent of the range). */
   digest: { subscribers: number; sentThisWeek: number };
 };
@@ -37,6 +39,7 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
     : [];
 
   const visits = { organizerPage: 0, ctaClicks: 0, calculator: 0, pitch: 0 };
+  const campaigns = { reveillonViews: 0, reveillonShares: 0 };
   const byDay = new Map<string, { organizerPage: number; ctaClicks: number }>();
   for (let time = from.getTime(); dayKey(time) <= toDay; time += DAY_MS) byDay.set(dayKey(time), { organizerPage: 0, ctaClicks: 0 });
   for (const row of metrics) {
@@ -45,6 +48,8 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
     else if (row.key === "organizer_cta_click") { visits.ctaClicks += row.count; if (slot) slot.ctaClicks += row.count; }
     else if (row.key === "calculator_used") visits.calculator += row.count;
     else if (row.key === "pitch_view") visits.pitch += row.count;
+    else if (row.key === "reveillon_view") campaigns.reveillonViews += row.count;
+    else if (row.key === "reveillon_share") campaigns.reveillonShares += row.count;
   }
 
   return {
@@ -60,6 +65,7 @@ export async function getGrowthFunnel(days: GrowthRange, now = new Date()): Prom
       promotionCents: promotions.reduce((sum, item) => sum + item.amountCents, 0),
     },
     daily: [...byDay].map(([day, value]) => ({ day, ...value })),
+    campaigns,
     digest: { subscribers, sentThisWeek },
   };
 }

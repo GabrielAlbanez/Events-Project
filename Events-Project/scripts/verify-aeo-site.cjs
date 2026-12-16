@@ -108,7 +108,7 @@ const cityPageContent = load("lib/cityPageContent.ts", { "@/lib/citySlug": load(
     { id: "e3", userId: "basic", updatedAt: new Date("2026-10-05T00:00:00Z"), user: { role: "BASIC" } },
   ];
   const cities = [{ name: "Campinas", slug: "campinas-sp", count: 2, lastModified: "2026-11-20T08:30:00.000Z" }, { name: "Santos", slug: "santos-sp", count: 1, lastModified: "2026-10-05T00:00:00.000Z" }];
-  const sitemap = load("app/sitemap.ts", { "@/lib/prisma": { __esModule: true, default: { events: { findMany: async query => { assert.equal(query.select.updatedAt, true); return rows; } } } }, "@/lib/publicUrl": publicUrl, "@/lib/services/cityPages": { listCityIndex: async () => cities }, "@/lib/cityPageContent": cityPageContent });
+  const sitemap = load("app/sitemap.ts", { "@/lib/prisma": { __esModule: true, default: { events: { findMany: async query => { assert.equal(query.select.updatedAt, true); return rows; } } } }, "@/lib/publicUrl": publicUrl, "@/lib/services/cityPages": { listCityIndex: async () => cities }, "@/lib/cityPageContent": cityPageContent, "@/lib/services/reveillonPage": { countReveillonEvents: async () => 0 }, "@/lib/reveillon": { REVEILLON_CITIES: { "campinas-sp": { name: "Campinas" } }, reveillonPath: slug => "/reveillon/" + slug } });
   const entries = await sitemap.default();
   const byPath = Object.fromEntries(entries.map(entry => [new URL(entry.url).pathname, entry.lastModified]));
   assert.equal(byPath["/"], "2026-11-20T08:30:00.000Z", "home: newest catalog update");

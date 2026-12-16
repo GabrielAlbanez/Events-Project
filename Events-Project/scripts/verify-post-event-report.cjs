@@ -250,7 +250,7 @@ function freshDb(extra = []) {
   assert.match(actions, /post_event_report_next_edition_click/); assert.match(actions, /post_event_report_view/);
   assert.match(actions, /\/resultados\?periodo=all/);
   const { MARKETING_METRIC_KEYS } = load("lib/growth/marketing.ts");
-  assert.deepEqual(MARKETING_METRIC_KEYS.slice(-2), ["post_event_report_view", "post_event_report_next_edition_click"], "new counters appended at the end");
+  assert.deepEqual(MARKETING_METRIC_KEYS.slice(7, 9), ["post_event_report_view", "post_event_report_next_edition_click"], "counters keep their position (throttle cookie names)");
   const service = read("lib/services/postEventReport.ts");
   assert.ok(!/feeCents|unitCents|discountCents|repasse/.test(service), "no payment amounts");
   assert.match(service, /role: "PROMOTER"/);

@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { publicSiteUrl } from "@/lib/publicUrl";
 import { listCityIndex, type CityIndexItem } from "@/lib/services/cityPages";
 import { cityPath } from "@/lib/cityPageContent";
+import { countReveillonEvents } from "@/lib/services/reveillonPage";
+import { REVEILLON_CITIES, reveillonPath, type ReveillonCitySlug } from "@/lib/reveillon";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +16,8 @@ function newest(dates: (Date | string | null | undefined)[]): string | undefined
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = publicSiteUrl();
-  const [events, cities] = await Promise.all([
+  const reveillonSlugs = Object.keys(REVEILLON_CITIES) as ReveillonCitySlug[];
+  const [events, cities, reveillonCounts] = await Promise.all([
     prisma.events.findMany({
       where: { status: "PUBLISHED" },
       select: { id: true, userId: true, updatedAt: true, user: { select: { role: true } } },
@@ -22,6 +25,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }),
     // City pages are extra: if their list cannot be read, the rest of the sitemap is still served.
     listCityIndex().catch((): CityIndexItem[] => []),
+    // Réveillon pages only while they list a party: after New Year they drop out by themselves (never throws).
+    Promise.all(reveillonSlugs.map(slug => countReveillonEvents(slug))),
   ]);
   const entry = (path: string, lastModified?: string): MetadataRoute.Sitemap[number] =>
     ({ url: new URL(path, origin).href, ...(lastModified ? { lastModified } : {}) });
@@ -46,5 +51,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }),
     ...Array.from(promoterDates, ([id, dates]) => entry("/promotores/" + encodeURIComponent(id), newest(dates))),
     ...cities.map(city => entry(cityPath(city.slug), city.lastModified)),
+    ...reveillonSlugs.filter((_, index) => reveillonCounts[index] > 0).map(slug => entry(reveillonPath(slug))),
   ];
 }

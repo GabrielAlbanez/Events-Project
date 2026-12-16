@@ -16,6 +16,9 @@ new Function("require", "module", "exports", source)(name => {
   // City pages have their own offline check (verify-city-pages.cjs); here the list is empty.
   if (name === "@/lib/services/cityPages") return { listCityIndex: async () => [] };
   if (name === "@/lib/cityPageContent") return { cityPath: slug => "/cidades/" + encodeURIComponent(slug) };
+  // The Réveillon page has its own offline check (verify-reveillon.cjs); no party here, so it stays out.
+  if (name === "@/lib/services/reveillonPage") return { countReveillonEvents: async () => 0 };
+  if (name === "@/lib/reveillon") return { REVEILLON_CITIES: { "campinas-sp": { name: "Campinas" } }, reveillonPath: slug => "/reveillon/" + slug };
   throw new Error("Unexpected sitemap dependency");
 }, moduleObject, moduleObject.exports);
 
