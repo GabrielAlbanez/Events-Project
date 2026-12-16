@@ -106,7 +106,7 @@ type AsyncLookup<A extends unknown[], R> = (...args: A) => Promise<R>;
 
 // React.cache shares one result between generateMetadata and the page in a request. Outside the React server
 // runtime (offline verify scripts) it may be missing: run uncached.
-function requestDedupe<A extends unknown[], R>(fn: AsyncLookup<A, R>): AsyncLookup<A, R> {
+export function requestDedupe<A extends unknown[], R>(fn: AsyncLookup<A, R>): AsyncLookup<A, R> {
   const reactCache: unknown = (React as { cache?: unknown }).cache;
   return typeof reactCache === "function" ? (reactCache as (f: AsyncLookup<A, R>) => AsyncLookup<A, R>)(fn) : fn;
 }
@@ -141,6 +141,15 @@ export const getCityPage = requestDedupe(async (slug: string): Promise<CityPage 
   const count = Math.max(events.length, entry.count - (ids.length - events.length));
   return { name: entry.name, slug: entry.slug, count, events, organizers: entry.organizers };
 });
+
+/**
+ * Ids of every upcoming event the city page counts for a slug (same city rule, same hour-long index), or [] when the
+ * city has no page. Used by pages that list a subset of a city's agenda, such as the Réveillon page.
+ */
+export async function cityUpcomingEventIds(slug: string): Promise<string[]> {
+  if (!isCitySlug(slug)) return [];
+  return (await listCityEntries()).find(city => city.slug === slug)?.eventIds ?? [];
+}
 
 /** "Mais eventos em {Cidade}": the city page for an event address, only when that city has a page. Never throws. */
 export async function cityPageForAddress(address: string | null | undefined): Promise<CityIndexItem | null> {
