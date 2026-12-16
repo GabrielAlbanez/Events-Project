@@ -71,6 +71,8 @@ export function reveillonDayRange(year: number): { gte: string; lte: string } {
 
 /** City the home strip points to (the only one with a Réveillon page today). */
 export const REVEILLON_HOME_CITY: ReveillonCitySlug = "campinas-sp";
+/** Date tag on the Réveillon shortcut cards (home and city page). */
+export const REVEILLON_DATE_TAG = "31 dez";
 
 /**
  * Home strip window, São Paulo time: December only, so it leaves on its own after 31/12 23:59:59 (on 01/01 the

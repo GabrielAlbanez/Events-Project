@@ -10,7 +10,7 @@ import { FadeInView } from "@/components/animations/FadeInView";
 import { publicSiteUrl } from "@/lib/publicUrl";
 import { CityPromoStrip } from "@/components/MyComponents/city/CityPromoStrip";
 import { countReveillonEvents } from "@/lib/services/reveillonPage";
-import { isReveillonCitySlug, reveillonPath } from "@/lib/reveillon";
+import { isReveillonCitySlug, REVEILLON_DATE_TAG, reveillonPath } from "@/lib/reveillon";
 
 // The root layout reads cookies, so this route renders per request; the city data itself is cached for an hour.
 export const revalidate = 3600;
@@ -67,7 +67,7 @@ export default async function CityEvents(props: Props) {
         <nav aria-label={`Buscar eventos de ${short}`}><ul className="flex flex-wrap gap-2">
           {chips.map(({ label, href, icon: Icon }) => <li key={label}><Link href={href} className={chip}><Icon aria-hidden="true" className="h-4 w-4 text-brand" />{label}</Link></li>)}
         </ul></nav>
-        {reveillonCount > 0 && isReveillonCitySlug(page.slug) && <CityPromoStrip href={reveillonPath(page.slug)} label={`Réveillon em ${short}`} count={reveillonCount} unit={{ one: "festa", other: "festas" }} />}
+        {reveillonCount > 0 && isReveillonCitySlug(page.slug) && <CityPromoStrip href={reveillonPath(page.slug)} label={`Réveillon em ${short}`} count={reveillonCount} unit={{ one: "festa", other: "festas" }} tag={REVEILLON_DATE_TAG} />}
       </header></FadeInView>
       <section aria-labelledby="city-events-title" className="space-y-5">
         <h2 id="city-events-title" className="text-2xl font-semibold">Próximos eventos</h2>
