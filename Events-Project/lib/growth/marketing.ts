@@ -2,7 +2,8 @@
 // New keys go at the end: the API names each throttle cookie by the key's position.
 export const MARKETING_METRIC_KEYS = ["organizer_page_view", "organizer_cta_click", "calculator_used", "pitch_view",
   "location_suggest_pick_local", "location_suggest_pick_google", "location_search_free_text",
-  "post_event_report_view", "post_event_report_next_edition_click", "reveillon_view", "reveillon_share"] as const;
+  "post_event_report_view", "post_event_report_next_edition_click", "reveillon_view", "reveillon_share",
+  "weekend_view", "weekend_share"] as const;
 export type MarketingMetricKey = (typeof MARKETING_METRIC_KEYS)[number];
 export const isMarketingMetricKey = (value: unknown): value is MarketingMetricKey =>
   typeof value === "string" && (MARKETING_METRIC_KEYS as readonly string[]).includes(value);
@@ -12,6 +13,7 @@ export const MARKETING_THROTTLE_MS: Record<MarketingMetricKey, number> = {
   location_suggest_pick_local: 60_000, location_suggest_pick_google: 60_000, location_search_free_text: 60_000,
   post_event_report_view: 3_600_000, post_event_report_next_edition_click: 60_000,
   reveillon_view: 3_600_000, reveillon_share: 60_000,
+  weekend_view: 3_600_000, weekend_share: 60_000,
 };
 /** A public counter below this is hidden: a small number persuades less than no number. */
 export const PUBLIC_STAT_MIN = 20;

@@ -224,7 +224,7 @@ const NOW = new Date("2026-12-16T15:00:00Z");
 
   // Counters: string keys in the existing table (no schema change), appended at the end, consent before any request.
   const marketing = load("lib/growth/marketing.ts");
-  assert.deepEqual(marketing.MARKETING_METRIC_KEYS.slice(-2), ["reveillon_view", "reveillon_share"]);
+  assert.deepEqual(marketing.MARKETING_METRIC_KEYS.slice(9, 11), ["reveillon_view", "reveillon_share"], "positions never move (throttle cookie names)");
   assert.equal(marketing.MARKETING_THROTTLE_MS.reveillon_view, 3_600_000);
   assert.match(read("prisma/schema.prisma"), /model MarketingMetric \{\s*day\s+String\s*key\s+String/, "key is a plain string column");
   let consent = false; const calls = [];

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { CalendarDays, Gift, Sparkles, UserRound } from "lucide-react";
 import { getCityPage } from "@/lib/services/cityPages";
 import { cityShortName } from "@/lib/citySlug";
-import { cityDescription, cityItemList, cityPath, cityTitle, homeFilterHref, jsonLd } from "@/lib/cityPageContent";
+import { cityDescription, cityItemList, cityPath, cityTitle, cityWeekendPath, homeFilterHref, jsonLd } from "@/lib/cityPageContent";
 import { EventCards } from "@/components/MyComponents/TableEventsClient";
 import { FadeInView } from "@/components/animations/FadeInView";
 import { publicSiteUrl } from "@/lib/publicUrl";
@@ -52,7 +52,8 @@ export default async function CityEvents(props: Props) {
   const reveillonCount = isReveillonCitySlug(page.slug) ? await countReveillonEvents(page.slug) : 0;
   const chips = [
     { label: "Hoje", href: homeFilterHref(page.name, { periodo: "hoje" }), icon: CalendarDays },
-    { label: "Este fim de semana", href: homeFilterHref(page.name, { periodo: "fim-de-semana" }), icon: Sparkles },
+    // The city's own weekend page (same rule as the home filter, with a fixed link to share).
+    { label: "Este fim de semana", href: cityWeekendPath(page.slug), icon: Sparkles },
     { label: "Grátis", href: homeFilterHref(page.name, { gratis: true }), icon: Gift },
   ];
   return <div className="w-full px-4 py-8 sm:px-6 lg:px-10">

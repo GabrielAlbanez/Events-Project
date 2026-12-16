@@ -40,6 +40,7 @@ const OFFLINE_EXTRA = [
   "verify-ai-ui.cjs", "verify-ai-review.cjs", "verify-ai-extras.cjs",
   "verify-reveillon.cjs",
   "verify-og-cidade.cjs",
+  "verify-fim-de-semana.cjs",
   "verify-agenda-groups.cjs",
   "verify-admin-highlight-ui.cjs",
   "verify-promotion-report-ui.cjs",
