@@ -125,12 +125,15 @@ const prisma = { events: { async findMany(query) {
 
   // Page module: 404 below the minimum, metadata with the real count, no Google Maps.
   const NOT_FOUND = new Error("NEXT_NOT_FOUND");
+  const reveillon = load("lib/reveillon.ts", { "@/lib/eventTime": time, "@/lib/organizerInsights": insights });
+  const reveillonService = load("lib/services/reveillonPage.ts", { "@/lib/prisma": { __esModule: true, default: prisma }, "@/lib/eventQueries": eventQueries, "@/lib/services/cityPages": services, "@/lib/reveillon": reveillon });
   const pageDeps = {
     "next/link": { __esModule: true, default: "a" }, "next/navigation": { notFound: () => { throw NOT_FOUND; } },
     "lucide-react": { CalendarDays: "svg", Gift: "svg", Sparkles: "svg", UserRound: "svg" },
     "@/lib/services/cityPages": services, "@/lib/citySlug": slugs, "@/lib/cityPageContent": content,
     "@/components/MyComponents/TableEventsClient": { EventCards: "div" }, "@/components/animations/FadeInView": { FadeInView: "div" },
     "@/lib/publicUrl": { publicSiteUrl: () => new URL("https://example.invalid") }, "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
+    "@/components/MyComponents/city/CityPromoStrip": { CityPromoStrip: "a" }, "@/lib/services/reveillonPage": reveillonService, "@/lib/reveillon": reveillon,
   };
   const cityPage = load("app/cidades/[slug]/page.tsx", pageDeps);
   await assert.rejects(cityPage.default({ params: Promise.resolve({ slug: "sorocaba-sp" }) }), NOT_FOUND, "2 events answer 404");
@@ -149,7 +152,7 @@ const prisma = { events: { async findMany(query) {
   assert.ok(!/prioritizeFeatured|withFeatured|listFeaturedEventIds|listPublicCatalog/.test(read("lib/services/cityPages.ts")), "paid highlights never change the city order");
 
   // Sitemap lists the index and every city page with lastModified.
-  const sitemap = load("app/sitemap.ts", { "@/lib/prisma": { __esModule: true, default: prisma }, "@/lib/publicUrl": { publicSiteUrl: () => new URL("https://example.invalid") }, "@/lib/services/cityPages": services, "@/lib/cityPageContent": content });
+  const sitemap = load("app/sitemap.ts", { "@/lib/prisma": { __esModule: true, default: prisma }, "@/lib/publicUrl": { publicSiteUrl: () => new URL("https://example.invalid") }, "@/lib/services/cityPages": services, "@/lib/cityPageContent": content, "@/lib/services/reveillonPage": reveillonService, "@/lib/reveillon": reveillon });
   const entries = await sitemap.default();
   const urls = entries.map(entry => entry.url);
   assert.ok(urls.includes("https://example.invalid/cidades"));
