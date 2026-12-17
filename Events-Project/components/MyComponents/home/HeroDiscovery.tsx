@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, Drama, Gamepad2, Globe, LayoutGrid, MapPin, Music, Plus, Search, Sparkles, Tag, Ticket, Users, Utensils } from "lucide-react";
+import { ArrowRight, Calendar, CalendarDays, ChevronLeft, ChevronRight, Drama, Gamepad2, Globe, LayoutGrid, MapPin, Moon, Music, PartyPopper, Plus, Search, Sparkles, Tag, Ticket, Users, Utensils } from "lucide-react";
 import { AnimatePresence, LazyMotion, m, type PanInfo, type Variants } from "framer-motion";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -102,8 +102,11 @@ function categoryIcon(category: string): typeof Music {
 
 const MAX_CATEGORY_CHIPS = 5;
 
-/** Categories present in the loaded agenda (most frequent first); a chip runs the quick search with that category. */
-export function HeroCategories({ events, loading, onSelect, onExplore }: { events: Evento[]; loading: boolean; onSelect: (category: string) => void; onExplore: (event: MouseEvent<HTMLAnchorElement>) => void }) {
+/**
+ * Categories present in the loaded agenda (most frequent first); a chip runs the quick search with that category.
+ * `onSeason` (Réveillon season) adds a first "Réveillon" chip: parties are found by title and date, not by a category field.
+ */
+export function HeroCategories({ events, loading, onSelect, onExplore, onSeason }: { events: Evento[]; loading: boolean; onSelect: (category: string) => void; onExplore: (event: MouseEvent<HTMLAnchorElement>) => void; onSeason?: () => void }) {
   const headingId = useId();
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -113,13 +116,14 @@ export function HeroCategories({ events, loading, onSelect, onExplore }: { event
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([name]) => name);
   }, [events]);
-  if (!loading && categories.length === 0) return null;
+  if (!loading && categories.length === 0 && !onSeason) return null;
   return <nav className={styles.explore} aria-labelledby={headingId}>
     <div className={styles.exploreHead}>
       <h2 id={headingId}><Sparkles size={20} aria-hidden="true" />Explore por categoria</h2>
       <a href="#home-discovery" onClick={onExplore} className={styles.exploreAll}>Ver todas <ArrowRight size={16} aria-hidden="true" /></a>
     </div>
     {loading ? <div className={styles.chips} aria-hidden="true">{[0, 1, 2, 3, 4].map(item => <span key={item} className={styles.chipSkeleton} />)}</div> : <ul className={styles.chips}>
+      {onSeason && <li><button type="button" className={styles.categoryChip} onClick={onSeason}><PartyPopper size={18} aria-hidden="true" />Réveillon</button></li>}
       {categories.slice(0, MAX_CATEGORY_CHIPS).map(category => {
         const Icon = categoryIcon(category);
         return <li key={category}><button type="button" className={styles.categoryChip} onClick={() => onSelect(category)}><Icon size={18} aria-hidden="true" />{category}</button></li>;
@@ -164,7 +168,8 @@ function StatFigure({ value }: { value: number }) {
 }
 
 /** Real figures from the published agenda already loaded by the home; empty values are hidden instead of showing zero. */
-export function HeroStats({ events, loading, loadError }: { events: Evento[]; loading: boolean; loadError: boolean }) {
+/** `season`: in the Réveillon season the categories cell becomes "N festas de Réveillon · a partir de R$ X" (server data). */
+export function HeroStats({ events, loading, loadError, season }: { events: Evento[]; loading: boolean; loadError: boolean; season?: { count: number; priceLabel: string | null } }) {
   const figures = useMemo(() => {
     const limit = Date.now() + WEEK_MS;
     return {
@@ -176,7 +181,9 @@ export function HeroStats({ events, loading, loadError }: { events: Evento[]; lo
   const cells = [
     { key: "events", Icon: Ticket, value: figures.events, label: figures.events === 1 ? "evento disponível" : "eventos disponíveis" },
     { key: "week", Icon: CalendarDays, value: figures.week, label: figures.week === 1 ? "acontece nos próximos 7 dias" : "acontecem nos próximos 7 dias" },
-    { key: "categories", Icon: Globe, value: figures.categories, label: figures.categories === 1 ? "categoria para explorar" : "categorias para explorar" },
+    season
+      ? { key: "reveillon", Icon: PartyPopper, value: season.count, label: `${season.count === 1 ? "festa" : "festas"} de Réveillon${season.priceLabel ? ` · ${season.priceLabel}` : ""}` }
+      : { key: "categories", Icon: Globe, value: figures.categories, label: figures.categories === 1 ? "categoria para explorar" : "categorias para explorar" },
   ].filter(cell => loading || (!loadError && cell.value > 0));
   return <ul className={styles.stats} aria-label="A agenda em números" aria-busy={loading}>
     {cells.map(({ key, Icon, value, label }) => <li key={key} className={styles.stat}>
@@ -231,9 +238,11 @@ type HeroCarouselProps = {
   loading: boolean;
   loadError: boolean;
   onExplore: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** Réveillon season: these slides get the "Réveillon" badge, the night tone and the days-to-New-Year line in the reason row. */
+  season?: { ids: ReadonlySet<string>; daysLabel: string };
 };
 
-export function HeroCarousel({ events, reasons, loading, loadError, onExplore }: HeroCarouselProps) {
+export function HeroCarousel({ events, reasons, loading, loadError, onExplore, season }: HeroCarouselProps) {
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [hovered, setHovered] = useState(false);
@@ -264,11 +273,12 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
   };
   const category = active?.category?.trim();
   const price = active ? priceLabel(active) : null;
+  const activeSeason = Boolean(active && season?.ids.has(active.id));
   const reason = active ? reasons?.[active.id]?.trim() : undefined;
   // Fixed-height slots: when any slide has tags or a reason, every slide reserves that row (empty when it has none),
   // so the card keeps one height across slides and the content below never jumps.
   const reserveTags = events.some(event => Boolean(event.category?.trim() || priceLabel(event)));
-  const reserveReason = events.some(event => Boolean(reasons?.[event.id]?.trim()));
+  const reserveReason = events.some(event => Boolean(reasons?.[event.id]?.trim() || season?.ids.has(event.id)));
   // Next events peek behind the active card (decorative) and their images load ahead of the transition.
   const backCards = count > 1 ? Array.from({ length: Math.min(BACK_CARDS, count - 1) }, (_, offset) => (safeIndex + offset + 1) % count) : [];
   // Nested LazyMotion loads domMax so drag works on top of the page-level domAnimation features.
@@ -281,7 +291,7 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
         </div>)}
         <m.article className={styles.card} data-progress={count > 1 ? "true" : undefined} aria-label={`${safeIndex + 1} de ${count}: ${active.nome}`} drag={count > 1 ? "x" : false} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.16} dragMomentum={false} onDragStart={() => { dragged.current = true; }} onDragEnd={onDragEnd} onPointerDown={() => { dragged.current = false; }} onClickCapture={event => { if (!dragged.current || event.detail === 0) return; event.preventDefault(); event.stopPropagation(); dragged.current = false; }}>
           <AnimatePresence initial={false} custom={direction}>
-            <m.div key={active.id} className={styles.slide} custom={direction} variants={SLIDE_VARIANTS} initial="enter" animate="center" exit="exit" transition={{ duration: reduced ? 0 : .36, ease: [0.22, 1, 0.36, 1] }}>
+            <m.div key={active.id} className={styles.slide} data-season={activeSeason ? "reveillon" : undefined} custom={direction} variants={SLIDE_VARIANTS} initial="enter" animate="center" exit="exit" transition={{ duration: reduced ? 0 : .36, ease: [0.22, 1, 0.36, 1] }}>
               {/* The artwork keeps its own space; the event info sits on a solid panel below it, never over the image. */}
               <div className={styles.media}>
                 <HomeEventImage banner={active.banner} category={active.category} index={safeIndex} priority={safeIndex === 0} sizes={CARD_SIZES} className={styles.image} />
@@ -292,7 +302,7 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
                   {/* At most 2 lines with an ellipsis and always 2 lines tall; the full name stays in the tooltip and the card's aria-label. */}
                   <h2 className={styles.title} title={active.nome}>{active.nome}</h2>
                   {reserveTags && <p className={styles.tags} aria-hidden={category || price ? undefined : true}>{category && <span className={styles.tag} title={category}><Tag size={13} strokeWidth={2.4} aria-hidden="true" /><span>{category}</span></span>}{price && <span className={styles.priceChip} data-free={active.isFree ? "true" : undefined}>{price}</span>}</p>}
-                  {reserveReason && <p className={styles.reason} aria-hidden={reason ? undefined : true}>{reason ? <><Sparkles size={14} aria-hidden="true" /><span title={reason}><span className="sr-only">Sugestão: </span>{reason}</span></> : null}</p>}
+                  {reserveReason && <p className={styles.reason} aria-hidden={reason || activeSeason ? undefined : true}>{activeSeason && season ? <><Moon size={14} aria-hidden="true" /><span>{season.daysLabel}</span></> : reason ? <><Sparkles size={14} aria-hidden="true" /><span title={reason}><span className="sr-only">Sugestão: </span>{reason}</span></> : null}</p>}
                 </div>
                 <Link href={`/eventos/${encodeURIComponent(active.id)}`} className={styles.detailsButton} draggable={false}>Ver detalhes <ArrowRight size={17} aria-hidden="true" /></Link>
               </div>
@@ -306,7 +316,8 @@ export function HeroCarousel({ events, reasons, loading, loadError, onExplore }:
             </button>)}
           </div>}
           {/* Only a running paid highlight gets the sponsored "Destaque" label and ring; the carousel itself already says "suggestion", so other slides carry no label. */}
-          {active.featured ? <><FeaturedRing width={3} /><span className={styles.badgeSlot}><FeaturedBadge className="gap-2 py-2.5 pl-[15px] pr-[18px] text-[12.5px] uppercase tracking-[0.03em] max-[639px]:py-2 max-[639px]:pl-3 max-[639px]:pr-3.5 max-[639px]:text-[11.5px] [&_svg]:size-[15px]" /></span></> : null}
+          {active.featured && <FeaturedRing width={3} />}
+          {(active.featured || activeSeason) && <span className={styles.badgeSlot}>{active.featured && <FeaturedBadge className="gap-2 py-2.5 pl-[15px] pr-[18px] text-[12.5px] uppercase tracking-[0.03em] max-[639px]:py-2 max-[639px]:pl-3 max-[639px]:pr-3.5 max-[639px]:text-[11.5px] [&_svg]:size-[15px]" />}{activeSeason && <span className={styles.seasonBadge}><Moon size={14} aria-hidden="true" />Réveillon</span>}</span>}
           {count > 1 && <div className={styles.pager}>
             <button type="button" onClick={() => move(-1)} aria-label="Evento anterior"><ChevronLeft size={18} aria-hidden="true" /></button>
             <span aria-live={playing ? "off" : "polite"} aria-atomic="true"><span className="sr-only">Evento </span>{safeIndex + 1}/{count}</span>

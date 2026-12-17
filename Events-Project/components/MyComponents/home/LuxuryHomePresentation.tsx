@@ -12,9 +12,11 @@ import type { Evento } from "@/types";
 import type { DiscoveryPeriod } from "@/lib/discoveryPeriod";
 import { eventInstant } from "@/lib/eventTime";
 import { prioritizeFeatured } from "@/lib/promotions";
+import { REVEILLON_SEARCH, type ReveillonHomeSeason } from "@/lib/reveillon";
 import type { HomePresentationProps } from "./HomePresentation";
 import { HomeEventImage } from "./HomeEventImage";
 import { HeroCarousel, HeroCategories, HeroSearch, HeroStats, type HeroSearchValues } from "./HeroDiscovery";
+import { HomeReveillonBanner } from "./HomeReveillonBanner";
 import { useLoggedHomeData } from "./useLoggedHomeData";
 import LoggedHomeAgenda from "./LoggedHomeAgenda";
 import styles from "./LuxuryHome.module.css";
@@ -127,11 +129,11 @@ type LuxuryHomePresentationProps = HomePresentationProps & {
   /** Phones (<640px): whether the regular search form is unfolded under the AI search. Kept inside when not given. */
   filtersOpen?: boolean;
   onFiltersOpenChange?: (open: boolean) => void;
-  /** Campaign strip above the hero, rendered on the server (e.g. "Réveillon em Campinas · 5 festas"). */
-  promo?: ReactNode;
+  /** Réveillon season (15/12 to 01/01 with parties, from the server): banner, title, carousel, chip and numbers. */
+  reveillon?: ReveillonHomeSeason | null;
 };
 
-export function LuxuryHomePresentation({ promo, events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch, filtersOpen, onFiltersOpenChange }: LuxuryHomePresentationProps) {
+export function LuxuryHomePresentation({ reveillon = null, events, loading, loadError, scrollContainer, period, onPeriodChange, onQuickSearch, searchValue, categoryValue, aiSearch, filtersOpen, onFiltersOpenChange }: LuxuryHomePresentationProps) {
   const [ownFiltersOpen, setOwnFiltersOpen] = useState(false);
   const heroFiltersOpen = filtersOpen ?? ownFiltersOpen;
   const setHeroFiltersOpen = onFiltersOpenChange ?? setOwnFiltersOpen;
@@ -182,7 +184,11 @@ export function LuxuryHomePresentation({ promo, events, loading, loadError, scro
   }, [events]);
   const suggestions = data.suggestions.slice(0, 6);
   // Paid highlights open the hero; the selection still follows the recommendation order, so the spotlight row keeps the others.
-  const heroSuggestions = prioritizeFeatured(suggestions.slice(0, heroSlideCount(suggestions, publicUpcoming)).map(item => ({ ...item, featured: item.event.featured })), MAX_HERO_SLIDES);
+  const regularHero = prioritizeFeatured(suggestions.slice(0, heroSlideCount(suggestions, publicUpcoming)).map(item => ({ ...item, featured: item.event.featured })), MAX_HERO_SLIDES);
+  const reveillonIds = useMemo(() => new Set(reveillon?.ids ?? []), [reveillon]);
+  // Réveillon season: the parties of the banner open the hero (date order, paid highlights first among them).
+  const reveillonSlides = reveillon ? prioritizeFeatured(reveillon.ids.map(id => publicUpcoming.find(event => event.id === id)).filter((event): event is Evento => Boolean(event)).map(event => ({ event, reason: undefined as string | undefined, featured: event.featured })), MAX_HERO_SLIDES) : [];
+  const heroSuggestions = reveillonSlides.length ? [...reveillonSlides, ...regularHero.filter(({ event }) => !reveillonIds.has(event.id))].slice(0, Math.min(MAX_HERO_SLIDES, Math.max(regularHero.length, reveillonSlides.length))) : regularHero;
   const heroReasons: Partial<Record<string, string>> | undefined = authenticated ? Object.fromEntries(heroSuggestions.map(({ event, reason }) => [event.id, reason])) : undefined;
   const heroEventIds = new Set(heroSuggestions.map(({ event }) => event.id));
   // Running paid highlights get their own spotlight row right after the hero. Each event appears once in the
@@ -217,16 +223,22 @@ export function LuxuryHomePresentation({ promo, events, loading, loadError, scro
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${event.currentTarget.hash}`);
     target.focus({ preventScroll: true });
   };
+  const openReveillon = () => onQuickSearch({ location: REVEILLON_SEARCH, period: "todos", category: "" });
+  const heroSeason = reveillon ? { ids: reveillonIds, daysLabel: reveillon.daysLabel } : undefined;
+  // With the name in front ("Ana, a noite…"), the greeting continues the sentence in lower case.
+  const greetingName = authenticated && data.sessionName ? data.sessionName.split(" ")[0] : "";
+  const greetingText = greetingName ? greeting.charAt(0).toLocaleLowerCase("pt-BR") + greeting.slice(1) : greeting;
   // LazyMotion + m: animation features load on demand instead of the full motion bundle (FE-06).
   return <LazyMotion features={loadAnimationFeatures}><div ref={sectionRef} className={styles.presentation} data-luxury-home>
-    {promo && <div className={styles.promoBar}>{promo}</div>}
     <section ref={heroRef} className={styles.hero} aria-labelledby="luxury-home-title" data-scroll-hero>
       <span className={styles.heroRing} aria-hidden="true" />
       <div className={styles.heroPin} data-scroll-hero-pin>
       {/* First fold: static markup, animated in CSS only while <html data-home-intro="play"> (see lib/homeIntro.ts). */}
       <div className={styles.heroCopy} data-scroll-copy>
-        <p className={styles.greeting}>{authenticated && data.sessionName && <><span className={styles.greetingName}>{data.sessionName.split(" ")[0]}</span>, </>}{greeting}.</p>
-        <h1 id="luxury-home-title" className={styles.heroTitle}><span data-intro-step="title-1">Descubra o que</span>{" "}<span data-intro-step="title-2">acontece <span className={styles.heroHighlight}>perto<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" pathLength="1" data-intro-step="underline" /></svg></span></span>{" "}<span data-intro-step="title-3">de você.</span></h1>
+        <p className={styles.greeting}>{greetingName && <><span className={styles.greetingName}>{greetingName}</span>, </>}{greetingText}.</p>
+        {/* Réveillon season: "Onde você vai / virar o ano?" with the same lime highlight as "perto". */}
+        <h1 id="luxury-home-title" className={styles.heroTitle}><span data-intro-step="title-1">{reveillon ? "Onde você vai" : "Descubra o que"}</span>{" "}<span data-intro-step="title-2">{!reveillon && "acontece "}<span className={styles.heroHighlight}>{reveillon ? "virar o ano" : "perto"}<svg viewBox="0 0 240 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M4 19 C 70 9, 150 4, 236 7" pathLength="1" data-intro-step="underline" /></svg></span>{reveillon && "?"}</span>{!reveillon && <>{" "}<span data-intro-step="title-3">de você.</span></>}</h1>
+        {reveillon && <HomeReveillonBanner season={reveillon} onOpen={openReveillon} />}
         <p className={styles.heroDescription}>Encontre eventos, conheça novos lugares e escolha como aproveitar a cidade.</p>
         {aiSearch && <div className={styles.introSearch}>{aiSearch}</div>}
         {/* Phones: the form folds behind "Filtros" (hidden with CSS, never unmounted, so typed values and the map consent stay). */}
@@ -234,12 +246,12 @@ export function LuxuryHomePresentation({ promo, events, loading, loadError, scro
           <button type="button" className={styles.filtersToggle} aria-expanded={heroFiltersOpen} aria-controls="home-hero-filters" onClick={() => setHeroFiltersOpen(!heroFiltersOpen)}><SlidersHorizontal size={17} aria-hidden="true" />Filtros<ChevronDown size={17} aria-hidden="true" className={styles.filtersChevron} /></button>
           <div id="home-hero-filters" className={styles.heroFilters} data-open={heroFiltersOpen} data-settled={heroFiltersOpen && filtersSettled} inert={phone && !heroFiltersOpen} onTransitionEnd={event => { if (event.target === event.currentTarget && event.propertyName === "grid-template-rows") setFiltersSettled(heroFiltersOpen); }}><div className={styles.heroFiltersInner}><HeroSearch events={publicUpcoming} period={period} searchValue={searchValue} categoryValue={categoryValue} onSearch={onQuickSearch} /></div></div>
         </div>
-        <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
+        <div className={styles.introChips}><HeroCategories events={publicUpcoming} loading={loading} onSeason={reveillon ? openReveillon : undefined} onSelect={category => onQuickSearch({ location: searchValue, period, category })} onExplore={navigate} /></div>
       </div>
       <m.div className={styles.heroShowcase} aria-busy={loading} data-intro-step="showcase">
-        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} loading={loading} loadError={loadError} onExplore={navigate} />}
+        {parallax && !reduced ? <HeroParallax container={scrollContainer} target={heroRef}><HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} season={heroSeason} loading={loading} loadError={loadError} onExplore={navigate} /></HeroParallax> : <HeroCarousel events={heroSuggestions.map(({ event }) => event)} reasons={heroReasons} season={heroSeason} loading={loading} loadError={loadError} onExplore={navigate} />}
       </m.div>
-      <div className={styles.heroStats} data-intro-step="stats"><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} /></div>
+      <div className={styles.heroStats} data-intro-step="stats"><HeroStats events={publicUpcoming} loading={loading} loadError={loadError} season={reveillon ? { count: reveillon.count, priceLabel: reveillon.priceLabel } : undefined} /></div>
       </div>
     </section>
 

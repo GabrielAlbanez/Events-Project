@@ -78,16 +78,18 @@ test("ui.rotating-examples", () => {
   const ms = Number(src.match(/const EXAMPLE_MS = (\d+);/)?.[1]);
   assert.ok(ms >= 2000 && ms <= 2600, `troca a cada ~2,5 s (${ms} ms)`);
   // Endless loop, silent for screen readers; pauses on focus, typed text, hidden tab and reduced motion, resumes once blurred and empty.
-  assert.match(src, /setExample\(value => \(value \+ 1\) % examples\.length\)/, "volta ao primeiro exemplo depois do último");
+  assert.match(src, /setExample\(value => \(value \+ 1\) % shownExamples\.length\)/, "volta ao primeiro exemplo depois do último");
+  // Réveillon season: the server's example opens the list (and stays alone with reduced motion); outside it the list is the same.
+  assert.match(src, /const shownExamples = useMemo\(\(\) => seasonExample \? \[seasonExample, \.\.\.examples\] : examples, \[seasonExample\]\);/);
   assert.doesNotMatch(src, /example >= examples\.length - 1/, "não para mais no último exemplo");
   assert.match(src, /const rotating = !focused && !text && !reducedMotion && !tabHidden;/);
-  assert.match(src, /if \(!rotating\) return;\n\s*const timer = window\.setTimeout\([^\n]*EXAMPLE_MS\);\n\s*return \(\) => window\.clearTimeout\(timer\);\n\s*\}, \[example, rotating\]\);/, "um timer por exemplo, sempre limpo");
+  assert.match(src, /if \(!rotating\) return;\n\s*const timer = window\.setTimeout\([^\n]*EXAMPLE_MS\);\n\s*return \(\) => window\.clearTimeout\(timer\);\n\s*\}, \[example, rotating, shownExamples\.length\]\);/, "um timer por exemplo, sempre limpo");
   assert.match(src, /document\.addEventListener\("visibilitychange", sync\)/, "aba escondida pausa");
   assert.match(src, /document\.removeEventListener\("visibilitychange", sync\)/);
   assert.match(src, /media\.removeEventListener\("change", sync\)/);
-  assert.match(src, /const shownExample = reducedMotion \? examples\.length - 1 : example;/, "movimento reduzido: só o convite final, parado");
+  assert.match(src, /const shownExample = reducedMotion \? \(seasonExample \? 0 : shownExamples\.length - 1\) : example % shownExamples\.length;/, "movimento reduzido: só o convite final (ou o da temporada), parado");
   assert.equal(examples.at(-1), "O que você quer fazer hoje?");
-  assert.match(src, /\{!text && <span aria-hidden="true" className=\{styles\.example\}><span key=\{shownExample\}>\{examples\[shownExample\]\}<\/span><\/span>\}/);
+  assert.match(src, /\{!text && <span aria-hidden="true" className=\{styles\.example\}><span key=\{shownExample\}>\{shownExamples\[shownExample\]\}\{seasonExample && seasonPlace && shownExample === 0 && <span className=\{styles\.examplePlace\}> em \{seasonPlace\}<\/span>\}<\/span><\/span>\}/);
   assert.match(src, /onFocus=\{\(\) => setFocused\(true\)\} onBlur=\{\(\) => setFocused\(false\)\}/);
 });
 

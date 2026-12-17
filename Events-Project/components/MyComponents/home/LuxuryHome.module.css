@@ -11,8 +11,7 @@
 /* Sections below the hero share its container, rhythm and visual language. */
 .events,.features,.mapIntro { position:relative; max-width:1600px; margin-inline:auto; padding:72px clamp(24px,5vw,72px) 0; }
 .mapIntro { padding-bottom:80px; }
-/* Campaign strip above the hero (same container as the hero) and the city index link under the map banner. */
-.promoBar { position:relative; z-index:2; display:flex; max-width:1600px; margin-inline:auto; padding:16px clamp(24px,5vw,72px) 0; }
+/* City index link under the map banner. */
 .cityLinks { display:flex; margin-top:20px; }
 .galleryPin,.galleryStage { min-width:0; }
 .primaryAction,.secondaryAction { min-height:50px; display:inline-flex; align-items:center; justify-content:center; gap:10px; border-radius:999px; font-size:15px; line-height:1.3; font-weight:650; padding:0 24px; text-decoration:none; white-space:nowrap; transition:transform .2s,filter .2s,background-color .2s,border-color .2s; }
@@ -132,7 +131,6 @@
   .events,.features,.mapIntro { padding:52px 20px 0; }
   .mapIntro { padding-bottom:56px; }
   /* Starts below the fixed "ao vivo" status pill (header + 8px, about 30px tall) so the two never overlap on phones. */
-  .promoBar { padding:46px 20px 0; }
   .sectionHeader { flex-direction:column; align-items:flex-start; gap:12px; margin-bottom:22px; }
   .sectionContext { font-size:14px; }
   .sectionHeader h2,.mapIntro h2 { font-size:clamp(28px,8.4vw,36px); }
@@ -247,3 +245,21 @@
   .heroFilters[data-open="true"] .heroFiltersInner { overflow:visible; }
   .heroFiltersInner > form > *,.heroFilters[data-open="true"] .heroFiltersInner > form > * { opacity:1; transform:none; transition:none; }
 }
+
+/* Réveillon season card under the title (15/12 to 01/01): night tone (navy with gold details) in light and dark themes,
+   lime kept on the action. No animation besides the shared intro lift. */
+.seasonBanner { --night:226 58% 12%; --gold:42 78% 68%; display:flex; align-items:center; justify-content:space-between; gap:20px 28px; margin-top:22px; padding:20px 22px 20px 24px; border:1px solid hsl(var(--gold)/.28); border-radius:26px; background:hsl(var(--night)); color:#fff; box-shadow:0 24px 48px -30px hsl(var(--night)/.9); }
+.seasonCopy { display:grid; gap:6px; min-width:0; }
+.seasonCopy p { margin:0; }
+.seasonEyebrow { display:flex; align-items:center; flex-wrap:wrap; gap:10px; color:hsl(var(--gold)); font-size:14px; font-weight:650; line-height:1.3; }
+.seasonTag { display:inline-flex; align-items:center; min-height:24px; padding:0 10px; border-radius:999px; background:hsl(var(--gold)); color:hsl(var(--night)); font-size:12px; font-weight:750; letter-spacing:.04em; text-transform:uppercase; }
+.seasonCountdown { display:flex; align-items:center; gap:10px; font-size:clamp(20px,1.7vw,24px); font-weight:700; letter-spacing:-.015em; line-height:1.2; }
+.seasonCountdown svg { flex:none; color:hsl(var(--gold)); }
+.seasonFacts { color:rgb(255 255 255/.78); font-size:15px; line-height:1.4; font-variant-numeric:tabular-nums; }
+.seasonActionArea { display:flex; flex:none; }
+.seasonAction { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:48px; padding:0 22px; border:1px solid hsl(var(--cta)); border-radius:999px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:15px; font-weight:650; line-height:1.2; white-space:nowrap; cursor:pointer; transition:filter .2s,transform .2s; }
+.seasonAction:hover { filter:brightness(1.05); transform:translateY(-1px); }
+.presentation .seasonAction:focus-visible { outline:2px solid hsl(var(--gold)); outline-offset:3px; }
+@media(max-width:1279px) and (min-width:1024px) { .seasonBanner { flex-direction:column; align-items:stretch; } }
+@media(max-width:639px) { .seasonBanner { flex-direction:column; align-items:stretch; gap:16px; margin-top:18px; padding:18px; border-radius:22px; } .seasonActionArea,.seasonAction { width:100%; } .seasonFacts { font-size:14.5px; } }
+@media(prefers-reduced-motion:reduce) { .seasonAction { transition:none; } .seasonAction:hover { transform:none; } }

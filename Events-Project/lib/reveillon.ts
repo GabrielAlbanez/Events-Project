@@ -75,17 +75,66 @@ export const REVEILLON_HOME_CITY: ReveillonCitySlug = "campinas-sp";
 export const REVEILLON_DATE_TAG = "31 dez";
 
 /**
- * Home strip window, São Paulo time: December only, so it leaves on its own after 31/12 23:59:59 (on 01/01 the
- * page still lists the parties of the night before, but the home no longer advertises them).
+ * Réveillon season on the home, São Paulo time: from 15/12 to 01/01, both days included. This is the only "is it the
+ * season?" rule; the home banner, title, carousel, chips and numbers all read it (through the server summary).
  */
-export function isReveillonHomeStripTime(now: Date): boolean {
-  return saoPauloDate(now).month === 12;
+export function isReveillonSeason(now: Date): boolean {
+  const { month, day } = saoPauloDate(now);
+  return (month === 12 && day >= 15) || (month === 1 && day === 1);
 }
 
-/** Number shown on the home strip, or null when the strip must not render (outside the window or no party). */
-export function reveillonHomeStripCount(count: number, now: Date): number | null {
-  return isReveillonHomeStripTime(now) && Number.isFinite(count) && count >= 1 ? count : null;
+/** Calendar days (São Paulo) from today to 31/12 of the coming New Year: 15 on 16/12, 0 on 31/12, -1 on 01/01. */
+export function daysToReveillon(now: Date): number {
+  const today = saoPauloDate(now);
+  return Math.round((Date.UTC(reveillonYear(now), 11, 31) - Date.UTC(today.year, today.month - 1, today.day)) / 86_400_000);
 }
+
+/** Days line: "Faltam 15 dias para a virada", "Falta 1 dia para a virada", "É hoje a virada!" and "Feliz 2027!" on 01/01. */
+export function reveillonDaysLabel(now: Date): string {
+  const days = daysToReveillon(now);
+  if (days > 1) return `Faltam ${days} dias para a virada`;
+  if (days === 1) return "Falta 1 dia para a virada";
+  if (days === 0) return "É hoje a virada!";
+  return `Feliz ${reveillonYear(now) + 1}!`;
+}
+
+/** Lowest ticket among the parties: "free" when one is free, the lowest positive price otherwise, null with no price. */
+export type ReveillonPriceFrom = { kind: "free" } | { kind: "paid"; cents: number } | null;
+export function reveillonPriceFrom(events: ReadonlyArray<{ isFree?: boolean | null; priceCents?: number | null }>): ReveillonPriceFrom {
+  if (events.some(event => event.isFree === true)) return { kind: "free" };
+  const prices = events.map(event => event.priceCents).filter((cents): cents is number => typeof cents === "number" && Number.isFinite(cents) && cents > 0);
+  return prices.length ? { kind: "paid", cents: Math.min(...prices) } : null;
+}
+
+/** "a partir de R$ 80" / "a partir de R$ 79,90" / "com opção gratuita"; null hides the price part. */
+export function reveillonPriceLabel(price: ReveillonPriceFrom): string | null {
+  if (!price) return null;
+  if (price.kind === "free") return "com opção gratuita";
+  const digits = price.cents % 100 ? 2 : 0;
+  return `a partir de ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: digits, maximumFractionDigits: 2 }).format(price.cents / 100)}`;
+}
+
+/** What the home needs in the season, computed on the server from the Réveillon page query (never invented). */
+export type ReveillonHomeSeason = {
+  /** Parties in the home city, date order (same list and number as /reveillon/campinas-sp). */
+  ids: string[];
+  count: number;
+  cityName: string;
+  daysLabel: string;
+  /** "a partir de R$ 80", or null when no party has price information. */
+  priceLabel: string | null;
+};
+
+/** Season summary, or null when the home stays normal: outside 15/12 to 01/01 or no party. */
+export function reveillonHomeSeason(parties: { ids: string[]; price: ReveillonPriceFrom }, now: Date): ReveillonHomeSeason | null {
+  const ids = parties.ids.filter(id => typeof id === "string" && id.length > 0);
+  if (!isReveillonSeason(now) || ids.length < 1) return null;
+  return { ids, count: ids.length, cityName: REVEILLON_CITIES[REVEILLON_HOME_CITY].name, daysLabel: reveillonDaysLabel(now), priceLabel: reveillonPriceLabel(parties.price) };
+}
+
+/** The search text the banner and the "Réveillon" chip run; the home list matches it with the season ids. */
+export const REVEILLON_SEARCH = "Réveillon";
+export const isReveillonSearch = (value: string) => plain(value.trim()) === "reveillon";
 
 /** "1 festa" / "3 festas". */
 export const partyCount = (count: number) => `${count} ${count === 1 ? "festa" : "festas"}`;

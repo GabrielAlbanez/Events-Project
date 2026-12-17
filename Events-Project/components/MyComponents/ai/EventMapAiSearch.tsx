@@ -36,6 +36,10 @@ type EventMapAiSearchProps = {
   onClear: () => void;
   /** Opens the regular filters (mobile) or brings them into view (desktop); `focus` moves focus to their first field. */
   onOpenFilters: (focus: boolean) => void;
+  /** Season example (e.g. Réveillon) shown first in the rotating placeholder, and alone with reduced motion. */
+  seasonExample?: string;
+  /** City added after the season example where it fits (480px and up), so a 375px phone shows it without ellipsis. */
+  seasonPlace?: string;
 };
 
 /** Each phase is a real moment of the search: request in flight, filters on the agenda, results coming on screen. */
@@ -76,7 +80,8 @@ const MAX_CHARS = 500;
 const CLIENT_TIMEOUT_MS = 20000;
 const failure = "Não foi possível usar a busca com IA agora. Use os Filtros.";
 
-export function EventMapAiSearch({ categories, cities, pending, resultCount, tags, current, onApply, onReveal, findNear, onClear, onOpenFilters }: EventMapAiSearchProps) {
+export function EventMapAiSearch({ categories, cities, pending, resultCount, tags, current, onApply, onReveal, findNear, onClear, onOpenFilters, seasonExample, seasonPlace }: EventMapAiSearchProps) {
+  const shownExamples = useMemo(() => seasonExample ? [seasonExample, ...examples] : examples, [seasonExample]);
   const ids = useId();
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -109,11 +114,11 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, tag
   const rotating = !focused && !text && !reducedMotion && !tabHidden;
   useEffect(() => {
     if (!rotating) return;
-    const timer = window.setTimeout(() => setExample(value => (value + 1) % examples.length), EXAMPLE_MS);
+    const timer = window.setTimeout(() => setExample(value => (value + 1) % shownExamples.length), EXAMPLE_MS);
     return () => window.clearTimeout(timer);
-  }, [example, rotating]);
-  /** Reduced motion: no rotation, only the closing invitation. */
-  const shownExample = reducedMotion ? examples.length - 1 : example;
+  }, [example, rotating, shownExamples.length]);
+  /** Reduced motion: no rotation, only the season example or else the closing invitation. */
+  const shownExample = reducedMotion ? (seasonExample ? 0 : shownExamples.length - 1) : example % shownExamples.length;
   const controller = useRef<AbortController | null>(null);
   const revealRef = useRef(onReveal);
   useEffect(() => { revealRef.current = onReveal; }, [onReveal]);
@@ -218,7 +223,7 @@ export function EventMapAiSearch({ categories, cities, pending, resultCount, tag
       <div className={styles.field}>
         <Search size={22} aria-hidden="true" className={styles.icon} />
         <div className={styles.inputBox}>
-          {!text && <span aria-hidden="true" className={styles.example}><span key={shownExample}>{examples[shownExample]}</span></span>}
+          {!text && <span aria-hidden="true" className={styles.example}><span key={shownExample}>{shownExamples[shownExample]}{seasonExample && seasonPlace && shownExample === 0 && <span className={styles.examplePlace}> em {seasonPlace}</span>}</span></span>}
           <input ref={inputRef} id={`${ids}-q`} value={text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => { setText(event.target.value); setError(""); }} maxLength={MAX_CHARS} readOnly={busy} autoComplete="off" enterKeyHint="search" aria-describedby={`${ids}-note ${ids}-status`} />
         </div>
         {(text || shown) && !busy && <button type="button" onClick={clear} aria-label="Limpar busca" className={styles.clear}><X size={18} aria-hidden="true" /></button>}

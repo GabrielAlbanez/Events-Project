@@ -97,7 +97,7 @@
 .reason > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .detailsButton { display:inline-flex; align-items:center; gap:10px; min-height:46px; margin-top:auto; padding:0 22px; border-radius:999px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:15px; font-weight:700; text-decoration:none; transition:filter .2s,transform .2s; }
 .detailsButton:hover { filter:brightness(1.06); transform:translateY(-1px); }
-.badgeSlot { position:absolute; z-index:3; left:22px; top:22px; display:flex; }
+.badgeSlot { position:absolute; z-index:3; left:22px; top:22px; display:flex; flex-wrap:wrap; gap:8px; }
 .card[data-progress] .badgeSlot { top:46px; }
 .progress { position:absolute; z-index:3; left:16px; right:16px; top:0; display:flex; gap:6px; }
 .segment { position:relative; display:flex; flex:1; align-items:center; min-width:0; height:40px; padding:0 1px; border-radius:6px; background:none; cursor:pointer; }
@@ -210,3 +210,11 @@
 }
 
 @media (pointer: coarse) { .field:focus-within { box-shadow:none; } .field input,.field .selectTrigger { font-size:16px; } }
+
+/* Réveillon season (15/12 to 01/01): night tone on the party slides only, navy panel with gold details. */
+.slide[data-season="reveillon"] { --night:226 58% 12%; --gold:42 78% 68%; background:hsl(var(--night)); }
+.slide[data-season="reveillon"] .panel { background:hsl(var(--night)); box-shadow:inset 0 1px 0 hsl(var(--gold)/.35); }
+.slide[data-season="reveillon"] .meta svg,.slide[data-season="reveillon"] .reason svg { color:hsl(var(--gold)); }
+.slide[data-season="reveillon"] .reason { color:hsl(var(--gold)); font-weight:600; }
+.seasonBadge { display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:0 15px 0 12px; border:1px solid hsl(42 78% 68%/.55); border-radius:999px; background:hsl(226 58% 12%/.88); color:hsl(42 78% 68%); font-size:12.5px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; line-height:1; }
+@media(max-width:639px) { .seasonBadge { min-height:30px; padding:0 12px 0 10px; font-size:11.5px; } }
