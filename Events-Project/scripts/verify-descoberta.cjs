@@ -100,8 +100,10 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   // 3. Banner: real number, days line, price only when known, button runs the filtered search, click counted.
   const click = function MarketingClickArea() { return null; };
   const classNames = new Proxy({}, { get: (_, key) => String(key) });
+  let playing; // The banner's only state (pause/play), kept between renders.
+  const useState = initial => { if (playing === undefined) playing = initial; return [playing, next => { playing = typeof next === "function" ? next(playing) : next; }]; };
   const { HomeReveillonBanner } = load("components/MyComponents/home/HomeReveillonBanner.tsx", {
-    "lucide-react": { ArrowRight: "svg", Moon: "svg" }, "@/components/MyComponents/share/MarketingClickArea": { MarketingClickArea: click },
+    react: { useState }, "lucide-react": { ArrowRight: "svg", Pause: "pause-icon", Play: "play-icon" }, "@/components/MyComponents/share/MarketingClickArea": { MarketingClickArea: click },
     "@/lib/reveillon": reveillon, "./LuxuryHome.module.css": { __esModule: true, default: classNames }, "react/jsx-runtime": jsxRuntime,
   });
   let opened = 0;
@@ -117,8 +119,56 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   const bannerCss = read("components/MyComponents/home/LuxuryHome.module.css");
   assert.match(bannerCss, /\.seasonBanner \{ --night:226 58% 12%; --gold:42 78% 68%;/, "night tone (navy + gold) only on the banner");
   assert.match(bannerCss, /\.seasonAction \{[^}]*min-height:48px[^}]*background:hsl\(var\(--cta\)\)/, "lime action, 48px touch target");
-  assert.match(bannerCss, /@media\(max-width:639px\) \{ \.seasonBanner \{ flex-direction:column;[^}]*\} \.seasonActionArea,\.seasonAction \{ width:100%; \}/, "phones: full width");
+  assert.match(bannerCss, /@media\(max-width:639px\),\(min-width:1024px\) and \(max-width:1279px\) \{\s+\.seasonBanner \{[^}]*align-items:stretch;[^}]*\}\s+\.seasonActionArea,\.seasonAction \{ width:100%; \}\s+\.seasonScene \{ inset:0 0 auto;[^}]*height:84px; \}/, "phones and 1024-1279: scene band on top, full-width button");
   assert.doesNotMatch(bannerCss, /promoBar/, "the old strip bar is gone");
+
+  // 3b. Night scene ("O céu da virada"): one firework per confirmed party (up to 6), decorative, pausable, still with reduced motion.
+  const nodes = (node, match) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(child => nodes(child, match)) : [...(match(node) ? [node] : []), ...nodes(node.props?.children, match)];
+  const byClass = (tree, name) => nodes(tree, node => node.props?.className === name);
+  const renderBanner = (count, onOpen = () => {}) => HomeReveillonBanner({ season: { ...summary, count }, onOpen });
+  for (const [count, shown] of [[1, 1], [2, 2], [5, 5], [6, 6], [14, 6]]) {
+    const fireworks = byClass(renderBanner(count), "seasonFirework");
+    assert.equal(fireworks.length, shown, `${count} parties: ${shown} fireworks`);
+    assert.deepEqual(fireworks.map(firework => firework.props.style["--i"]), [...Array(shown).keys()], "launched one after another");
+  }
+  const [scene] = byClass(renderBanner(5), "seasonScene");
+  assert.equal(scene.props["aria-hidden"], "true", "the scene is decorative");
+  assert.equal(texts(scene), "", "no text in the scene");
+  assert.equal(nodes(scene, node => node.type === "button").length, 0, "nothing focusable inside aria-hidden");
+  let sceneOpened = 0;
+  const toggleOf = tree => byClass(tree, "seasonToggle")[0];
+  const before = renderBanner(5, () => { sceneOpened += 1; });
+  assert.equal(toggleOf(before).type, "button");
+  assert.equal(toggleOf(before).props["aria-label"], "Pausar animação");
+  assert.equal(scene.props["data-playing"], true);
+  assert.equal(nodes(byClass(before, "seasonActionArea")[0], node => node.props?.className === "seasonToggle").length, 0, "the toggle is outside the click metric");
+  toggleOf(before).props.onClick();
+  const paused = renderBanner(5);
+  assert.equal(toggleOf(paused).props["aria-label"], "Retomar animação");
+  assert.equal(byClass(paused, "seasonScene")[0].props["data-playing"], false);
+  assert.equal(byClass(paused, "seasonFirework").length, 5, "paused: every firework stays in the picture");
+  toggleOf(paused).props.onClick();
+  assert.equal(toggleOf(renderBanner(5)).props["aria-label"], "Pausar animação", "resumes");
+  assert.equal(sceneOpened, 0, "pausing does not open the search");
+
+  // Motion runs only while playing and without reduced motion; the styles outside it are the finished still picture.
+  const bannerTree = require("postcss").parse(bannerCss), seasonKeyframes = new Map(), seasonMotion = [];
+  bannerTree.walkAtRules("keyframes", at => { if (at.params.startsWith("season")) { const props = new Set(); at.walkDecls(decl => props.add(decl.prop)); seasonKeyframes.set(at.params, [...props].sort()); } });
+  assert.deepEqual([...seasonKeyframes.keys()], ["seasonRise", "seasonBurst", "seasonSpark"]);
+  for (const [name, props] of seasonKeyframes) assert.deepEqual(props, ["opacity", "transform"], `@keyframes ${name}: only transform and opacity`);
+  bannerTree.walkRules(/\.season/, rule => rule.walkDecls(/^animation/, decl => seasonMotion.push({ selector: rule.selector, value: decl.value, media: rule.parent.params })));
+  assert.equal(seasonMotion.length, 3);
+  for (const { selector, value, media } of seasonMotion) {
+    assert.equal(media, "(prefers-reduced-motion:no-preference)", `${selector}: still with reduced motion`);
+    assert.ok(selector.startsWith('.seasonScene[data-playing="true"] '), `${selector}: still when paused`);
+    assert.match(value, /^season\w+ 8s .*calc\(var\(--i\)\*\.8s \+ \.6s\) infinite both$/, "8 s cycle, one launch every .8 s");
+  }
+  assert.match(bannerCss, /\.seasonRocket \{[^}]*opacity:0;/, "still picture: rockets hidden");
+  bannerTree.walkRules(/\.season(Rays|Dots|Firework)/, rule => { if (!/prefers/.test(rule.parent.params || "")) rule.walkDecls(/^(opacity|visibility|display)$/, () => assert.fail(`${rule.selector}: bursts stay visible in the still picture`)); });
+  assert.match(bannerCss, /\.seasonScene \{[^}]*pointer-events:none;/);
+  assert.match(bannerCss, /\.seasonToggle \{[^}]*width:44px; height:44px;/, "44px touch target");
+  assert.match(bannerCss, /\.seasonToggle:focus-visible \.seasonToggleIcon \{ outline:2px solid hsl\(var\(--gold\)\)/, "visible focus ring");
+  assert.match(bannerCss, /@media\(prefers-reduced-motion:reduce\) \{[^@]*\.seasonToggle \{ display:none; \}/, "nothing to pause with reduced motion");
 
   // 4. Click counter: only with consent (trackMarketing), new key appended at the end, no database change.
   let tracked = [];
@@ -174,5 +224,5 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
     assert.doesNotMatch(read(file), /\bany\b|process\.env/, `${file}: no any, no secrets`);
   }
 
-  console.log("PASS verify-descoberta: Réveillon season 15/12-01/01 in São Paulo time, days line, real price, 0 parties, cache and timeout, banner, title, carousel, chip, numbers, consent-only click, /cidades link.");
+  console.log("PASS verify-descoberta: Réveillon season 15/12-01/01 in São Paulo time, days line, real price, 0 parties, cache and timeout, banner, title, carousel, chip, numbers, consent-only click, one firework per party with pause and reduced motion, /cidades link.");
 })().catch(error => { console.error(error); process.exit(1); });

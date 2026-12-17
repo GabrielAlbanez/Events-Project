@@ -247,19 +247,75 @@
 }
 
 /* Réveillon season card under the title (15/12 to 01/01): night tone (navy with gold details) in light and dark themes,
-   lime kept on the action. No animation besides the shared intro lift. */
-.seasonBanner { --night:226 58% 12%; --gold:42 78% 68%; display:flex; align-items:center; justify-content:space-between; gap:20px 28px; margin-top:22px; padding:20px 22px 20px 24px; border:1px solid hsl(var(--gold)/.28); border-radius:26px; background:hsl(var(--night)); color:#fff; box-shadow:0 24px 48px -30px hsl(var(--night)/.9); }
+   lime kept on the action. "O céu da virada": a small night scene where each confirmed party is one firework.
+   Scene: panel on the right (640-1023 and 1280+) or band on top (phones and 1024-1279), never behind the copy or the button. */
+.seasonBanner { --night:226 58% 12%; --gold:42 78% 68%; --soft:220 40% 94%; --burst:74px; --skyline:54px; position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:14px; margin-top:22px; padding:20px calc(40% + 8px) 20px 24px; overflow:hidden; border:1px solid hsl(var(--gold)/.28); border-radius:26px; background:hsl(var(--night)); color:#fff; box-shadow:0 24px 48px -30px hsl(var(--night)/.9); }
 .seasonCopy { display:grid; gap:6px; min-width:0; }
 .seasonCopy p { margin:0; }
 .seasonEyebrow { display:flex; align-items:center; flex-wrap:wrap; gap:10px; color:hsl(var(--gold)); font-size:14px; font-weight:650; line-height:1.3; }
 .seasonTag { display:inline-flex; align-items:center; min-height:24px; padding:0 10px; border-radius:999px; background:hsl(var(--gold)); color:hsl(var(--night)); font-size:12px; font-weight:750; letter-spacing:.04em; text-transform:uppercase; }
-.seasonCountdown { display:flex; align-items:center; gap:10px; font-size:clamp(20px,1.7vw,24px); font-weight:700; letter-spacing:-.015em; line-height:1.2; }
-.seasonCountdown svg { flex:none; color:hsl(var(--gold)); }
+.seasonCountdown { font-size:clamp(20px,1.7vw,24px); font-weight:700; letter-spacing:-.015em; line-height:1.2; }
 .seasonFacts { color:rgb(255 255 255/.78); font-size:15px; line-height:1.4; font-variant-numeric:tabular-nums; }
 .seasonActionArea { display:flex; flex:none; }
 .seasonAction { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:48px; padding:0 22px; border:1px solid hsl(var(--cta)); border-radius:999px; background:hsl(var(--cta)); color:hsl(var(--cta-foreground)); font-size:15px; font-weight:650; line-height:1.2; white-space:nowrap; cursor:pointer; transition:filter .2s,transform .2s; }
 .seasonAction:hover { filter:brightness(1.05); transform:translateY(-1px); }
 .presentation .seasonAction:focus-visible { outline:2px solid hsl(var(--gold)); outline-offset:3px; }
-@media(max-width:1279px) and (min-width:1024px) { .seasonBanner { flex-direction:column; align-items:stretch; } }
-@media(max-width:639px) { .seasonBanner { flex-direction:column; align-items:stretch; gap:16px; margin-top:18px; padding:18px; border-radius:22px; } .seasonActionArea,.seasonAction { width:100%; } .seasonFacts { font-size:14.5px; } }
-@media(prefers-reduced-motion:reduce) { .seasonAction { transition:none; } .seasonAction:hover { transform:none; } }
+
+.seasonScene { position:absolute; inset:0 0 0 auto; width:40%; overflow:hidden; pointer-events:none; }
+/* Soft left edge: the skyline melts into the card. */
+.seasonScene::after { content:""; position:absolute; inset:0 auto 0 0; width:26%; background:linear-gradient(90deg,hsl(var(--night)),hsl(var(--night)/0)); }
+.seasonStars { position:absolute; inset:0; width:100%; height:100%; fill:hsl(var(--soft)/.6); }
+.seasonMoon { position:absolute; top:18px; right:20px; width:20px; height:20px; fill:hsl(var(--gold)); }
+.seasonSkyline { position:absolute; right:0; bottom:0; width:auto; max-width:none; height:var(--skyline); aspect-ratio:18/1; fill:hsl(226 40% 25%); }
+.seasonSkyline path:first-child { fill:hsl(226 46% 18%); }
+.seasonSkyline path:last-child { fill:hsl(var(--gold)/.85); }
+
+/* Firework: a box from the burst point (--x, --y) down to the ground, so the rocket climbs 100% of its own height.
+   These base styles are the finished still picture (bursts open, rockets hidden): paused and reduced motion show it as is. */
+.seasonFireworks { position:absolute; inset:0; }
+.seasonFirework { position:absolute; left:var(--x); top:var(--y); bottom:8%; width:0; transform:rotate(var(--lean)); transform-origin:50% 0; color:hsl(var(--tone)); }
+.seasonFirework:nth-child(1) { --x:52%; --y:34%; --s:1; --lean:-4deg; --tone:var(--gold); }
+.seasonFirework:nth-child(2) { --x:81%; --y:47%; --s:.72; --lean:5deg; --tone:var(--cta); }
+.seasonFirework:nth-child(3) { --x:29%; --y:56%; --s:.66; --lean:-6deg; --tone:var(--soft); }
+.seasonFirework:nth-child(4) { --x:27%; --y:19%; --s:.56; --lean:3deg; --tone:var(--cta); }
+.seasonFirework:nth-child(5) { --x:62%; --y:63%; --s:.5; --lean:4deg; --tone:var(--soft); }
+.seasonFirework:nth-child(6) { --x:72%; --y:15%; --s:.48; --lean:-3deg; --tone:var(--gold); }
+.seasonRocket { position:absolute; inset:0; opacity:0; }
+.seasonRocket::before { content:""; position:absolute; top:0; left:-1px; width:2px; height:22px; border-radius:2px; background:linear-gradient(currentColor,transparent); }
+.seasonRays,.seasonDots { position:absolute; top:calc(var(--burst)*var(--s)/-2); left:calc(var(--burst)*var(--s)/-2); width:calc(var(--burst)*var(--s)); max-width:none; height:calc(var(--burst)*var(--s)); fill:none; stroke:currentColor; stroke-linecap:round; stroke-width:3.2; }
+.seasonDots { stroke-width:4.6; }
+
+/* 8 s cycle, one launch every .8 s: with 5 parties the last burst is gone near 5.9 s, then a quiet sky. */
+@keyframes seasonRise { 0% { opacity:0; transform:translate3d(0,100%,0); } 2% { opacity:1; } 8% { opacity:1; } 10% { opacity:0; transform:none; } 100% { opacity:0; transform:none; } }
+@keyframes seasonBurst { 0%,9% { opacity:0; transform:scale(.12); } 11% { opacity:1; transform:scale(.6); } 13% { transform:scale(.83); } 16% { transform:scale(.96); } 20% { transform:none; } 24% { opacity:1; transform:none; } 32%,100% { opacity:0; transform:translate3d(0,4%,0); } }
+@keyframes seasonSpark { 0%,9.5% { opacity:0; transform:scale(.12); } 12% { opacity:1; transform:scale(.6); } 14.5% { transform:scale(.84); } 18% { transform:scale(.96); } 22% { transform:none; } 27% { opacity:1; transform:none; } 34%,100% { opacity:0; transform:translate3d(0,9%,0); } }
+@media(prefers-reduced-motion:no-preference) {
+  .seasonScene[data-playing="true"] .seasonRocket { animation:seasonRise 8s cubic-bezier(.2,.65,.4,1) calc(var(--i)*.8s + .6s) infinite both; }
+  .seasonScene[data-playing="true"] .seasonRays { animation:seasonBurst 8s linear calc(var(--i)*.8s + .6s) infinite both; }
+  .seasonScene[data-playing="true"] .seasonDots { animation:seasonSpark 8s linear calc(var(--i)*.8s + .6s) infinite both; }
+}
+
+/* Pause/play: 28px circle inside a 44px target, on the skyline corner. */
+.seasonToggle { position:absolute; right:0; bottom:0; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; background:none; color:#fff; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+.seasonToggleIcon { display:grid; place-items:center; width:28px; height:28px; border:1px solid rgb(255 255 255/.5); border-radius:50%; background:hsl(var(--night)); transition:border-color .2s; }
+.seasonToggle:hover .seasonToggleIcon { border-color:#fff; }
+.presentation .seasonToggle:focus-visible { outline:none; }
+.seasonToggle:focus-visible .seasonToggleIcon { outline:2px solid hsl(var(--gold)); outline-offset:2px; }
+
+@media(max-width:639px),(min-width:1024px) and (max-width:1279px) {
+  .seasonBanner { --burst:46px; --skyline:35px; align-items:stretch; gap:14px; padding:96px 24px 20px; }
+  .seasonActionArea,.seasonAction { width:100%; }
+  .seasonScene { inset:0 0 auto; width:auto; height:84px; }
+  .seasonScene::after { display:none; }
+  .seasonMoon { top:15px; right:auto; left:6%; width:17px; height:17px; }
+  .seasonRocket::before { height:15px; }
+  .seasonToggle { top:40px; bottom:auto; }
+  .seasonFirework:nth-child(1) { --x:44%; --y:36%; --s:1.04; }
+  .seasonFirework:nth-child(2) { --x:72%; --y:31%; --s:.82; }
+  .seasonFirework:nth-child(3) { --x:22%; --y:43%; --s:.78; }
+  .seasonFirework:nth-child(4) { --x:88%; --y:34%; --s:.62; }
+  .seasonFirework:nth-child(5) { --x:58%; --y:47%; --s:.6; }
+  .seasonFirework:nth-child(6) { --x:32.5%; --y:24%; --s:.56; }
+}
+@media(max-width:639px) { .seasonBanner { margin-top:18px; padding:94px 18px 18px; border-radius:22px; } .seasonCountdown { font-size:clamp(17px,5.35vw,20px); } .seasonFacts { font-size:14.5px; } }
+@media(prefers-reduced-motion:reduce) { .seasonAction,.seasonToggleIcon { transition:none; } .seasonAction:hover { transform:none; } .seasonToggle { display:none; } }
