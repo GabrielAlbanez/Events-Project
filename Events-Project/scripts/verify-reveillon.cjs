@@ -200,15 +200,16 @@ const NOW = new Date("2026-12-16T15:00:00Z");
   assert.ok(!(await urlsFor(0)).includes("https://example.invalid/reveillon/campinas-sp"), "out of the sitemap with no party");
 
   // City strip: same count, only when N >= 1, nothing else of the city page changes.
-  const strip = load("components/MyComponents/city/CityPromoStrip.tsx", { "next/link": { __esModule: true, default: "a" }, "lucide-react": { Sparkles: "svg" }, "react/jsx-runtime": jsxRuntime });
+  const strip = load("components/MyComponents/city/CityPromoStrip.tsx", { "next/link": { __esModule: true, default: "a" }, "lucide-react": { ArrowRight: "svg" }, "react/jsx-runtime": jsxRuntime });
   assert.equal(strip.CityPromoStrip({ href: "/reveillon/campinas-sp", label: "Réveillon em Campinas", count: 0 }), null);
   const stripTree = strip.CityPromoStrip({ href: "/reveillon/campinas-sp", label: "Réveillon em Campinas", count: 3, unit: { one: "festa", other: "festas" } });
   assert.equal(stripTree.props.href, "/reveillon/campinas-sp");
-  assert.match(texts(stripTree), /Réveillon em Campinas ·\s+3\s+festas/);
+  assert.match(texts(stripTree), /^Réveillon em Campinas3 festas$/, "no date tag unless one is passed");
   assert.match(texts(strip.CityPromoStrip({ href: "/x", label: "Réveillon em Campinas", count: 1, unit: { one: "festa", other: "festas" } })), /1\s+festa\b/);
   const cityPage = read("app/cidades/[slug]/page.tsx");
   assert.match(cityPage, /countReveillonEvents\(page\.slug\)/);
   assert.match(cityPage, /reveillonCount > 0 && isReveillonCitySlug\(page\.slug\) && <CityPromoStrip/);
+  assert.match(cityPage, /unit=\{\{ one: "festa", other: "festas" \}\} tag=\{REVEILLON_DATE_TAG\} \/>/, "same card look as the home, same wording");
 
   // Share button: Web Share on phones, copy + "Link copiado" otherwise, selectable field when copying fails.
   const shareSource = read("components/MyComponents/share/ShareLinkButton.tsx");
