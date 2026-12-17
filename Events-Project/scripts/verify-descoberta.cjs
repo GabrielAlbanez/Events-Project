@@ -1,6 +1,6 @@
-// Offline checks for the home discovery links: the "Réveillon em Campinas" strip at the top of the home (December
-// only, São Paulo time, never with 0 parties, cached, never holds the home, click counted with consent) and the
-// "Eventos por cidade" link to /cidades. No database, network or Next.js runtime.
+// Offline checks for the home discovery links: the Réveillon season on the home (15/12 to 01/01, São Paulo time, never
+// with 0 parties, cached, never holds the home, click counted with consent: banner, title, carousel, chip, numbers) and
+// the "Eventos por cidade" link to /cidades. No database, network or Next.js runtime.
 const assert = require("node:assert/strict"), fs = require("node:fs"), ts = require("typescript");
 function load(file, dependencies = {}) {
   const m = { exports: {} };
@@ -26,79 +26,149 @@ const reveillon = load("lib/reveillon.ts", { "@/lib/eventTime": time, "@/lib/org
 const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-3 all year.
 
 (async () => {
-  // 1. Window rule (São Paulo time): December only, gone right after 31/12 23:59:59.
-  const { reveillonHomeStripCount: stripCount } = reveillon;
-  assert.equal(stripCount(5, sp("2026-12-16T12:00:00")), 5, "16/12 with 5 parties shows");
-  assert.equal(stripCount(5, sp("2026-12-01T00:00:00")), 5, "01/12 00:00 shows");
-  assert.equal(stripCount(5, sp("2026-12-31T23:59:59")), 5, "31/12 23:59:59 still shows");
-  assert.equal(stripCount(5, sp("2027-01-01T00:00:00")), null, "01/01 00:00 is gone");
-  assert.equal(stripCount(5, sp("2027-01-02T12:00:00")), null, "02/01 is gone");
-  assert.equal(stripCount(5, sp("2026-11-30T23:59:59")), null, "November does not show");
-  assert.equal(stripCount(5, new Date("2027-01-01T02:30:00Z")), 5, "UTC is already 01/01, São Paulo is still 31/12 23:30");
-  assert.equal(stripCount(0, sp("2026-12-16T12:00:00")), null, "0 parties: no strip");
-  assert.equal(stripCount(Number.NaN, sp("2026-12-16T12:00:00")), null);
+  // 1. Season rule (São Paulo time): from 15/12 to 01/01, both included; the single "is it the season?" utility.
+  const { isReveillonSeason: season, reveillonDaysLabel: days, reveillonPriceFrom: priceFrom, reveillonPriceLabel: priceLabel, reveillonHomeSeason: homeSeason, isReveillonSearch } = reveillon;
+  assert.equal(season(sp("2026-12-14T23:59:59")), false, "14/12 is not the season yet");
+  assert.equal(season(sp("2026-12-15T00:00:00")), true, "15/12 00:00 starts it");
+  assert.equal(season(sp("2026-12-31T23:59:59")), true);
+  assert.equal(season(sp("2027-01-01T00:00:00")), true, "01/01 still in");
+  assert.equal(season(sp("2027-01-01T23:59:59")), true);
+  assert.equal(season(sp("2027-01-02T00:00:00")), false, "02/01 the home is normal again");
+  assert.equal(season(sp("2026-11-30T12:00:00")), false);
+  assert.equal(season(new Date("2026-12-15T02:30:00Z")), false, "UTC is already 15/12, São Paulo is still 14/12 23:30");
+  assert.equal(days(sp("2026-12-15T09:00:00")), "Faltam 16 dias para a virada");
+  assert.equal(days(sp("2026-12-16T23:59:00")), "Faltam 15 dias para a virada");
+  assert.equal(days(sp("2026-12-30T00:00:00")), "Falta 1 dia para a virada");
+  assert.equal(days(sp("2026-12-31T20:00:00")), "É hoje a virada!");
+  assert.equal(days(sp("2027-01-01T01:00:00")), "Feliz 2027!");
+  assert.equal(days(new Date("2027-01-01T02:30:00Z")), "É hoje a virada!", "São Paulo is still 31/12 23:30");
+  // Price part: lowest real price, "com opção gratuita" with a free party, hidden without price data.
+  assert.deepEqual(priceFrom([{ priceCents: 12000 }, { priceCents: 8000 }, { priceCents: null }]), { kind: "paid", cents: 8000 });
+  assert.match(priceLabel(priceFrom([{ priceCents: 12000 }, { priceCents: 8000 }])), /^a partir de R\$\s80$/);
+  assert.match(priceLabel({ kind: "paid", cents: 7990 }), /^a partir de R\$\s79,90$/);
+  assert.equal(priceLabel(priceFrom([{ priceCents: 9000 }, { isFree: true }])), "com opção gratuita");
+  assert.equal(priceLabel(priceFrom([{ priceCents: null }, { priceCents: 0 }, {}])), null, "no price: the price part is hidden");
+  const DEC = sp("2026-12-16T12:00:00");
+  const summary = homeSeason({ ids: ["a", "b"], price: { kind: "paid", cents: 8000 } }, DEC);
+  assert.deepEqual({ ...summary, priceLabel: summary.priceLabel.replace(/\s/g, " ") }, { ids: ["a", "b"], count: 2, cityName: "Campinas", daysLabel: "Faltam 15 dias para a virada", priceLabel: "a partir de R$ 80" });
+  assert.equal(homeSeason({ ids: [], price: null }, DEC), null, "0 parties: regular home");
+  assert.equal(homeSeason({ ids: ["a"], price: null }, sp("2027-01-02T00:00:00")), null, "after 01/01: regular home");
+  assert.equal(homeSeason({ ids: ["a"], price: null }, DEC).priceLabel, null);
+  assert.ok(isReveillonSearch("Réveillon") && isReveillonSearch(" reveillon ") && isReveillonSearch("RÉVEILLON"));
+  assert.equal(isReveillonSearch("réveillon open bar"), false, "a longer text is a normal search");
 
-  // 2. Home count: same query as the page (getReveillonEvents for campinas-sp), cached for an hour, never throws.
+  // 2. Home summary: same query as the page (getReveillonEvents for campinas-sp), cached for an hour, never throws.
   const homeService = (getReveillonEvents, cacheCalls = []) => load("lib/services/homeReveillon.ts", {
     "next/cache": { unstable_cache: (fn, key, options) => { cacheCalls.push({ key, options }); return fn; } },
     "@/lib/services/reveillonPage": { getReveillonEvents }, "@/lib/reveillon": reveillon,
   });
-  const DEC = sp("2026-12-16T12:00:00");
+  const five = [{ id: "a", priceCents: 15000 }, { id: "b", priceCents: 8000 }, { id: "c" }, { id: "d", priceCents: 9000 }, { id: "e", isFree: false }];
   const asked = [], cacheCalls = [];
-  const ok = homeService(async (slug) => { asked.push(slug); return [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }]; }, cacheCalls);
-  assert.equal(await ok.homeReveillonCount(DEC), 5);
+  const ok = homeService(async (slug) => { asked.push(slug); return five; }, cacheCalls);
+  const first = await ok.homeReveillonSeason(DEC);
+  assert.deepEqual(first.ids, ["a", "b", "c", "d", "e"], "same list and order as the Réveillon page");
+  assert.equal(first.count, 5);
+  assert.match(first.priceLabel, /^a partir de R\$\s80$/, "lowest price from the database");
   assert.deepEqual(asked, ["campinas-sp"], "reuses the Réveillon page query for Campinas");
   assert.equal(cacheCalls[0].options.revalidate, 3600, "cached like the Réveillon page (3600 s)");
-  assert.equal(await ok.homeReveillonCount(DEC), 5);
+  assert.equal((await ok.homeReveillonSeason(DEC)).count, 5);
   assert.equal(asked.length, 1, "second home render reads the memory copy, not the database");
-  assert.equal(await ok.homeReveillonCount(sp("2027-01-01T00:00:00")), null, "the cached count does not keep the strip after 31/12");
+  assert.equal((await ok.homeReveillonSeason(sp("2027-01-01T10:00:00"))).daysLabel, "Feliz 2027!", "01/01 is still the season");
+  assert.equal(await ok.homeReveillonSeason(sp("2027-01-02T00:00:00")), null, "the cached list does not keep the season after 01/01");
 
   const outside = [];
-  const notDecember = homeService(async () => { outside.push(1); return [{ id: "a" }]; });
-  assert.equal(await notDecember.homeReveillonCount(sp("2026-11-15T12:00:00")), null);
-  assert.equal(outside.length, 0, "outside the window nothing is read");
+  const notSeason = homeService(async () => { outside.push(1); return [{ id: "a" }]; });
+  assert.equal(await notSeason.homeReveillonSeason(sp("2026-12-14T12:00:00")), null);
+  assert.equal(outside.length, 0, "outside the season nothing is read");
 
   const empty = homeService(async () => []);
-  assert.equal(await empty.homeReveillonCount(DEC), null, "0 parties: no strip");
+  assert.equal(await empty.homeReveillonSeason(DEC), null, "0 parties: regular home");
 
   let failures = 0;
   const failing = homeService(async () => { failures += 1; throw new Error("db down"); });
-  assert.equal(await failing.homeReveillonCount(DEC), null, "database error: no strip, home still renders");
-  assert.equal(await failing.homeReveillonCount(DEC), null);
+  assert.equal(await failing.homeReveillonSeason(DEC), null, "database error: regular home, still renders");
+  assert.equal(await failing.homeReveillonSeason(DEC), null);
   assert.equal(failures, 2, "a failure is not cached as 0; the next render tries again");
 
   const slow = homeService(() => new Promise(resolve => setTimeout(() => resolve([{ id: "late" }]), 300)));
   const started = Date.now();
-  assert.equal(await slow.homeReveillonCount(DEC, 50), null, "cold and slow: the home does not wait");
+  assert.equal(await slow.homeReveillonSeason(DEC, 50), null, "cold and slow: the home does not wait");
   assert.ok(Date.now() - started < 250, "returned at the timeout");
   await new Promise(resolve => setTimeout(resolve, 320));
-  assert.equal(await slow.homeReveillonCount(DEC, 50), 1, "the refresh finished in the background and serves the next render");
+  assert.equal((await slow.homeReveillonSeason(DEC, 50)).count, 1, "the refresh finished in the background and serves the next render");
 
-  // 3. Strip: reuses CityPromoStrip, links to /reveillon/campinas-sp, counts the click as reveillon_home_click.
-  const promo = load("components/MyComponents/city/CityPromoStrip.tsx", { "next/link": { __esModule: true, default: "a" }, "lucide-react": { ArrowRight: "svg" }, "react/jsx-runtime": jsxRuntime });
+  // 3. Banner: real number, days line, price only when known, button runs the filtered search, click counted.
   const click = function MarketingClickArea() { return null; };
-  const { HomeReveillonStrip } = load("components/MyComponents/home/HomeReveillonStrip.tsx", {
-    "@/components/MyComponents/city/CityPromoStrip": promo, "@/components/MyComponents/share/MarketingClickArea": { MarketingClickArea: click },
-    "@/lib/reveillon": reveillon, "react/jsx-runtime": jsxRuntime,
+  const classNames = new Proxy({}, { get: (_, key) => String(key) });
+  let playing; // The banner's only state (pause/play), kept between renders.
+  const useState = initial => { if (playing === undefined) playing = initial; return [playing, next => { playing = typeof next === "function" ? next(playing) : next; }]; };
+  const { HomeReveillonBanner } = load("components/MyComponents/home/HomeReveillonBanner.tsx", {
+    react: { useState }, "lucide-react": { ArrowRight: "svg", Pause: "pause-icon", Play: "play-icon" }, "@/components/MyComponents/share/MarketingClickArea": { MarketingClickArea: click },
+    "@/lib/reveillon": reveillon, "./LuxuryHome.module.css": { __esModule: true, default: classNames }, "react/jsx-runtime": jsxRuntime,
   });
-  assert.equal(HomeReveillonStrip({ count: null }), null);
-  assert.equal(HomeReveillonStrip({ count: 0 }), null);
-  const tree = HomeReveillonStrip({ count: 5 });
-  assert.equal(tree.type, click);
-  assert.equal(tree.props.metricKey, "reveillon_home_click");
-  const inner = tree.props.children;
-  assert.equal(inner.type, promo.CityPromoStrip, "the city page's strip component, not a copy");
-  assert.equal(inner.props.href, "/reveillon/campinas-sp");
-  const rendered = promo.CityPromoStrip(inner.props);
-  assert.equal(rendered.props.href, "/reveillon/campinas-sp");
-  assert.equal(inner.props.tag, "31 dez");
-  assert.match(texts(rendered), /^31 dezRéveillon em Campinas5 festas confirmadas$/);
-  assert.match(texts(promo.CityPromoStrip({ ...inner.props, count: 1 })), /1 festa confirmada$/);
-  // Clean look: no sparkles, glow or gradient; neutral border, card surface and pill radius like the chips; 44px tall; lime only in the date tag.
-  const promoSource = read("components/MyComponents/city/CityPromoStrip.tsx");
-  assert.doesNotMatch(promoSource, /Sparkles|gradient|shadow|glow|primary\//);
-  assert.match(promoSource, /min-h-11 [^"]*rounded-full border border-border bg-card /);
-  assert.match(promoSource, /bg-cta [^"]*text-cta-foreground/);
+  let opened = 0;
+  const banner = HomeReveillonBanner({ season: summary, onOpen: () => { opened += 1; } });
+  assert.equal(texts(banner).replace(/\s/g, " "), "31 dezRéveillon em CampinasFaltam 15 dias para a virada2 festas confirmadas · a partir de R$ 80Ver festas de Réveillon ");
+  const bannerArea = banner.props.children[1];
+  assert.equal(bannerArea.type, click);
+  assert.equal(bannerArea.props.metricKey, "reveillon_home_click");
+  bannerArea.props.children.props.onClick();
+  assert.equal(opened, 1, "the button opens the search");
+  assert.equal(bannerArea.props.children.type, "button");
+  assert.equal(texts(HomeReveillonBanner({ season: { ...summary, ids: ["a"], count: 1, priceLabel: null }, onOpen() {} })), "31 dezRéveillon em CampinasFaltam 15 dias para a virada1 festa confirmadaVer festas de Réveillon ", "no price: no price part");
+  const bannerCss = read("components/MyComponents/home/LuxuryHome.module.css");
+  assert.match(bannerCss, /\.seasonBanner \{ --night:226 58% 12%; --gold:42 78% 68%;/, "night tone (navy + gold) only on the banner");
+  assert.match(bannerCss, /\.seasonAction \{[^}]*min-height:48px[^}]*background:hsl\(var\(--cta\)\)/, "lime action, 48px touch target");
+  assert.match(bannerCss, /@media\(max-width:639px\),\(min-width:1024px\) and \(max-width:1279px\) \{\s+\.seasonBanner \{[^}]*align-items:stretch;[^}]*\}\s+\.seasonActionArea,\.seasonAction \{ width:100%; \}\s+\.seasonScene \{ inset:0 0 auto;[^}]*height:84px; \}/, "phones and 1024-1279: scene band on top, full-width button");
+  assert.doesNotMatch(bannerCss, /promoBar/, "the old strip bar is gone");
+
+  // 3b. Night scene ("O céu da virada"): one firework per confirmed party (up to 6), decorative, pausable, still with reduced motion.
+  const nodes = (node, match) => !node || typeof node !== "object" ? [] : Array.isArray(node) ? node.flatMap(child => nodes(child, match)) : [...(match(node) ? [node] : []), ...nodes(node.props?.children, match)];
+  const byClass = (tree, name) => nodes(tree, node => node.props?.className === name);
+  const renderBanner = (count, onOpen = () => {}) => HomeReveillonBanner({ season: { ...summary, count }, onOpen });
+  for (const [count, shown] of [[1, 1], [2, 2], [5, 5], [6, 6], [14, 6]]) {
+    const fireworks = byClass(renderBanner(count), "seasonFirework");
+    assert.equal(fireworks.length, shown, `${count} parties: ${shown} fireworks`);
+    assert.deepEqual(fireworks.map(firework => firework.props.style["--i"]), [...Array(shown).keys()], "launched one after another");
+  }
+  const [scene] = byClass(renderBanner(5), "seasonScene");
+  assert.equal(scene.props["aria-hidden"], "true", "the scene is decorative");
+  assert.equal(texts(scene), "", "no text in the scene");
+  assert.equal(nodes(scene, node => node.type === "button").length, 0, "nothing focusable inside aria-hidden");
+  let sceneOpened = 0;
+  const toggleOf = tree => byClass(tree, "seasonToggle")[0];
+  const before = renderBanner(5, () => { sceneOpened += 1; });
+  assert.equal(toggleOf(before).type, "button");
+  assert.equal(toggleOf(before).props["aria-label"], "Pausar animação");
+  assert.equal(scene.props["data-playing"], true);
+  assert.equal(nodes(byClass(before, "seasonActionArea")[0], node => node.props?.className === "seasonToggle").length, 0, "the toggle is outside the click metric");
+  toggleOf(before).props.onClick();
+  const paused = renderBanner(5);
+  assert.equal(toggleOf(paused).props["aria-label"], "Retomar animação");
+  assert.equal(byClass(paused, "seasonScene")[0].props["data-playing"], false);
+  assert.equal(byClass(paused, "seasonFirework").length, 5, "paused: every firework stays in the picture");
+  toggleOf(paused).props.onClick();
+  assert.equal(toggleOf(renderBanner(5)).props["aria-label"], "Pausar animação", "resumes");
+  assert.equal(sceneOpened, 0, "pausing does not open the search");
+
+  // Motion runs only while playing and without reduced motion; the styles outside it are the finished still picture.
+  const bannerTree = require("postcss").parse(bannerCss), seasonKeyframes = new Map(), seasonMotion = [];
+  bannerTree.walkAtRules("keyframes", at => { if (at.params.startsWith("season")) { const props = new Set(); at.walkDecls(decl => props.add(decl.prop)); seasonKeyframes.set(at.params, [...props].sort()); } });
+  assert.deepEqual([...seasonKeyframes.keys()], ["seasonRise", "seasonBurst", "seasonSpark"]);
+  for (const [name, props] of seasonKeyframes) assert.deepEqual(props, ["opacity", "transform"], `@keyframes ${name}: only transform and opacity`);
+  bannerTree.walkRules(/\.season/, rule => rule.walkDecls(/^animation/, decl => seasonMotion.push({ selector: rule.selector, value: decl.value, media: rule.parent.params })));
+  assert.equal(seasonMotion.length, 3);
+  for (const { selector, value, media } of seasonMotion) {
+    assert.equal(media, "(prefers-reduced-motion:no-preference)", `${selector}: still with reduced motion`);
+    assert.ok(selector.startsWith('.seasonScene[data-playing="true"] '), `${selector}: still when paused`);
+    assert.match(value, /^season\w+ 8s .*calc\(var\(--i\)\*\.8s \+ \.6s\) infinite both$/, "8 s cycle, one launch every .8 s");
+  }
+  assert.match(bannerCss, /\.seasonRocket \{[^}]*opacity:0;/, "still picture: rockets hidden");
+  bannerTree.walkRules(/\.season(Rays|Dots|Firework)/, rule => { if (!/prefers/.test(rule.parent.params || "")) rule.walkDecls(/^(opacity|visibility|display)$/, () => assert.fail(`${rule.selector}: bursts stay visible in the still picture`)); });
+  assert.match(bannerCss, /\.seasonScene \{[^}]*pointer-events:none;/);
+  assert.match(bannerCss, /\.seasonToggle \{[^}]*width:44px; height:44px;/, "44px touch target");
+  assert.match(bannerCss, /\.seasonToggle:focus-visible \.seasonToggleIcon \{ outline:2px solid hsl\(var\(--gold\)\)/, "visible focus ring");
+  assert.match(bannerCss, /@media\(prefers-reduced-motion:reduce\) \{[^@]*\.seasonToggle \{ display:none; \}/, "nothing to pause with reduced motion");
 
   // 4. Click counter: only with consent (trackMarketing), new key appended at the end, no database change.
   let tracked = [];
@@ -116,22 +186,43 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   assert.match(read("prisma/schema.prisma"), /model MarketingMetric \{\s+day\s+String\s+key\s+String/, "key is free text: no migration");
   assert.match(read("lib/services/growthFunnel.ts"), /row\.key === "reveillon_home_click"\) campaigns\.reveillonHomeClicks \+= row\.count/);
 
-  // 5. Home wiring: count in parallel with the catalog, strip only when there is a number, above the hero.
+  // 5. Home wiring: season in parallel with the catalog; banner under the title; title, carousel, chip, numbers and search.
   const home = read("app/page.tsx");
-  assert.match(home, /Promise\.all\(\[loadInitialEvents\(\), homeReveillonCount\(\)\]\)/);
-  assert.match(home, /promo=\{reveillonCount !== null \? <HomeReveillonStrip count=\{reveillonCount\} \/> : undefined\}/);
+  assert.match(home, /Promise\.all\(\[loadInitialEvents\(\), homeReveillonSeason\(\)\]\)/);
+  assert.match(home, /<HomeDiscoveryClient initialEvents=\{initialEvents\} reveillon=\{reveillon\} \/>/);
   const lux = read("components/MyComponents/home/LuxuryHomePresentation.tsx");
-  assert.match(lux, /\{promo && <div className=\{styles\.promoBar\}>\{promo\}<\/div>\}\s*<section ref=\{heroRef\}/, "strip sits right above the hero, nothing rendered without it");
-  assert.match(read("components/MyComponents/home/HomeDiscoveryClient.tsx"), /<LuxuryHomePresentation promo=\{promo\}/);
+  assert.match(lux, /\{reveillon \? "Onde você vai" : "Descubra o que"\}/);
+  assert.match(lux, /<span className=\{styles\.heroHighlight\}>\{reveillon \? "virar o ano" : "perto"\}<svg/, "same lime highlight as \"perto\"");
+  assert.match(lux, /<\/h1>\s*\{reveillon && <HomeReveillonBanner season=\{reveillon\} onOpen=\{openReveillon\} \/>\}/, "banner right below the title");
+  assert.match(lux, /const openReveillon = \(\) => onQuickSearch\(\{ location: REVEILLON_SEARCH, period: "todos", category: "" \}\);/);
+  assert.match(lux, /onSeason=\{reveillon \? openReveillon : undefined\}/, "\"Réveillon\" chip in Explore por categoria");
+  assert.match(lux, /const heroSuggestions = reveillonSlides\.length \? \[\.\.\.reveillonSlides, \.\.\.regularHero\.filter/, "parties open the carousel");
+  assert.match(lux, /season=\{reveillon \? \{ count: reveillon\.count, priceLabel: reveillon\.priceLabel \} : undefined\}/);
+  assert.match(lux, /greeting\.charAt\(0\)\.toLocaleLowerCase\("pt-BR"\) \+ greeting\.slice\(1\)/, "\"Ana, a noite…\"");
+  const hero = read("components/MyComponents/home/HeroDiscovery.tsx");
+  assert.match(hero, /\{onSeason && <li><button type="button" className=\{styles\.categoryChip\} onClick=\{onSeason\}><PartyPopper size=\{18\} aria-hidden="true" \/>Réveillon<\/button><\/li>\}/);
+  assert.match(hero, /label: `\$\{season\.count === 1 \? "festa" : "festas"\} de Réveillon\$\{season\.priceLabel \? ` · \$\{season\.priceLabel\}` : ""\}`/, "numbers: N festas de Réveillon · a partir de R$ X");
+  assert.match(hero, /activeSeason && <span className=\{styles\.seasonBadge\}><Moon size=\{14\} aria-hidden="true" \/>Réveillon<\/span>/, "carousel badge");
+  assert.match(hero, /\{activeSeason && season \? <><Moon size=\{14\} aria-hidden="true" \/><span>\{season\.daysLabel\}<\/span><\/> : reason \?/, "days line replaces the reason");
+  assert.match(read("components/MyComponents/home/HeroDiscovery.module.css"), /\.slide\[data-season="reveillon"\] \.panel \{ background:hsl\(var\(--night\)\);/, "night tone only on the season slides");
+  const client = read("components/MyComponents/home/HomeDiscoveryClient.tsx");
+  assert.match(client, /<LuxuryHomePresentation reveillon=\{reveillon\}/);
+  assert.match(client, /\(seasonQuery && reveillonIds\.has\(event\.id\)\)/, "the Réveillon search lists every counted party");
+  assert.match(client, /seasonExample=\{reveillon \? "Réveillon com open bar" : undefined\} seasonPlace=\{reveillon\?\.cityName\}/);
+  const aiSrc = read("components/MyComponents/ai/EventMapAiSearch.tsx");
+  const aiCss = read("components/MyComponents/ai/EventMapAiSearch.module.css");
+  assert.match(aiSrc, /shownExample === 0 && <span className=\{styles\.examplePlace\}> em \{seasonPlace\}<\/span>/, "cidade só no exemplo da temporada");
+  assert.match(aiCss, /@media\(max-width:479px\) \{ \.example \.examplePlace \{ display:none; \} \}/, "375px: exemplo sem reticências");
+  assert.ok(!fs.existsSync("components/MyComponents/home/HomeReveillonStrip.tsx"), "the small strip was replaced by the banner");
 
   // 6. "Eventos por cidade" → /cidades (the index exists), at the end of the home, not in the top menu.
   assert.ok(fs.existsSync("app/cidades/page.tsx"), "/cidades index page exists");
   assert.match(lux, /<nav aria-label="Eventos por cidade" className=\{styles\.cityLinks\}><Link href="\/cidades" className=\{styles\.sectionLink\}>Eventos por cidade <ArrowRight/);
   const lastSection = lux.slice(lux.lastIndexOf("styles.mapIntro"));
   assert.ok(lastSection.includes('href="/cidades"'), "link lives in the last block of the home presentation");
-  for (const file of ["lib/services/homeReveillon.ts", "components/MyComponents/home/HomeReveillonStrip.tsx", "components/MyComponents/share/MarketingClickArea.tsx"]) {
+  for (const file of ["lib/reveillon.ts", "lib/services/homeReveillon.ts", "components/MyComponents/home/HomeReveillonBanner.tsx", "components/MyComponents/share/MarketingClickArea.tsx"]) {
     assert.doesNotMatch(read(file), /\bany\b|process\.env/, `${file}: no any, no secrets`);
   }
 
-  console.log("PASS verify-descoberta: December window in São Paulo time, 0 parties, cache and timeout, strip reuse, consent-only click, /cidades link.");
+  console.log("PASS verify-descoberta: Réveillon season 15/12-01/01 in São Paulo time, days line, real price, 0 parties, cache and timeout, banner, title, carousel, chip, numbers, consent-only click, one firework per party with pause and reduced motion, /cidades link.");
 })().catch(error => { console.error(error); process.exit(1); });

@@ -70,7 +70,7 @@ function checkBadge() {
 function checkEverySurfaceLabelled() {
   const sites = {
     "components/MyComponents/home/LuxuryHomePresentation.tsx": [/event\.featured && <FeaturedBadge/],
-    "components/MyComponents/home/HeroDiscovery.tsx": [/active\.featured \? <><FeaturedRing[^]*?<FeaturedBadge/],
+    "components/MyComponents/home/HeroDiscovery.tsx": [/active\.featured && <FeaturedRing[^]*?active\.featured && <FeaturedBadge/],
     "components/MyComponents/home/HomeDiscoveryClient.tsx": [/event\.featured && <FeaturedTag className="absolute left-1\.5 top-1\.5" \/>/, /event\.featured && <FeaturedTag className="absolute left-3 top-3" \/>/],
     "components/MyComponents/TableEventsClient.tsx": [/event\.featured && <FeaturedBadge tone="ink"/, /event\.featured && <FeaturedBadge className="absolute left-1\.5/],
     "components/MyComponents/Map.tsx": [/tag === "featured" && <FeaturedBadge/, /cardEvent\.featured && <FeaturedBadge/],

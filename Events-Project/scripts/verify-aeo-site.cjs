@@ -80,7 +80,7 @@ const cityPageContent = load("lib/cityPageContent.ts", { "@/lib/citySlug": load(
   assert.equal(website.potentialAction["query-input"], "required name=search_term_string");
   assert.match(read("components/MyComponents/home/HomeDiscoveryClient.tsx"), /get\("q"\)/, "the home really reads ?q= (SearchAction is not a fake)");
   for (const banned of ["aggregateRating", "review", "FAQPage", "numberOf", "ratingValue"]) assert.ok(!JSON.stringify(graph).includes(banned), "no invented " + banned);
-  const homeDeps = base => ({ "@/lib/services/homeReveillon": { homeReveillonCount: async () => null }, "@/components/MyComponents/home/HomeReveillonStrip": { HomeReveillonStrip: "HomeReveillonStrip" }, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" }, "@/components/MyComponents/home/HomeDiscoveryClient": { __esModule: true, default: "HomeDiscoveryClient" }, "@/lib/initialEvents": { loadInitialEvents: async () => events }, "@/lib/publicUrl": base, "@/lib/cityPageContent": cityPageContent, "@/lib/siteStructuredData": structured });
+  const homeDeps = base => ({ "@/lib/services/homeReveillon": { homeReveillonSeason: async () => null }, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" }, "@/components/MyComponents/home/HomeDiscoveryClient": { __esModule: true, default: "HomeDiscoveryClient" }, "@/lib/initialEvents": { loadInitialEvents: async () => events }, "@/lib/publicUrl": base, "@/lib/cityPageContent": cityPageContent, "@/lib/siteStructuredData": structured });
   const home = load("app/page.tsx", homeDeps(publicUrl));
   assert.deepEqual(home.generateMetadata(), { metadataBase: origin, alternates: { canonical: "/" } });
   const homeTree = await home.default();

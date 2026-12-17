@@ -9,7 +9,7 @@ import { requestBrowserPosition } from "@/lib/geolocationHelp";
 import { Evento } from "@/types";
 import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, LayoutGrid, List, MapPin, Map as MapIcon, Search, SlidersHorizontal, Star, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isSearchDay, matchesDay, matchesPeriod, searchDayLabel, type DiscoveryPeriod as Period } from "@/lib/discoveryPeriod";
 import styles from "@/app/discovery.module.css";
 import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHomePresentation";
@@ -26,6 +26,7 @@ import { EventMapAiSearch, type SearchTag } from "@/components/MyComponents/ai/E
 import { eventText, matchesMeaning, nearMatches } from "@/lib/ai/searchMatch";
 import { OutingPlanner } from "@/components/MyComponents/ai/OutingPlanner";
 import type { SearchIntent } from "@/types/ai";
+import { isReveillonSearch, type ReveillonHomeSeason } from "@/lib/reveillon";
 
 const filters: { label: string; value: Period }[] = [
   { label: "Todos", value: "todos" },
@@ -42,8 +43,8 @@ function visibleHomeEvents(events: Evento[]): Evento[] {
 type HomeDiscoveryClientProps = {
   /** Published catalog rendered on the server (null when the server could not load it in time). */
   initialEvents: Evento[] | null;
-  /** Server-rendered campaign strip shown above the hero (e.g. Réveillon); renders nothing when empty. */
-  promo?: ReactNode;
+  /** Réveillon season summary from the server (15/12 to 01/01 with parties); null keeps the regular home. */
+  reveillon?: ReveillonHomeSeason | null;
 };
 
 /**
@@ -51,7 +52,7 @@ type HomeDiscoveryClientProps = {
  * With server data the first paint already lists events (SEO/LCP); the socket effect
  * still revalidates on mount so nothing published between render and hydration is missed.
  */
-export default function HomeDiscoveryClient({ initialEvents, promo }: HomeDiscoveryClientProps) {
+export default function HomeDiscoveryClient({ initialEvents, reveillon = null }: HomeDiscoveryClientProps) {
   const socket = useSocket();
   const router = useRouter();
   const homeScrollContainer = useRef<HTMLDivElement>(null);
@@ -201,13 +202,16 @@ export default function HomeDiscoveryClient({ initialEvents, promo }: HomeDiscov
   /** Same builder as the AI search on the server (lib/eventCity), so both see the same lists. */
   const options = useMemo(() => catalogOptions(events), [events]);
   const cities = options.cities;
+  /** Parties counted by the season banner: the "Réveillon" search lists all of them, also "Virada" or "Ano Novo" titles. */
+  const reveillonIds = useMemo(() => new Set(reveillon?.ids ?? []), [reveillon]);
   const filteredEvents = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("pt-BR");
+    const seasonQuery = isReveillonSearch(search);
     // "Campinas, SP" (picked in the hero or typed) names an agenda city: match by city, since addresses read "Campinas - SP".
     const queryCity = cityFromQuery(search, cities);
     return filterDiscovery(events, discovery).filter((event) => matchesPeriod(event, period) && (!day || matchesDay(event, day)) && (!city || cityOf(event.endereco) === city) &&
-      (!query || (queryCity !== null && cityOf(event.endereco) === queryCity) || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
-  }, [events, period, day, search, discovery, city, cityOf, cities, meaning]);
+      (!query || (queryCity !== null && cityOf(event.endereco) === queryCity) || (seasonQuery && reveillonIds.has(event.id)) || eventText(event).toLocaleLowerCase("pt-BR").includes(query) || (meaning !== null && meaning.q === search && matchesMeaning(eventText(event), meaning.q, meaning.terms))));
+  }, [events, period, day, search, discovery, city, cityOf, cities, meaning, reveillonIds]);
   // With an origin, nearest first (events without coordinates last); paid highlights still lead.
   const listedEvents = useMemo(() => {
     const origin = discovery.origin;
@@ -428,7 +432,7 @@ export default function HomeDiscoveryClient({ initialEvents, promo }: HomeDiscov
 
 
       <div ref={homeScrollContainer} className={styles.scroller}>
-      <LuxuryHomePresentation promo={promo} events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} filtersOpen={heroFiltersOpen} onFiltersOpenChange={setHeroFiltersOpen} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} tags={searchTags} current={currentIntent} onApply={applyAiSearch} onReveal={revealAiResults} findNear={findNear} onClear={clearAiSearch} onOpenFilters={openHeroFilters} />} />
+      <LuxuryHomePresentation reveillon={reveillon} events={events} loading={loading} loadError={loadError} scrollContainer={homeScrollContainer} period={period} periodLinks={periodLinks} onPeriodChange={choosePeriod} onQuickSearch={handleQuickSearch} searchValue={search} categoryValue={discovery.category} filtersOpen={heroFiltersOpen} onFiltersOpenChange={setHeroFiltersOpen} aiSearch={<EventMapAiSearch categories={categories} cities={cities} pending={loading || locating} resultCount={resultCount} tags={searchTags} current={currentIntent} onApply={applyAiSearch} onReveal={revealAiResults} findNear={findNear} onClear={clearAiSearch} onOpenFilters={openHeroFilters} seasonExample={reveillon ? "Réveillon com open bar" : undefined} seasonPlace={reveillon?.cityName} />} />
       <section id="home-discovery" tabIndex={-1} aria-label="Explorar eventos no mapa" className={`${styles.main} ${sheetExpanded ? styles.mainExpanded : ""} relative min-h-0 flex-1 md:min-h-[520px] md:grid md:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]`}>
         {/* Mobile: the view switch sits in its own bar, in normal flow, so it never covers the map, the consent card or the list. */}
         <div className={`${styles.viewBar} flex items-center border-b border-border bg-background px-4 md:hidden`}>

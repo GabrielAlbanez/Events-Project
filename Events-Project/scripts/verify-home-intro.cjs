@@ -65,6 +65,8 @@ function introCss(file) {
     if (rule.parent.type === "atrule" && rule.parent.name === "keyframes") return;
     rule.walkDecls(/^animation/, decl => {
       const entry = { selectors: rule.selectors.map(selector => selector.replace(/\s+/g, " ").trim()), value: decl.value, prop: decl.prop };
+      // The Réveillon fireworks loop (pausable) is not part of the intro: allowed only while playing and without reduced motion.
+      if (entry.selectors.every(selector => selector.startsWith('.seasonScene[data-playing="true"] ')) && rule.parent.params === "(prefers-reduced-motion:no-preference)") return;
       if (isReduced(rule)) reduced.push(entry);
       else if (entry.selectors.every(selector => selector.startsWith(PLAY + " "))) animated.push(entry);
       else outside.push(entry);
