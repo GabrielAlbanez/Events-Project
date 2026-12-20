@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, BadgeDollarSign, CalendarHeart, Calculator, Info, PartyPopper, Presentation, Receipt, Sparkles } from "lucide-react";
+import { AlertCircle, BadgeDollarSign, CalendarHeart, Calculator, Info, MapPin, PartyPopper, Presentation, Receipt, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GROWTH_RANGES, type GrowthRange } from "@/lib/growth/marketing";
 import type { GrowthFunnel } from "@/lib/services/growthFunnel";
@@ -110,6 +110,7 @@ export function GrowthPanel() {
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1"><Presentation className="size-3.5" aria-hidden="true" />Apresentação vista: <strong>{num(data.visits.pitch)}</strong></span>
               {data.campaigns && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1"><PartyPopper className="size-3.5" aria-hidden="true" />Página do Réveillon: <strong>{num(data.campaigns.reveillonViews)}</strong> {data.campaigns.reveillonViews === 1 ? "visita" : "visitas"} · <strong>{num(data.campaigns.reveillonShares)}</strong> {data.campaigns.reveillonShares === 1 ? "compartilhamento" : "compartilhamentos"} · <strong>{num(data.campaigns.reveillonHomeClicks)}</strong> {data.campaigns.reveillonHomeClicks === 1 ? "clique na home" : "cliques na home"}</span>}
               {data.campaigns && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1"><Sparkles className="size-3.5" aria-hidden="true" />Página do fim de semana: <strong>{num(data.campaigns.weekendViews)}</strong> {data.campaigns.weekendViews === 1 ? "visita" : "visitas"} · <strong>{num(data.campaigns.weekendShares)}</strong> {data.campaigns.weekendShares === 1 ? "compartilhamento" : "compartilhamentos"}</span>}
+              {data.campaigns && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="Contagem por navegador e por intervalo, não por evento: indica tendência, não taxa exata."><MapPin className="size-3.5" aria-hidden="true" />Ficha do evento no mapa: <strong>{num(data.campaigns.drawerOpens)}</strong> {data.campaigns.drawerOpens === 1 ? "abertura" : "aberturas"} · <strong>{num(data.campaigns.drawerBuyClicks)}</strong> {data.campaigns.drawerBuyClicks === 1 ? "clique em comprar" : "cliques em comprar"} · <strong>{num(data.campaigns.drawerPageClicks)}</strong> {data.campaigns.drawerPageClicks === 1 ? "clique na página completa" : "cliques na página completa"} · <strong>{num(data.campaigns.drawerRouteClicks)}</strong> {data.campaigns.drawerRouteClicks === 1 ? "clique em traçar rota" : "cliques em traçar rota"}</span>}
               {data.digest && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1" title="Contagem atual de inscritos e de pessoas que receberam o resumo nos últimos 7 dias, independente do período escolhido."><CalendarHeart className="size-3.5" aria-hidden="true" />Resumo do fim de semana: <strong>{num(data.digest.subscribers)}</strong> {data.digest.subscribers === 1 ? "inscrito" : "inscritos"} · <strong>{num(data.digest.sentThisWeek)}</strong> {data.digest.sentThisWeek === 1 ? "pessoa recebeu" : "pessoas receberam"} nos últimos 7 dias</span>}
             </div>
           </div>

@@ -180,7 +180,7 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   assert.deepEqual(tracked, ["reveillon_home_click"]);
   assert.match(read("lib/growth/trackMarketing.ts"), /if \(!hasMetricConsent\(\)\) return;/, "no consent, no request");
   const marketing = load("lib/growth/marketing.ts");
-  assert.equal(marketing.MARKETING_METRIC_KEYS.at(-1), "reveillon_home_click", "appended at the end (cookie names use the position)");
+  assert.equal(marketing.MARKETING_METRIC_KEYS.indexOf("reveillon_home_click"), 13, "keeps its position (cookie names use the position)");
   assert.equal(marketing.MARKETING_METRIC_KEYS.indexOf("weekend_share"), 12, "older keys keep their position");
   assert.equal(marketing.MARKETING_THROTTLE_MS.reveillon_home_click, 60_000);
   assert.match(read("prisma/schema.prisma"), /model MarketingMetric \{\s+day\s+String\s+key\s+String/, "key is free text: no migration");
