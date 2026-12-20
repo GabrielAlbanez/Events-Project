@@ -34,6 +34,7 @@ const rows = [
   ["A2 owned", sale("owned"), { id: "A2", line: "Ingresso garantido", primary: "Ver meu ingresso", primaryKind: "my_ticket", secondary: PAGE }],
   ["A3 approval", sale("approval", 5000, { requiresApproval: true }), { id: "A3", line: R$(5000), primary: "Pedir para participar", primaryKind: "request", secondary: PAGE }],
   ["A3 pending request", sale("approval", 5000, { requiresApproval: true, status: "PENDING" }), { id: "A3", line: R$(5000), primary: "Ver meu pedido", primaryKind: "request", secondary: PAGE }],
+  ["A3 approved request", sale("approval", 5000, { requiresApproval: true, status: "APPROVED" }), { id: "A3", line: R$(5000), primary: "Ver meu pedido", primaryKind: "request", secondary: PAGE }],
   ["B free", { ...base, isFree: true, priceCents: 0 }, { id: "B", line: "Entrada gratuita", primary: "Confirmar presença", primaryKind: "register", secondary: PAGE }],
   ["B free with approval", { ...base, isFree: true, registration: reg({ requiresApproval: true }) }, { id: "B", line: "Entrada gratuita", primary: "Pedir para participar", primaryKind: "register", secondary: PAGE }],
   ["B free with external link", { ...base, isFree: true, externalUrl: "https://example.com" }, { id: "B", line: "Entrada gratuita", primary: "Confirmar presença", primaryKind: "register", secondary: PAGE }],
@@ -68,6 +69,9 @@ for (const input of [{ ...base, registration: { phase: "loading" } }, { ...base,
 }
 for (const input of [{ ...base, registration: { phase: "error" } }, { ...base, registration: reg({ ticketSale: true }), purchase: { phase: "error" } }]) {
   assert.deepEqual(view(input), { id: "error", line: R$(5000), primary: PAGE, primaryKind: "page", secondary: null });
+  // Review of PR #48: the body's "Comprar ingresso · R$ …" link (internal or external) is hidden too.
+  assert.equal(drawerCase(input).hideBodyTicket, true, "no body buy link after a failed read");
+  assert.equal(drawerCase({ ...input, externalUrl: "https://example.com/ingressos" }).hideBodyTicket, true, "no external body buy link after a failed read");
 }
 // Criterion 6: no active purchase in C, D2, E, F and G; rule 18: past and cancelled are inactive.
 for (const [name, input] of rows.filter(([name]) => /^(C|D2|E|F|G) /.test(name))) {

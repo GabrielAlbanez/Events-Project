@@ -95,12 +95,13 @@ export function drawerCase(input: DrawerCaseInput): DrawerCase {
   }
   if (input.viewer === "owner") return pageOnly("owner", freeLine, freeTone);
   if (input.viewer === "loading" || input.registration.phase === "loading") return withPage("loading", freeLine, freeTone, LOADING, true);
-  if (input.registration.phase === "error") return pageOnly("error", freeLine, freeTone);
+  // Rule 14/15: a failed read leaves only "Ver página completa"; the body must not keep its own buy link either.
+  if (input.registration.phase === "error") return pageOnly("error", freeLine, freeTone, true);
   const registration = input.registration.data;
   if (registration.ticketSalesPaused && !registration.ticketSale) return pageOnly("D2", joined(price, "Vendas pausadas"), paidTone);
   if (registration.ticketSale) {
     if (input.purchase.phase === "idle" || input.purchase.phase === "loading") return withPage("loading", priceLine, paidTone, LOADING, true);
-    if (input.purchase.phase === "error") return pageOnly("error", priceLine, paidTone);
+    if (input.purchase.phase === "error") return pageOnly("error", priceLine, paidTone, true);
     switch (input.purchase.state) {
       case "available":
       case "login": return withPage("A", priceLine, paidTone, { kind: "buy", label: "Comprar ingresso" }, true);
@@ -108,7 +109,7 @@ export function drawerCase(input: DrawerCaseInput): DrawerCase {
       case "owned": return withPage("A2", "Ingresso garantido", "success", { kind: "my_ticket", label: "Ver meu ingresso" }, true);
       case "approval":
         if (registration.status === "REJECTED") return pageOnly("A3", "Participação não aprovada", "muted", true);
-        return withPage("A3", priceLine, paidTone, { kind: "request", label: registration.status === "PENDING" ? "Ver meu pedido" : "Pedir para participar" }, true);
+        return withPage("A3", priceLine, paidTone, { kind: "request", label: registration.status === "PENDING" || registration.status === "APPROVED" ? "Ver meu pedido" : "Pedir para participar" }, true);
       case "sold_out": return pageOnly("C", joined(price, "Esgotado"), paidTone, true);
       case "closed": return pageOnly("F", joined(price, "Vendas encerradas"), paidTone, true);
       case "own_event": return pageOnly("owner", priceLine, paidTone, true);
