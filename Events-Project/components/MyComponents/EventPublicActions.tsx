@@ -18,7 +18,7 @@ import { useSocketStatus } from "@/context/SocketContext";
 
 // PENDING / APPROVED / REJECTED exist only on events where the organizer approves each participant (requiresApproval).
 type Registration = { id: string; status: RegistrationStatus; createdAt: string; checkedInAt: string | null };
-type RegistrationState = { capacity: number | null; confirmedCount: number; waitingCount: number; registration: Registration | null; requiresApproval?: boolean; ticketSale?: boolean; ticketSalesPaused?: boolean };
+export type RegistrationState = { capacity: number | null; confirmedCount: number; waitingCount: number; registration: Registration | null; requiresApproval?: boolean; ticketSale?: boolean; ticketSalesPaused?: boolean };
 type RequestStatus = Extract<RegistrationStatus, "PENDING" | "APPROVED" | "REJECTED">;
 const requestStatusOf = (status: RegistrationStatus | undefined): RequestStatus | null => status === "PENDING" || status === "APPROVED" || status === "REJECTED" ? status : null;
 type ApiError = { message?: string };
@@ -59,12 +59,15 @@ export const approvalPrivacyNotice = "Ao pedir para participar, seu nome e e-mai
 /** One-line version for the fixed bar on phones (next to the confirm/request button), followed by "Saiba mais". */
 export const stickyPrivacyNotice = "Nome e e-mail ficam visíveis à organização.";
 
-type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** Share message built on the server (lib/shareText). Drawers/modals may omit it and keep the generic text. */ shareText?: string; /** Event name used as the share title. */ shareTitle?: string; /** "Campinas, SP" (eventCity of the address): offered once in the weekend-digest invite after saving or confirming. */ city?: string | null };
+/** What the drawer reads to pick its footer (lib/eventDrawerCase): which event, and whether the registration answer arrived. */
+export type RegistrationSnapshot = { eventId: string; phase: "loading" | "error" | "ready"; data: RegistrationState | null };
+
+type EventPublicActionsProps = { eventId: string; ticketUrl?: string; eventStatus?: string; isFree?: boolean; priceLabel?: string; googleCalendarUrl?: string | null; /** Fixed mobile CTA bar for the full event page; pass false inside drawers or overlays. */ stickyBar?: boolean; /** Set when EventMap sells this event's tickets (Pix): replaces the free registration with the checkout. */ ticketSale?: { priceCents: number }; /** Resolved on the server by the event page, so participation actions never flash for the organizer. */ viewerIsOwner?: boolean; /** For client-only surfaces: compared with the session user once it loads. */ ownerId?: string | null; /** Share message built on the server (lib/shareText). Drawers/modals may omit it and keep the generic text. */ shareText?: string; /** Event name used as the share title. */ shareTitle?: string; /** Drawer only: its footer already offers the purchase, so the body hides its own buy link (EventMap checkout or the paid external link). */ hideTicketCta?: boolean; /** Drawer only: the event already happened, so no registration or purchase is offered (the status may still say PUBLISHED). */ participationClosed?: boolean; /** Drawer only: receives every registration answer, tagged with its event. */ onRegistration?: (snapshot: RegistrationSnapshot) => void; /** "Campinas, SP" (eventCity of the address): offered once in the weekend-digest invite after saving or confirming. */ city?: string | null };
 
 const FALLBACK_SHARE_TITLE = "Evento no EventMap";
-const trackEngagement = (eventId: string, payload: { action: "view" | "ticket" | "share"; ref?: VisitRef }) => { void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true }).catch(() => undefined); };
+export const trackEngagement = (eventId: string, payload: { action: "view" | "ticket" | "share"; ref?: VisitRef }) => { void fetch('/api/event-engagement/' + encodeURIComponent(eventId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive: true }).catch(() => undefined); };
 
-export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, shareText, shareTitle, city }: EventPublicActionsProps) {
+export default function EventPublicActions({ eventId, ticketUrl, eventStatus, isFree, priceLabel, googleCalendarUrl, stickyBar = true, ticketSale, viewerIsOwner, ownerId, shareText, shareTitle, city, hideTicketCta = false, participationClosed = false, onRegistration }: EventPublicActionsProps) {
   const { status, data: session } = useSession();
   const socketConnected = useSocketStatus();
   const isOwner = viewerIsOwner ?? (status === "authenticated" && Boolean(ownerId) && session?.user?.id === ownerId);
@@ -90,6 +93,8 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
   const panelRef = useRef<HTMLDivElement>(null);
   // Latest applied state and read order: an answer older than the last confirmed action is dropped.
   const registrationRef = useRef<RegistrationState | null>(null);
+  // Event the shown registration belongs to: when eventId changes, the previous answer is never reported as the new one.
+  const registrationEvent = useRef<string | null>(null);
   const changingRegistration = useRef(false);
   const registrationRead = useRef(0);
   const registrationApplied = useRef(0);
@@ -151,7 +156,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
         if (!response.ok) throw new Error("Não foi possível consultar as vagas.");
         return response.json() as Promise<RegistrationState>;
       })
-      .then((result) => { if (read < registrationApplied.current) return; registrationApplied.current = read; registrationRef.current = result; setRegistration(result); setRegistrationError(""); })
+      .then((result) => { if (read < registrationApplied.current) return; registrationApplied.current = read; registrationRef.current = result; registrationEvent.current = eventId; setRegistration(result); setRegistrationError(""); })
       .catch(() => { if (!controller.signal.aborted) setRegistrationError("Não foi possível consultar as vagas. Tente atualizar a página."); })
       .finally(() => { if (!controller.signal.aborted) setRegistrationLoading(false); });
     return () => controller.abort();
@@ -168,6 +173,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     const previous = registrationRef.current;
     if (previous && registrationSnapshot(previous) === registrationSnapshot(next)) return;
     registrationRef.current = next;
+    registrationEvent.current = eventId;
     setRegistration(next);
     if (!previous) return;
     setTicketRefresh(value => value + 1);
@@ -189,6 +195,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       const next = latest?.ok ? await latest.json().catch(() => null) as RegistrationState | null : null;
       if (!next) throw new Error("Inscrição alterada. Atualize a página para conferir o estado.");
       registrationRef.current = next;
+      registrationEvent.current = eventId;
       setRegistration(next);
       setTicketRefresh(value => value + 1);
       const outcome = registrationOutcome(method, previousStatus, next.registration?.status, wasRequest);
@@ -243,7 +250,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
   const loginHref = `/login?callbackUrl=${encodeURIComponent(`/eventos/${eventId}`)}`;
   const hasExternalTickets = Boolean(ticketUrl && /^https?:\/\//i.test(ticketUrl));
   const trackTicket = () => { if (hasMetricConsent()) trackEngagement(eventId, { action: "ticket" }); };
-  const registrationOpen = eventStatus !== "CANCELLED" && eventStatus !== "ENDED";
+  const registrationOpen = !participationClosed && eventStatus !== "CANCELLED" && eventStatus !== "ENDED";
   // Visitors only need seat counters; signed-in people also get socket signals, so polling is just a fallback.
   useRegistrationLive({ refresh: refreshRegistrationLive, intervalMs: status !== "authenticated" ? 60000 : socketConnected ? 20000 : 15000, enabled: showParticipation && registrationOpen && status !== "loading" });
   const activeRegistration = registration?.registration && registration.registration.status !== "CANCELLED" ? registration.registration : null;
@@ -301,6 +308,11 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       : registrationOpen && hasExternalTickets
         ? <a href={ticketUrl} target="_blank" rel="noopener noreferrer" onClick={trackTicket} className={`${button} shrink-0 border-primary bg-primary text-primary-foreground`}>Ver acesso ↗<span className="sr-only"> no site do organizador (abre em nova aba)</span></a>
         : null;
+  useEffect(() => {
+    if (!onRegistration) return;
+    const current = registrationEvent.current === eventId ? registration : null;
+    onRegistration({ eventId, phase: registrationLoading ? "loading" : current ? "ready" : registrationError ? "error" : "loading", data: registrationLoading ? null : current });
+  }, [onRegistration, eventId, registration, registrationLoading, registrationError]);
   const showStickyBar = showParticipation && stickyBar && panelOutOfView && (Boolean(stickyAction) || Boolean(activeRegistration && registrationOpen));
   useEffect(() => {
     // The global footer reads this variable to stay clear of the fixed bar (mobile only, see ClientProviders).
@@ -311,10 +323,10 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
   }, [showStickyBar]);
   return <div ref={panelRef} className="space-y-3">
     {showParticipation && ticketSale && registrationOpen && <TicketPurchase eventId={eventId} priceCents={ticketSale.priceCents} approval={ticketApproval} refreshKey={ticketRefresh} />}
-    {showParticipation && sellsElsewhere && registrationOpen && <Link href={`/eventos/${encodeURIComponent(eventId)}#ticket-title`} className={`${button} w-full border-primary bg-primary text-primary-foreground hover:bg-primary/90`}><TicketCheck aria-hidden="true" className="h-4 w-4" />{activeRegistration && !requestStatus ? "Ver meu ingresso" : requiresApproval && requestStatus !== "APPROVED" ? requestStatus ? "Ver meu pedido" : "Pedir para participar" : `Comprar ingresso${priceLabel ? ` · ${priceLabel}` : ""}`}</Link>}
+    {showParticipation && sellsElsewhere && registrationOpen && !hideTicketCta && <Link href={`/eventos/${encodeURIComponent(eventId)}#ticket-title`} className={`${button} w-full border-primary bg-primary text-primary-foreground hover:bg-primary/90`}><TicketCheck aria-hidden="true" className="h-4 w-4" />{activeRegistration && !requestStatus ? "Ver meu ingresso" : requiresApproval && requestStatus !== "APPROVED" ? requestStatus ? "Ver meu pedido" : "Pedir para participar" : `Comprar ingresso${priceLabel ? ` · ${priceLabel}` : ""}`}</Link>}
     {showParticipation && salesPaused && registrationOpen && !activeRegistration && <p role="status" className="flex items-start gap-2 rounded-2xl border bg-muted/30 p-4 text-sm leading-6"><TicketCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />As vendas deste evento estão pausadas no momento.</p>}
     {ownershipPending && <p role="status" className="rounded-[18px] border bg-muted/30 p-4 text-sm text-muted-foreground">Carregando opções do evento...</p>}
-    {showParticipation && !ticketSale && !sellsElsewhere && !salesPaused && eventStatus !== "CANCELLED" && eventStatus !== "ENDED" && <section aria-labelledby="registration-title" className="rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:p-5">
+    {showParticipation && !ticketSale && !sellsElsewhere && !salesPaused && eventStatus !== "CANCELLED" && eventStatus !== "ENDED" && !participationClosed && <section aria-labelledby="registration-title" className="rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:p-5">
       <div className="flex items-start gap-3"><Users aria-hidden="true" className="mt-0.5 h-5 w-5 text-brand" /><div><h2 id="registration-title" className="font-semibold">Participar deste evento</h2><p className="mt-1 text-sm text-muted-foreground">{requiresApproval ? `A organização aprova cada participante. Peça para participar e acompanhe a resposta aqui.${hasExternalTickets && !isFree ? " A compra e as regras do ingresso ficam no site do organizador." : ""}` : isFree ? "Inscrição gratuita pelo EventMap. Confirme sua presença e acompanhe sua inscrição aqui." : hasExternalTickets ? "Confirme sua presença no EventMap. A compra e as regras do ingresso ficam no site do organizador; esta confirmação não substitui o ingresso." : "Confirme sua presença no EventMap. Consulte as informações do organizador sobre ingresso e acesso."}</p></div></div>
       {registrationLoading ? <p role="status" className="mt-4 text-sm text-muted-foreground">Consultando vagas...</p> : registrationError && !registration ? <p role="alert" className="mt-4 text-sm text-destructive">{registrationError}</p> : registration && <div className="mt-4 space-y-3">
         <p className="text-sm text-muted-foreground">{registration.confirmedCount} {registration.confirmedCount === 1 ? "presença confirmada" : "presenças confirmadas"}{registration.capacity !== null ? ` de ${registration.capacity} ${registration.capacity === 1 ? "vaga" : "vagas"}` : ""}{registration.waitingCount > 0 ? ` · ${registration.waitingCount} na lista de espera` : ""}</p>
@@ -333,7 +345,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       <button type="button" onClick={shareOnWhatsApp} className={`${button} hidden sm:inline-flex`}><MessageCircle className="h-4 w-4" aria-hidden="true" />WhatsApp<span className="sr-only"> (abre em nova aba)</span></button>
       <a className={tile} href={'/api/event-calendar/' + encodeURIComponent(eventId)}><CalendarPlus className="h-4 w-4" aria-hidden="true" /><span className="sm:hidden">Calendário<span className="sr-only"> (arquivo .ics)</span></span><span className="hidden sm:inline">Adicionar ao calendário (.ics)</span></a>
       {googleCalendarUrl && <a className={tile} href={googleCalendarUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /><span aria-hidden="true"><span className="sm:hidden">Google</span><span className="hidden sm:inline">Google Agenda</span></span><span className="sr-only">Google Agenda (abre em nova aba)</span></a>}
-      {showParticipation && ticketUrl && /^https?:\/\//i.test(ticketUrl) && <a className={`${button} order-first basis-full bg-primary text-primary-foreground sm:order-none sm:basis-auto ${bodyAction}`} href={ticketUrl} target="_blank" rel="noopener noreferrer" onClick={trackTicket}>{isFree ? "Consultar acesso no site do organizador ↗" : "Comprar ingresso no site do organizador ↗"}</a>}
+      {showParticipation && ticketUrl && /^https?:\/\//i.test(ticketUrl) && !participationClosed && !(hideTicketCta && !isFree) && <a className={`${button} order-first basis-full bg-primary text-primary-foreground sm:order-none sm:basis-auto ${bodyAction}`} href={ticketUrl} target="_blank" rel="noopener noreferrer" onClick={trackTicket}>{isFree ? "Consultar acesso no site do organizador ↗" : "Comprar ingresso no site do organizador ↗"}</a>}
     </div>
     {saved && <label className="flex flex-wrap items-center gap-3 text-sm">Lembrete na plataforma<select aria-label="Quando receber o lembrete" className="min-h-11 rounded-2xl border bg-card px-3" disabled={pending} value={reminder ?? "none"} onChange={e => { const minutes = e.target.value === "none" ? null : Number(e.target.value); startTransition(async () => { try { const result = await setEventReminder(eventId, minutes); notify(result.message, result.success ? "success" : "error"); if (result.success) setReminder(minutes); } catch { notify("Não foi possível configurar o lembrete.", "error"); } }); }}><option value="none">Sem lembrete</option><option value="60">1 hora antes</option><option value="1440">1 dia antes</option></select><span className="text-xs text-muted-foreground">Acompanhe os avisos ao acessar o site.</span></label>}
     {status === "authenticated" && !isOwner && eventStatus === "PUBLISHED" && <div className="pt-2"><button type="button" aria-expanded={reportOpen} onClick={() => setReportOpen((open) => !open)} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><Flag className="h-4 w-4" />Denunciar informações do evento</button>
