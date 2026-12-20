@@ -166,6 +166,13 @@ check("header: bell for logged users, organizers link for guests/BASIC, 44px tar
   assert.match(css, /\.organizers \{[^}]*min-height:44px/);
   assert.match(css, /\.menu,\.search \{[^}]*width:44px; height:44px/);
 });
+check("header: centered nav is never covered by the right-hand actions", () => {
+  const css = read("components/MyComponents/SiteHeader.module.css");
+  assert.match(css, /^\.inner \{[^}]*grid-template-columns:minmax\(max-content,1fr\) auto minmax\(max-content,1fr\);/m, "side columns never shrink below their content");
+  assert.match(css, /^\.navigation a \{[^}]*white-space:nowrap/m, "nav labels stay on one line");
+  assert.match(css, /@media\(max-width:1279px\) \{ \.organizers \{ display:none; \} \}/, "the full row only fits everyone from 1280px");
+  assert.ok(css.indexOf("@media(max-width:1279px) { .organizers") > css.indexOf("\n.organizers {"), "hiding rule comes after the base rule so it wins");
+});
 
 // 5. Event page conversion.
 check("Google Agenda link is computed locally and skips invalid or cancelled events", () => {
