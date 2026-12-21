@@ -7,7 +7,7 @@ type EventDateCardProps = { eventId: string; schedule: EventSchedule; texts: Sch
 
 /** Calendar block, weekday and time. Texts come from lib/eventDetail, in the event's own timezone. */
 export function EventDateCard({ eventId, schedule, texts, calendar, googleCalendarUrl }: EventDateCardProps) {
-  return <div className={`${detailCard} flex flex-col justify-between`} data-detail-card="data">
+  return <div className={detailCard} data-detail-card="data">
     <div className="flex items-center gap-4">
       {texts && <span aria-hidden="true" className="w-16 shrink-0 overflow-hidden rounded-[14px] bg-background text-center shadow-[0_1px_2px_rgb(16_21_31/0.12)]">
         <span className="block bg-cta py-1 text-xs font-bold leading-4 tracking-[0.06em] text-cta-foreground">{texts.month}</span>
