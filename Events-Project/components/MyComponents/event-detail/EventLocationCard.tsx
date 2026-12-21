@@ -1,10 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { Copy, Map as MapIcon, Navigation } from "lucide-react";
 import { toast } from "react-toastify";
 import { useGoogleMaps } from "@/components/MyComponents/GoogleMapsLoader";
 import { detailCard, detailPill } from "./surface";
+
+const EventLocationMap = dynamic(() => import("./EventLocationMap"), { ssr: false });
 
 type EventLocationCardProps = { address: string; name: string; rest: string; lat?: number | null; lng?: number | null; children?: ReactNode };
 
@@ -18,10 +21,15 @@ function MapSketch() {
 }
 
 export function EventLocationCard({ address, name, rest, lat, lng, children }: EventLocationCardProps) {
-  const { enabled } = useGoogleMaps();
+  const { enabled, configured, isLoaded, error, requestEventMap } = useGoogleMaps();
   const [asked, setAsked] = useState(false);
   const showMap = asked || enabled;
-  const point = typeof lat === "number" && typeof lng === "number" && (lat !== 0 || lng !== 0) ? `${lat},${lng}` : address;
+  const coords = typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+  const point = coords ? `${coords.lat},${coords.lng}` : address;
+  // Styled map through the SDK the main map uses; the plain Google embed stays as the fallback (no key, no coordinates or load error).
+  const sdkMap = showMap && coords !== null && configured && !error;
+  const sdkPending = sdkMap && !isLoaded;
+  function askForMap() { setAsked(true); requestEventMap(); }
   async function copyAddress() {
     try { await navigator.clipboard.writeText(address); toast("Endereço copiado", { type: "success", toastId: "event-address" }); }
     catch { toast("Não foi possível copiar. Selecione o endereço na tela.", { type: "error", toastId: "event-address" }); }
@@ -32,12 +40,16 @@ export function EventLocationCard({ address, name, rest, lat, lng, children }: E
     {/* Desktop: map beside the actions, so this card ends level with date + price. */}
     <div className="flex flex-1 flex-col lg:mt-4 lg:flex-row lg:gap-3">
       <div className="relative min-h-[128px] flex-1 max-lg:mt-4 overflow-hidden rounded-[14px] bg-background">
-        {showMap
+        {sdkMap && isLoaded && coords
+          ? <EventLocationMap lat={coords.lat} lng={coords.lng} name={name} />
+          : showMap && !sdkMap
           ? <iframe title={`Mapa: ${name}`} src={`https://www.google.com/maps?q=${encodeURIComponent(point)}&z=15&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" className="absolute inset-0 h-full min-h-[200px] w-full lg:min-h-0 border-0" />
           : <>
             <MapSketch />
             <svg aria-hidden="true" viewBox="0 0 32 40" className="absolute left-1/2 top-[14px] h-11 w-9 -translate-x-1/2 drop-shadow-[0_4px_6px_rgb(0_0_0/0.35)]"><path d="M16 1C7.7 1 1 7.6 1 15.7 1 26.6 16 39 16 39s15-12.4 15-23.3C31 7.6 24.3 1 16 1Z" className="fill-cta stroke-cta-foreground" strokeWidth="1.5" /><circle cx="16" cy="15.5" r="5.5" className="fill-cta-foreground" /></svg>
-            <button type="button" onClick={() => setAsked(true)} className={`${detailPill} absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap`}><MapIcon aria-hidden="true" className="h-4 w-4" />Ver mapa<span className="sr-only"> do Google aqui na página</span></button>
+            {sdkPending
+              ? <span role="status" className={`${detailPill} pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap`}><MapIcon aria-hidden="true" className="h-4 w-4" />Carregando mapa…</span>
+              : <button type="button" onClick={askForMap} className={`${detailPill} absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap`}><MapIcon aria-hidden="true" className="h-4 w-4" />Ver mapa<span className="sr-only"> do Google aqui na página</span></button>}
           </>}
         {showMap && <span aria-hidden="true" className="block h-[200px] lg:h-[168px]" />}
       </div>
