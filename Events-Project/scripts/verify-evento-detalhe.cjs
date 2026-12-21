@@ -13,7 +13,7 @@ function load(file, dependencies = {}) {
 const time = load("lib/eventTime.ts");
 const drawer = load("lib/eventDrawerCase.ts", { "@/lib/eventTime": time });
 const detail = load("lib/eventDetail.ts", { "@/lib/eventTime": time, "@/lib/eventDrawerCase": drawer });
-const { countdownLabel, scheduleTexts, timezoneNote, splitAddress, placeLine, categoryChip, bannerSource } = detail;
+const { countdownLabel, scheduleTexts, timezoneNote, splitAddress, placeLine, categoryChip, bannerSource, peopleLabel } = detail;
 
 // Réveillon: 31/12 21:00 to 01/01 02:30 in Brasília (UTC-3).
 const nye = { dataInicio: "2026-12-31", dataFim: "2027-01-01", startTime: "21:00", endTime: "02:30", timezone: "America/Sao_Paulo" };
@@ -82,5 +82,17 @@ assert.equal(categoryChip(""), null);
 
 // Banner: never hands next/image a source that would break the page.
 for (const [source, expected] of [["/uploads/a.jpg", "/uploads/a.jpg"], [" https://images.sympla.com.br/a.jpg ", "https://images.sympla.com.br/a.jpg"], ["//evil.com/a.jpg", null], ["a.jpg", null], ["javascript:alert(1)", null], ["https://user:pass@x.com/a.jpg", null], ["", null], [null, null]]) assert.equal(bannerSource(source), expected, String(source));
+
+// Who is going: the count already includes the visitor.
+for (const [confirmed, going, expected] of [[0, false, null], [1, false, "1 confirmado"], [87, false, "87 confirmados"], [88, true, "Você e mais 87 pessoas confirmadas"], [2, true, "Você e mais 1 pessoa confirmada"], [1, true, "Você confirmou presença"], [0, true, "Você confirmou presença"]]) assert.equal(peopleLabel(confirmed, going), expected, `${confirmed} ${going}`);
+
+// Program: only complete rows, in order, in the event's timezone, with the day when it is not the first one.
+const { programItems } = load("lib/eventProgram.ts", { "@/lib/prisma": { default: {} }, "@/lib/eventDetail": detail, "@/lib/community/json": load("lib/community/json.ts") });
+assert.deepEqual(programItems([
+  { id: "late", data: { title: "Queima de fogos", startsAt: "2027-01-01T03:00:00.000Z", status: "UPCOMING" } },
+  { id: "first", data: { title: "DJ de abertura", startsAt: "2027-01-01T00:30:00.000Z", status: "LIVE" } },
+  { id: "untitled", data: { title: " ", startsAt: "2027-01-01T00:30:00.000Z" } },
+  { id: "undated", data: { title: "Sem hora" } },
+], "2026-12-31", "America/Sao_Paulo").map(item => [item.id, item.when, item.status]), [["first", "21:30", "LIVE"], ["late", "sex, 1 de jan · 00:00", "UPCOMING"]]);
 
 console.log("verify-evento-detalhe: ok");

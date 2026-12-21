@@ -20,7 +20,7 @@ export function EventHero({ name, banner }: EventHeroProps) {
   const check = (image: HTMLImageElement | null) => { if (image?.complete && image.naturalWidth === 0 && candidate) setFailed(candidate); };
   return <section aria-label="Imagem e atalhos do evento" data-event-hero className={`relative isolate -mx-4 overflow-hidden sm:-mx-6 lg:-mx-10 ${source ? "h-[clamp(272px,72vw,340px)] sm:h-[400px] lg:h-[440px]" : "h-[76px]"}`}>
     {source && <div className="absolute inset-0">
-      <Image src={source} alt="" aria-hidden="true" fill sizes="96px" quality={40} unoptimized={external} className="pointer-events-none scale-110 object-cover blur-[28px] brightness-50" />
+      <Image src={source} alt="" aria-hidden="true" fill sizes="96px" unoptimized={external} className="pointer-events-none scale-110 object-cover blur-[28px] brightness-50" />
       <div className="absolute inset-x-4 bottom-5 top-[68px] flex items-center justify-center sm:inset-x-6 sm:bottom-8 lg:inset-x-44 lg:top-8">
         <Image ref={check} src={source} alt={`Imagem de divulgação: ${name}`} width={1200} height={675} priority sizes="(min-width: 1024px) 960px, 100vw" unoptimized={external} onError={() => setFailed(candidate)} className="h-auto max-h-full w-auto max-w-full rounded-[18px] shadow-[0_18px_44px_-14px_rgb(0_0_0/0.75)]" />
       </div>

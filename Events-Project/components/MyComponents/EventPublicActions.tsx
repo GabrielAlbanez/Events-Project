@@ -11,6 +11,7 @@ import TicketPurchase, { type TicketApproval } from "./tickets/TicketPurchase";
 import EventPeoplePreview from "./EventPeoplePreview";
 import { useEventDetail } from "./event-detail/EventDetailProvider";
 import { heroControl } from "./event-detail/heroControl";
+import { EventPeople } from "./event-detail/EventPeople";
 import { inviteToDigest } from "./DigestInvite";
 import { hasMetricConsent, METRIC_CONSENT_EVENT } from "@/lib/metricConsent";
 import { RegistrationStatusBadge, type RegistrationStatus } from "@/components/ui/status-badge";
@@ -332,8 +333,11 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       : <Link href={loginHref} aria-label="Entrar para salvar" className={heroControl}><Bookmark aria-hidden="true" className="h-5 w-5" /></Link>}
     <button type="button" aria-label="Compartilhar evento" onClick={() => void share()} className={heroControl}><Share2 aria-hidden="true" className="h-5 w-5" /></button>
   </>, detail.slots.hero);
+  const goingStatus = activeRegistration?.status === "CONFIRMED" || activeRegistration?.status === "CHECKED_IN";
+  const pagePeople = detail?.slots.people && eventStatus !== "CANCELLED" && createPortal(<EventPeople confirmed={registration?.confirmedCount ?? 0} going={goingStatus} viewer={{ name: session?.user?.name || "Você", image: session?.user?.image ?? null }}>{eventStatus === "PUBLISHED" && <EventPeoplePreview eventId={eventId} />}</EventPeople>, detail.slots.people);
   return <div ref={panelRef} className="space-y-3">
     {pageShortcuts}
+    {pagePeople}
     {showParticipation && ticketSale && registrationOpen && <TicketPurchase eventId={eventId} priceCents={ticketSale.priceCents} approval={ticketApproval} refreshKey={ticketRefresh} />}
     {showParticipation && sellsElsewhere && registrationOpen && !hideTicketCta && <Link href={`/eventos/${encodeURIComponent(eventId)}#ticket-title`} className={`${button} w-full border-primary bg-primary text-primary-foreground hover:bg-primary/90`}><TicketCheck aria-hidden="true" className="h-4 w-4" />{activeRegistration && !requestStatus ? "Ver meu ingresso" : requiresApproval && requestStatus !== "APPROVED" ? requestStatus ? "Ver meu pedido" : "Pedir para participar" : `Comprar ingresso${priceLabel ? ` · ${priceLabel}` : ""}`}</Link>}
     {showParticipation && salesPaused && registrationOpen && !activeRegistration && <p role="status" className="flex items-start gap-2 rounded-2xl border bg-muted/30 p-4 text-sm leading-6"><TicketCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />As vendas deste evento estão pausadas no momento.</p>}
@@ -350,7 +354,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       </div>}
       {registrationError && registration && <p role="alert" className="mt-3 text-sm text-destructive">{registrationError}</p>}
     </section>}
-    {eventStatus === "PUBLISHED" && <EventPeoplePreview eventId={eventId} />}
+    {!detail && eventStatus === "PUBLISHED" && <EventPeoplePreview eventId={eventId} />}
     <div className="flex flex-wrap gap-2">
       {!detail && <>{status === "authenticated" ? <button type="button" disabled={pending} aria-pressed={saved} className={tile} onClick={toggleSave}><PopIcon pulse={savePulse}><Bookmark className={saved ? "h-4 w-4 fill-current" : "h-4 w-4"} /></PopIcon><span className="sm:hidden">{saved ? "Salvo" : "Salvar"}</span><span className="hidden sm:inline">{saved ? "Salvo na minha agenda" : "Salvar evento"}</span></button> : <Link className={tile} href={loginHref}><Bookmark className="h-4 w-4 sm:hidden" aria-hidden="true" /><span className="sm:hidden">Salvar<span className="sr-only"> (entrar na conta)</span></span><span className="hidden sm:inline">Entrar para salvar</span></Link>}
       <button type="button" onClick={() => void share()} className={tile}><Share2 className="h-4 w-4" aria-hidden="true" />Compartilhar</button></>}

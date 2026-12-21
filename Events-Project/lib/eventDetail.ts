@@ -153,3 +153,10 @@ export function bannerSource(banner: string | null | undefined): string | null {
 }
 /** External banner hosts are not in the next/image allowlist (next.config): they are served as they are. */
 export const isExternalImage = (source: string): boolean => /^https?:\/\//i.test(source);
+
+/** "Você e mais 87 pessoas confirmadas", or "87 confirmados" for who is not registered. The count includes the visitor. */
+export function peopleLabel(confirmed: number, going: boolean): string | null {
+  if (!going) return confirmed > 0 ? `${confirmed} ${confirmed === 1 ? "confirmado" : "confirmados"}` : null;
+  const others = Math.max(0, confirmed - 1);
+  return others === 0 ? "Você confirmou presença" : `Você e mais ${others} ${others === 1 ? "pessoa confirmada" : "pessoas confirmadas"}`;
+}
