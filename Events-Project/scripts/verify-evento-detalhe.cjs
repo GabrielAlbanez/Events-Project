@@ -167,4 +167,7 @@ const actions = fs.readFileSync("components/MyComponents/EventPublicActions.tsx"
 assert.match(actions, /\(detail \? <div className=\{detailPass\}><CheckInPass [^>]+\/><\/div> : <CheckInPass [^>]+\/>\)/, "no extra wrapper elsewhere");
 assert.match(actions, /const privacyLink = detail \? "font-medium text-foreground [^"]+" : "font-medium text-brand underline-offset-4 hover:underline";/);
 
+// Salvar: the sign-in link only for who is known to be signed out, never while the session loads.
+assert.match(actions, /status === "unauthenticated"\s+\? <Link href=\{loginHref\} aria-label="Entrar para salvar" className=\{heroControl\}>/);
+
 console.log("verify-evento-detalhe: ok");

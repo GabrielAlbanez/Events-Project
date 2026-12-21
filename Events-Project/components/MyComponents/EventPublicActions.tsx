@@ -344,9 +344,10 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     return () => { rootStyle.removeProperty("--event-cta-space"); };
   }, [showStickyBar]);
   const pageShortcuts = detail?.slots.hero && createPortal(<>
-    {status === "authenticated"
-      ? <button type="button" disabled={pending} aria-pressed={saved} aria-label={saved ? "Salvo na minha agenda" : "Salvar evento"} onClick={toggleSave} className={heroControl}><PopIcon pulse={savePulse}><Bookmark aria-hidden="true" className={saved ? "h-5 w-5 fill-current" : "h-5 w-5"} /></PopIcon></button>
-      : <Link href={loginHref} aria-label="Entrar para salvar" className={heroControl}><Bookmark aria-hidden="true" className="h-5 w-5" /></Link>}
+    {/* While the session loads it is the same button, still without an action: a signed-in person never sees the sign-in link. */}
+    {status === "unauthenticated"
+      ? <Link href={loginHref} aria-label="Entrar para salvar" className={heroControl}><Bookmark aria-hidden="true" className="h-5 w-5" /></Link>
+      : <button type="button" disabled={pending} aria-disabled={status === "loading" || undefined} aria-pressed={saved} aria-label={saved ? "Salvo na minha agenda" : "Salvar evento"} onClick={status === "authenticated" ? toggleSave : undefined} className={heroControl}><PopIcon pulse={savePulse}><Bookmark aria-hidden="true" className={saved ? "h-5 w-5 fill-current" : "h-5 w-5"} /></PopIcon></button>}
     <button type="button" aria-label="Compartilhar evento" onClick={() => void share()} className={heroControl}><Share2 aria-hidden="true" className="h-5 w-5" /></button>
   </>, detail.slots.hero);
   const compactShare = detail?.slots.compact && createPortal(<button type="button" aria-label="Compartilhar evento" onClick={() => void share()} className={heroControl}><Share2 aria-hidden="true" className="h-5 w-5" /></button>, detail.slots.compact);
