@@ -86,7 +86,9 @@ assert.match(hero, /max-h-full w-auto max-w-full rounded-\[18px\]/);
 assert.equal((hero.match(/sizes="/g) || []).length, 2, "both images declare sizes");
 assert.match(hero, /<Link href="\/EventsCreated"/);
 assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-10"/);
-assert.match(page, /<h1 id="event-title" className="em-title mt-2 break-words sm:mt-3">/);
+assert.match(page, /<h1 id="event-title" className="em-title break-words font-extrabold">/);
+assert.match(page, /const category = categoryChip\(event\.category\);/, "Outros never becomes a chip");
+assert.match(page, /const countdown = event\.status === "PUBLISHED" \? countdownLabel\(schedule, now\) : null;/);
 
 // The note must hold for every status, including ENDED, where "Participar deste evento" is not rendered.
 assert.match(page, /data-source-same-link className="[^"]*sm:hidden">A página oficial é o link do organizador nas ações acima\.<\/p>/);
