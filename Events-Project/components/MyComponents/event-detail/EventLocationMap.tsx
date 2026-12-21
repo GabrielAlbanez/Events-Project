@@ -10,6 +10,8 @@ type EventLocationMapProps = { lat: number; lng: number; name: string };
 /** Lime pin of the site, the same shape as the selected pin on the main map; Google anchors it at the tip. */
 const PIN_ICON = createEventMarkerIcon("#C7F34A", "#10151F", 36, 46);
 const containerStyle = { width: "100%", height: "100%" } as const;
+/** Shops, hospitals and other places stay out so the event pin is the only marker in the card. */
+const QUIET_POI: google.maps.MapTypeStyle = { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] };
 
 /**
  * Map of the event page location card, drawn with the SDK the main map already loads.
@@ -26,11 +28,11 @@ export default function EventLocationMap({ lat, lng, name }: EventLocationMapPro
     clickableIcons: false,
     gestureHandling: "cooperative",
     backgroundColor: dark ? "#141820" : "#F3F5F4",
-    styles: dark ? DARK_MAP_STYLE : LIGHT_MAP_STYLE,
+    styles: [...(dark ? DARK_MAP_STYLE : LIGHT_MAP_STYLE), QUIET_POI],
   }), [dark]);
   return <div role="region" aria-label={`Mapa: ${name}`} className="absolute inset-0">
     <GoogleMap mapContainerStyle={containerStyle} center={center} zoom={15} options={options}>
-      <Marker position={center} icon={PIN_ICON} title={name} clickable={false} />
+      <Marker position={center} icon={PIN_ICON} title={name} clickable={false} options={{ optimized: true }} />
     </GoogleMap>
   </div>;
 }
