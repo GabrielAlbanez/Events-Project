@@ -170,4 +170,6 @@ assert.match(actions, /const privacyLink = detail \? "font-medium text-foregroun
 // Salvar: the sign-in link only for who is known to be signed out, never while the session loads.
 assert.match(actions, /status === "unauthenticated"\s+\? <Link href=\{loginHref\} aria-label="Entrar para salvar" className=\{heroControl\}>/);
 
+assert.match(hero, /useTransform\(scrollY, \[0, 100\], animated \? \[0, 1\] : \[0, 0\]\)/, "still fade over the base of the image during the parallax");
+
 console.log("verify-evento-detalhe: ok");

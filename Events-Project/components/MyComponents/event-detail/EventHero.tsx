@@ -39,6 +39,8 @@ export function EventHero({ name, banner, summary }: EventHeroProps) {
   // null while the preference is unknown: still until there is a clear "no reduction".
   const animated = useReducedMotion() === false;
   const y = useTransform(scrollY, value => animated ? value * PARALLAX : 0);
+  // The image slides past its own fade: a second one, which does not move, comes in with the scroll and keeps the base soft.
+  const baseFade = useTransform(scrollY, [0, 100], animated ? [0, 1] : [0, 0]);
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     const hero = heroRef.current;
@@ -71,6 +73,7 @@ export function EventHero({ name, banner, summary }: EventHeroProps) {
         <Image ref={check} src={source} alt={`Imagem de divulgação: ${name}`} width={1200} height={675} priority sizes="(min-width: 1024px) 960px, 100vw" unoptimized={external} onError={() => setFailed(candidate)} className="h-auto max-h-full w-auto max-w-full rounded-[18px] shadow-[0_18px_44px_-14px_rgb(0_0_0/0.75)]" />
       </div>
     </m.div>}
+    {source && <m.div aria-hidden="true" style={{ opacity: baseFade }} className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-background to-transparent sm:h-28" />}
     <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-background to-transparent" />
     <div className="absolute inset-x-0 top-0 mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pt-3 sm:px-6 lg:pt-4 min-[1200px]:px-0">
       <Link href="/EventsCreated" className={`${heroControl} px-4`}><ArrowLeft aria-hidden="true" className="h-4 w-4" />Agenda</Link>
