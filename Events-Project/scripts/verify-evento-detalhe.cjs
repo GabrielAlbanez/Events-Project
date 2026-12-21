@@ -95,4 +95,62 @@ assert.deepEqual(programItems([
   { id: "undated", data: { title: "Sem hora" } },
 ], "2026-12-31", "America/Sao_Paulo").map(item => [item.id, item.when, item.status]), [["first", "21:30", "LIVE"], ["late", "sex, 1 de jan · 00:00", "UPCOMING"]]);
 
+// Fixed bar, one row per state: [title, note, action label, action kind, style, small link].
+const { footerView } = load("lib/eventFooter.ts");
+const reg = (data = {}) => ({ phase: "ready", data: { status: null, requiresApproval: false, capacity: null, confirmedCount: 0, salesPaused: false, sellsElsewhere: false, ...data } });
+const paid = { status: "PUBLISHED", past: false, registrationClosed: false, isFree: false, priceLabel: "R$ 45,00", external: false, registration: reg(), sale: null };
+const selling = (state, data = {}) => ({ ...paid, registration: reg(data), sale: { phase: "ready", state, price: "R$ 90,00" } });
+const free = (data = {}, more = {}) => ({ ...paid, isFree: true, priceLabel: "Gratuito", registration: reg(data), ...more });
+const ext = (data = {}, more = {}) => ({ ...paid, priceLabel: "Consulte os ingressos", external: true, registration: reg(data), ...more });
+const row = view => view && [view.title, view.note, view.action?.label ?? null, view.action?.kind ?? null, view.action?.style ?? null, view.link?.label ?? null];
+const none = [null, null, null, null];
+const footers = [
+  ["can buy (price with coupon and quantity)", selling("available"), ["R$ 90,00", null, "Garantir ingresso", "ticket", "primary", null]],
+  ["visitor", selling("login"), ["R$ 90,00", null, "Garantir ingresso", "ticket", "primary", null]],
+  ["visitor, organizer approves", selling("login", { requiresApproval: true }), ["R$ 90,00", "A organização aprova cada pessoa", "Pedir para participar", "ticket", "primary", null]],
+  ["approval not asked yet", selling("approval", { requiresApproval: true }), ["R$ 90,00", "A organização aprova cada pessoa", "Pedir para participar", "ticket", "primary", null]],
+  ["request sent", selling("approval", { requiresApproval: true, status: "PENDING" }), ["Pedido enviado", "Aguardando aprovação", "Ver meu pedido", "ticket", "outline", null]],
+  ["request refused", selling("approval", { requiresApproval: true, status: "REJECTED" }), ["Pedido não aprovado", "Decisão da organização", "Ver meu pedido", "ticket", "outline", null]],
+  ["request approved", selling("available", { requiresApproval: true, status: "APPROVED" }), ["R$ 90,00", "Participação aprovada", "Garantir ingresso", "ticket", "primary", null]],
+  ["approved but sold out", selling("sold_out", { requiresApproval: true, status: "APPROVED" }), ["R$ 90,00", "Ingressos esgotados", ...none]],
+  ["Pix started", selling("pending"), ["R$ 90,00", "Pix aguardando pagamento", "Concluir pagamento", "ticket", "primary", null]],
+  ["ticket bought", selling("owned", { status: "CONFIRMED" }), ["Você vai", "Inscrição confirmada", "Ver meu ingresso", "ticket", "primary", null]],
+  ["paid a moment ago, registration not reread yet", selling("owned"), ["Você vai", "Inscrição confirmada", "Ver meu ingresso", "ticket", "primary", null]],
+  ["entered", selling("owned", { status: "CHECKED_IN" }), ["Entrada registrada", "Bom evento!", "Ver meu ingresso", "ticket", "primary", null]],
+  ["sold out", selling("sold_out"), ["R$ 90,00", "Ingressos esgotados", ...none]],
+  ["sales closed", selling("closed"), ["R$ 90,00", "Vendas encerradas", ...none]],
+  ["payments off", selling("unavailable"), ["R$ 90,00", "Venda indisponível agora", ...none]],
+  ["own event", selling("own_event"), null],
+  ["sale loading", { ...paid, sale: { phase: "loading" } }, ["R$ 45,00", null, ...none]],
+  ["sale failed", { ...paid, sale: { phase: "error" } }, ["R$ 45,00", "Não foi possível consultar", "Ver ingressos", "ticket", "outline", null]],
+  ["paused", { ...paid, registration: reg({ salesPaused: true }) }, ["R$ 45,00", "Vendas pausadas", ...none]],
+  ["paused, ticket bought before", { ...paid, registration: reg({ salesPaused: true, status: "CONFIRMED" }) }, ["Você vai", "Inscrição confirmada", "Ver meu ingresso", "wallet", "primary", null]],
+  ["free", free(), ["Gratuito", null, "Confirmar presença", "join", "primary", null]],
+  ["free with seats", free({ capacity: 80, confirmedCount: 79 }), ["Gratuito", "1 vaga restante", "Confirmar presença", "join", "primary", null]],
+  ["free and full", free({ capacity: 10, confirmedCount: 10 }), ["Gratuito", "Vagas esgotadas · lista de espera aberta", "Entrar na lista de espera", "join", "primary", null]],
+  ["free with approval", free({ requiresApproval: true }), ["Gratuito", null, "Pedir para participar", "join", "primary", null]],
+  ["free, registered", free({ status: "CONFIRMED" }), ["Você vai", "Inscrição confirmada", "Ver meu ingresso", "registration", "primary", null]],
+  ["free, entered: the pass is gone", free({ status: "CHECKED_IN" }), ["Entrada registrada", "Bom evento!", "Ver minha inscrição", "registration", "outline", null]],
+  ["free, waiting list", free({ status: "WAITLISTED" }), ["Lista de espera", "Avisaremos se surgir vaga", "Ver minha inscrição", "registration", "outline", null]],
+  ["free, request sent", free({ status: "PENDING" }), ["Pedido enviado", "Aguardando aprovação", "Ver meu pedido", "registration", "outline", null]],
+  ["registration cancelled", free({ status: "CANCELLED" }), ["Gratuito", null, "Confirmar presença", "join", "primary", null]],
+  ["free, already started", free({}, { registrationClosed: true }), ["Gratuito", "Inscrições encerradas", ...none]],
+  ["organizer link, no price (EP Games 2027)", ext(), ["Consulte os ingressos", null, "Confirmar presença", "join", "primary", "Comprar no site oficial ↗"]],
+  ["organizer link, registered", ext({ status: "CONFIRMED" }), ["Você vai", "Inscrição confirmada", "Comprar ingresso ↗", "external", "primary", "Ver minha inscrição"]],
+  ["organizer link, sales paused here", ext({ salesPaused: true }), ["Consulte os ingressos", "Vendas pausadas", "Comprar ingresso ↗", "external", "primary", null]],
+  ["organizer link, already started", ext({}, { registrationClosed: true }), ["Consulte os ingressos", "Inscrições encerradas", "Comprar ingresso ↗", "external", "primary", null]],
+  ["organizer link, seats not read", ext({}, { registration: { phase: "error" } }), ["Consulte os ingressos", null, "Comprar ingresso ↗", "external", "primary", null]],
+  ["free with organizer link, registered", free({ status: "CONFIRMED" }, { external: true }), ["Você vai", "Inscrição confirmada", "Ver acesso ↗", "external", "primary", "Ver minha inscrição"]],
+  ["registration loading", { ...paid, registration: { phase: "loading" } }, ["R$ 45,00", null, ...none]],
+  ["registration failed", { ...paid, registration: { phase: "error" } }, ["R$ 45,00", "Não foi possível consultar as vagas", ...none]],
+  ["sale started after the page opened", { ...paid, registration: reg({ sellsElsewhere: true }) }, null],
+  ["over, was going", { ...selling("closed", { status: "CONFIRMED" }), past: true }, ["Evento encerrado", "Conte como foi", "Avaliar", "feedback", "outline", null]],
+  ["over, was not going", { ...selling("available"), past: true }, null],
+  ["closed by hand before its end: ratings not open yet", free({ status: "CONFIRMED" }, { status: "ENDED" }), null],
+  ["cancelled", { ...selling("owned", { status: "CONFIRMED" }), status: "CANCELLED" }, null],
+];
+for (const [name, input, expected] of footers) assert.deepEqual(row(footerView(input)), expected, name);
+// Buying is offered only when the server would sell.
+for (const [name, input] of footers) if (footerView(input)?.action?.label === "Garantir ingresso") assert.ok(["available", "login"].includes(input.sale.state), name);
+
 console.log("verify-evento-detalhe: ok");

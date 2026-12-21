@@ -12,12 +12,20 @@ const page = read("app/eventos/[id]/page.tsx");
 const actions = read("components/MyComponents/EventPublicActions.tsx");
 const ask = read("components/MyComponents/ai/EventAiAsk.tsx");
 
-// 1. One filled action per screen: body buttons turn outline on phones, only on the event page (drawers keep them filled).
-assert.match(actions, /const bodyAction = stickyBar \? "max-sm:border-primary max-sm:bg-transparent max-sm:text-brand max-sm:hover:bg-primary\/\[0\.06\]" : "";/);
+// 1. One filled action per screen: with the older bar (modals) body buttons turn outline on phones; on the event page the
+// bar leaves when the panel arrives, so both can be lime. No blue call to action there.
+assert.match(actions, /const bodyAction = stickyBar && !detail \? "max-sm:border-primary max-sm:bg-transparent max-sm:text-brand max-sm:hover:bg-primary\/\[0\.06\]" : "";/);
 assert.ok((actions.match(/\$\{bodyAction\}/g) || []).length >= 3, "RSVP button, sign-in link and organizer link use bodyAction");
-assert.match(actions, /className=\{`\$\{button\} order-first basis-full bg-primary text-primary-foreground sm:order-none sm:basis-auto \$\{bodyAction\}`\}/);
+assert.match(actions, /: `\$\{button\} order-first basis-full bg-primary text-primary-foreground sm:order-none sm:basis-auto \$\{bodyAction\}`\}/);
 // The fixed bar only shows while the actions panel is out of view, so its filled button never meets the body ones.
-assert.match(actions, /const showStickyBar = showParticipation && stickyBar && panelOutOfView/);
+assert.match(actions, /const showStickyBar = showParticipation && stickyBar && panelOutOfView && !detail/);
+assert.match(actions, /const showFooter = footer !== null && \(panelOutOfView \|\| /);
+const bar = read("components/MyComponents/event-detail/EventFooterBar.tsx");
+assert.match(bar, /primary: `\$\{base\} bg-cta text-cta-foreground/);
+assert.doesNotMatch(bar, /bg-primary|text-brand|border-primary|Bookmark|Share2/, "no blue, no Salvar or Compartilhar in the bar");
+assert.match(bar, /bg-background\/95 [^"]*pb-\[max\(0\.625rem,env\(safe-area-inset-bottom\)\)\][^"]*xl:hidden/);
+assert.match(bar, /setProperty\("--event-cta-space", "8rem"\)[\s\S]*removeProperty\("--event-cta-space"\)/);
+assert.match(bar, /view\.action\?\.kind === "join" && <p data-sticky-privacy/, "who sees the data, next to every button that registers");
 
 // 2. Organizer link once: the source link hides on phones when it is the same page as the ticket link.
 assert.match(page, /const ticketLink = !viewerIsOwner && event\.status !== "CANCELLED" && !ticketSale && \/\^https\?:\\\/\\\/\/i\.test\(event\.linkParaCompra \?\? ""\) \? event\.linkParaCompra : null;/);
@@ -85,7 +93,7 @@ assert.match(hero, /object-cover blur-\[28px\] brightness-50/);
 assert.match(hero, /max-h-full w-auto max-w-full rounded-\[18px\]/);
 assert.equal((hero.match(/sizes="/g) || []).length, 2, "both images declare sizes");
 assert.match(hero, /<Link href="\/EventsCreated"/);
-assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-10"/);
+assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-10 /);
 assert.match(page, /<h1 id="event-title" className="em-title break-words font-extrabold">/);
 assert.match(page, /const category = categoryChip\(event\.category\);/, "Outros never becomes a chip");
 assert.match(page, /const countdown = event\.status === "PUBLISHED" \? countdownLabel\(schedule, now\) : null;/);
@@ -95,7 +103,7 @@ assert.match(page, /data-source-same-link className="[^"]*sm:hidden">A página o
 
 // 7. Payment and confirmation flows untouched: same handlers and the EventMap checkout still replaces the RSVP.
 assert.match(actions, /onClick=\{\(\) => void changeRegistration\("POST"\)\}/);
-assert.match(actions, /<TicketPurchase eventId=\{eventId\} priceCents=\{ticketSale\.priceCents\} approval=\{ticketApproval\} refreshKey=\{ticketRefresh\} \/>/);
+assert.match(actions, /<TicketPurchase eventId=\{eventId\} priceCents=\{ticketSale\.priceCents\} approval=\{ticketApproval\} refreshKey=\{ticketRefresh\} onState=\{setTicketSaleState\} \/>/);
 assert.match(page, /ticketUrl=\{event\.status === "CANCELLED" \|\| ticketSale \? undefined : event\.linkParaCompra\}/);
 
 console.log("verify-evento-mobile-hierarquia: OK");
