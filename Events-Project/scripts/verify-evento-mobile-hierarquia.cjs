@@ -76,10 +76,16 @@ assert.match(page, /<dl className=\{"space-y-4" \+ \(practicalFilled \? "" : " m
 // From sm up the fallback text stays.
 assert.match(page, /\{value \|\| "Não informado por quem publicou o evento\."\}/);
 
-// 6. Banner at its own ratio on phones, capped at 200px, and a tighter top so the title sits above 380px at 390x844.
-assert.match(page, /data-event-banner className="relative aspect-\[4\/3\] max-h-\[460px\] w-full overflow-hidden bg-muted max-sm:aspect-auto sm:aspect-\[16\/7\]"/);
-assert.match(page, /imgClassName="max-sm:h-auto max-sm:max-h-\[200px\]"/);
-assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 pt-0 sm:px-6 sm:pt-6 lg:px-10"/);
+// 6. The image opens the page: whole artwork over its own blurred copy, at a fixed height so nothing jumps while loading.
+const hero = read("components/MyComponents/event-detail/EventHero.tsx");
+assert.match(page, /<EventHero name=\{event\.nome\} banner=\{event\.banner\}/);
+assert.doesNotMatch(page, /← Voltar à agenda/);
+assert.match(hero, /h-\[clamp\(272px,72vw,340px\)\] sm:h-\[400px\] lg:h-\[440px\]/);
+assert.match(hero, /object-cover blur-\[28px\] brightness-50/);
+assert.match(hero, /max-h-full w-auto max-w-full rounded-\[18px\]/);
+assert.equal((hero.match(/sizes="/g) || []).length, 2, "both images declare sizes");
+assert.match(hero, /<Link href="\/EventsCreated"/);
+assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-10"/);
 assert.match(page, /<h1 id="event-title" className="em-title mt-2 break-words sm:mt-3">/);
 
 // The note must hold for every status, including ENDED, where "Participar deste evento" is not rendered.

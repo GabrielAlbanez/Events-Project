@@ -144,7 +144,7 @@ function checkMapStatic() {
 async function checkDetailFailSafe() {
   const page = read("app/eventos/[id]/page.tsx");
   has(page, /!preview && event\.status === "PUBLISHED" \? isEventFeatured\(event\.id\)\.catch\(\(\) => false\) : Promise\.resolve\(false\)/, "only public published pages ask, and errors mean not featured");
-  has(page, /<FeaturedRing width=\{3\} still \/>/, "page-sized ring stays static");
+  lacks(page, /FeaturedRing|featuredSurface/, "the event page marks the highlight with the chip only: no ring around the page");
   const prismaFailing = { eventPromotion: { findMany: async () => { throw new Error("db down"); } } };
   const prismaOk = { eventPromotion: { findMany: async ({ where }) => where.eventId.in.includes("live") ? [{ eventId: "live" }] : [] } };
   const loadQueries = (prisma) => {
