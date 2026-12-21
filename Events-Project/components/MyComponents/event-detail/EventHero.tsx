@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, LazyMotion, m, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { animationConfig, loadAnimationFeatures } from "@/components/animations/config";
+import { useSocketStatus } from "@/context/SocketContext";
 import { bannerSource, isExternalImage } from "@/lib/eventDetail";
 import { EventSlot } from "./EventDetailProvider";
 import { heroControl } from "./heroControl";
@@ -15,6 +16,10 @@ type EventHeroProps = { name: string; banner: string | null | undefined; /** "Qu
 
 /** Share of the scroll the image gives back: it leaves the screen 30% slower than the page. */
 const PARALLAX = 0.3;
+/** Site header (76px) plus the row of shortcuts, of the image or of the compact header: the global connection notice starts below it. */
+const FIXED_TOP = "140px";
+/** Room the sticky side column gives to that notice while it is on screen (it shows up after the same 1.5s offline). */
+const NOTICE_ROOM = "3.5rem";
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
@@ -43,6 +48,19 @@ export function EventHero({ name, banner, summary }: EventHeroProps) {
     observer.observe(hero);
     return () => observer.disconnect();
   }, []);
+  const connected = useSocketStatus();
+  useEffect(() => {
+    // The notice lives outside the site shell, so it reads the root value; everything inside the shell keeps its own 76px.
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--site-header-height", FIXED_TOP);
+    return () => { rootStyle.removeProperty("--site-header-height"); };
+  }, []);
+  useEffect(() => {
+    if (connected) return;
+    const rootStyle = document.documentElement.style;
+    const timer = window.setTimeout(() => rootStyle.setProperty("--event-notice-room", NOTICE_ROOM), 1500);
+    return () => { window.clearTimeout(timer); rootStyle.removeProperty("--event-notice-room"); };
+  }, [connected]);
   // An image that failed before hydration never fires onError in React.
   const check = (image: HTMLImageElement | null) => { if (image?.complete && image.naturalWidth === 0 && candidate) setFailed(candidate); };
   return <LazyMotion features={loadAnimationFeatures} strict><section ref={heroRef} aria-label="Imagem e atalhos do evento" data-event-hero className={`relative isolate -mx-4 overflow-hidden sm:-mx-6 lg:-mx-10 ${source ? "h-[clamp(272px,72vw,340px)] sm:h-[400px] lg:h-[440px]" : "h-[76px]"}`}>

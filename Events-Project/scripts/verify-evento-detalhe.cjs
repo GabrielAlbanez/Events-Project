@@ -153,4 +153,13 @@ for (const [name, input, expected] of footers) assert.deepEqual(row(footerView(i
 // Buying is offered only when the server would sell.
 for (const [name, input] of footers) if (footerView(input)?.action?.label === "Garantir ingresso") assert.ok(["available", "login"].includes(input.sale.state), name);
 
+// Global connection notice: it lives outside the site shell and reads the root header height, so this page only moves it below its shortcuts.
+const hero = fs.readFileSync("components/MyComponents/event-detail/EventHero.tsx", "utf8"), page = fs.readFileSync("app/eventos/[id]/page.tsx", "utf8");
+assert.ok(fs.readFileSync("context/SocketContext.tsx", "utf8").includes("fixed right-3 top-[calc(var(--site-header-height,76px)+0.5rem)]"), "the notice still follows the root variable");
+assert.match(fs.readFileSync("components/MyComponents/SiteHeader.module.css", "utf8"), /\.shell \{ --site-header-height:76px;/, "the shell keeps its own header height");
+assert.match(hero, /const FIXED_TOP = "140px";/);
+assert.match(hero, /setProperty\("--site-header-height", FIXED_TOP\);\s+return \(\) => \{ rootStyle\.removeProperty\("--site-header-height"\); \};/, "undone when leaving the page");
+assert.doesNotMatch(hero, /useHideGlobalRealtimeNotice|socketClient/, "the notice stays and the connection is not touched");
+assert.ok(page.includes("var(--event-notice-room,0px)"), "the side column gives it room");
+
 console.log("verify-evento-detalhe: ok");
