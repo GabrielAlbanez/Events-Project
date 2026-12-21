@@ -162,4 +162,9 @@ assert.match(hero, /setProperty\("--site-header-height", FIXED_TOP\);\s+return \
 assert.doesNotMatch(hero, /useHideGlobalRealtimeNotice|socketClient/, "the notice stays and the connection is not touched");
 assert.ok(page.includes("var(--event-notice-room,0px)"), "the side column gives it room");
 
+// Shared actions: the neutral look is only for this page; drawers, modals and the admin review keep the markup and the blue link.
+const actions = fs.readFileSync("components/MyComponents/EventPublicActions.tsx", "utf8");
+assert.match(actions, /\(detail \? <div className=\{detailPass\}><CheckInPass [^>]+\/><\/div> : <CheckInPass [^>]+\/>\)/, "no extra wrapper elsewhere");
+assert.match(actions, /const privacyLink = detail \? "font-medium text-foreground [^"]+" : "font-medium text-brand underline-offset-4 hover:underline";/);
+
 console.log("verify-evento-detalhe: ok");
