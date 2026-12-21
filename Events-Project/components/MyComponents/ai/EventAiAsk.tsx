@@ -73,7 +73,7 @@ export function EventAiAsk({ eventId }: { eventId: string }) {
     </form>
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     <div aria-live="polite" aria-busy={loading} className="mt-3 empty:hidden">
-      {loading ? <p className="text-sm text-muted-foreground">Consultando o anúncio…</p> : result && <div className={`rounded-2xl border border-border bg-background p-4 text-sm leading-6`}>
+      {loading ? <p className="text-sm text-muted-foreground">Consultando o anúncio…</p> : result && <div className={`rounded-2xl border p-4 text-sm leading-6 ${result.answer.answered ? "border-foreground/20 bg-background" : "border-border bg-muted/40"}`}>
         <p className="break-words text-xs text-muted-foreground"><span className="font-semibold">Você perguntou:</span> {result.question}</p>
         {result.answer.answered
           ? <p className="mt-2 break-words text-foreground">{result.answer.answer}</p>

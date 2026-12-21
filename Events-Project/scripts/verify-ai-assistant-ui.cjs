@@ -35,7 +35,7 @@ function checkAsk() {
   for (const chip of ["Tem estacionamento?", "Pode levar criança?", "É acessível?"]) assert.ok(ask.includes(`"${chip}"`), `chip ${chip}`);
   has(ask, /setQuestion\(suggestion\); void ask\(suggestion\);/, "chips submit");
   has(ask, /typeof data\.answer === "string" && typeof data\.answered === "boolean"/, "runtime guard");
-  has(ask, /result\.answer\.answered \? "border-primary\/25 bg-card" : "border-border bg-muted\/40"/, "unanswered is neutral");
+  has(ask, /result\.answer\.answered \? "border-foreground\/20 bg-background" : "border-border bg-muted\/40"/, "unanswered is neutral");
   has(ask, /answered \? <p[^>]*>\{result\.answer\.answer\}<\/p> : <>.*\/comunidade`\}.*Perguntar à organização/, "community link only when not answered");
   assert.ok(fs.existsSync(path.join(root, "app/eventos/[id]/comunidade/page.tsx")), "community route exists");
   assert.ok(ask.includes("Resposta gerada por IA só com o texto do anúncio. Confirme com a organização. Não escreva dados pessoais."), "ask disclaimer");
