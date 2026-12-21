@@ -348,10 +348,12 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
       : <Link href={loginHref} aria-label="Entrar para salvar" className={heroControl}><Bookmark aria-hidden="true" className="h-5 w-5" /></Link>}
     <button type="button" aria-label="Compartilhar evento" onClick={() => void share()} className={heroControl}><Share2 aria-hidden="true" className="h-5 w-5" /></button>
   </>, detail.slots.hero);
+  const compactShare = detail?.slots.compact && createPortal(<button type="button" aria-label="Compartilhar evento" onClick={() => void share()} className={heroControl}><Share2 aria-hidden="true" className="h-5 w-5" /></button>, detail.slots.compact);
   const goingStatus = activeRegistration?.status === "CONFIRMED" || activeRegistration?.status === "CHECKED_IN";
   const pagePeople = detail?.slots.people && eventStatus !== "CANCELLED" && createPortal(<EventPeople confirmed={registration?.confirmedCount ?? 0} going={goingStatus} viewer={{ name: session?.user?.name || "Você", image: session?.user?.image ?? null }}>{eventStatus === "PUBLISHED" && <EventPeoplePreview eventId={eventId} />}</EventPeople>, detail.slots.people);
   return <div ref={panelRef} className="space-y-3">
     {pageShortcuts}
+    {compactShare}
     {pagePeople}
     {showParticipation && ticketSale && registrationOpen && <TicketPurchase eventId={eventId} priceCents={ticketSale.priceCents} approval={ticketApproval} refreshKey={ticketRefresh} onState={setTicketSaleState} />}
     {showParticipation && sellsElsewhere && registrationOpen && !hideTicketCta && <Link href={`/eventos/${encodeURIComponent(eventId)}#ticket-title`} className={`${button} w-full border-primary bg-primary text-primary-foreground hover:bg-primary/90`}><TicketCheck aria-hidden="true" className="h-4 w-4" />{activeRegistration && !requestStatus ? "Ver meu ingresso" : requiresApproval && requestStatus !== "APPROVED" ? requestStatus ? "Ver meu pedido" : "Pedir para participar" : `Comprar ingresso${priceLabel ? ` · ${priceLabel}` : ""}`}</Link>}

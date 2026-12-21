@@ -91,7 +91,15 @@ assert.doesNotMatch(page, /← Voltar à agenda/);
 assert.match(hero, /h-\[clamp\(272px,72vw,340px\)\] sm:h-\[400px\] lg:h-\[440px\]/);
 assert.match(hero, /object-cover blur-\[28px\] brightness-50/);
 assert.match(hero, /max-h-full w-auto max-w-full rounded-\[18px\]/);
-assert.equal((hero.match(/sizes="/g) || []).length, 2, "both images declare sizes");
+assert.equal((hero.match(/sizes="/g) || []).length, 3, "backdrop, artwork and compact thumbnail declare sizes");
+// Scroll: the image lags 30% behind and a compact header replaces the hero; reduced motion turns the movement off.
+assert.match(hero, /const animated = useReducedMotion\(\) === false;/);
+assert.match(hero, /useTransform\(scrollY, value => animated \? value \* PARALLAX : 0\)/);
+assert.match(hero, /const PARALLAX = 0\.3;/);
+assert.match(hero, /initial=\{animated \? \{ opacity: 0, y: -12 \} : false\}/);
+assert.match(hero, /aria-label="Voltar à agenda"/);
+assert.match(hero, /<EventSlot name="compact"/);
+assert.match(actions, /detail\?\.slots\.compact && createPortal\(<button type="button" aria-label="Compartilhar evento"/);
 assert.match(hero, /<Link href="\/EventsCreated"/);
 assert.match(page, /className="em-page w-full min-w-0 px-4 pb-10 sm:px-6 lg:px-10 /);
 assert.match(page, /<h1 id="event-title" className="em-title break-words font-extrabold">/);
