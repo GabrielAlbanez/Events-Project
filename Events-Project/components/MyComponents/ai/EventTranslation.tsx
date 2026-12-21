@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Languages, Loader2 } from "lucide-react";
 import type { EventTranslationText, TranslationLang } from "@/types/ai";
+import { detailCard } from "@/components/MyComponents/event-detail/surface";
 
 const languages: ReadonlyArray<{ id: TranslationLang; label: string; note: string; error: string }> = [
   { id: "en", label: "English", note: "Automatic translation. Check the original text in Portuguese before you go.", error: "Translation is not available right now." },
@@ -41,11 +42,11 @@ export function EventTranslation({ eventId }: { eventId: string }) {
   return <div className="mb-4">
     <div role="group" aria-label="Traduzir / Translate" className="flex flex-wrap items-center gap-2">
       <Languages aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-      {languages.map(item => <button key={item.id} type="button" lang={item.id} aria-pressed={lang === item.id} onClick={() => void choose(item.id)} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${lang === item.id ? "border-primary bg-primary/10 text-brand" : "border-border bg-card hover:border-primary/40"}`}>{lang === item.id && state === "loading" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}{item.label}</button>)}
+      {languages.map(item => <button key={item.id} type="button" lang={item.id} aria-pressed={lang === item.id} onClick={() => void choose(item.id)} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${lang === item.id ? "border-foreground bg-foreground text-background" : "border-border bg-card hover:border-foreground/30"}`}>{lang === item.id && state === "loading" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}{item.label}</button>)}
     </div>
     <div aria-live="polite">
       {selected && state === "error" && <p lang={selected.id} className="mt-2 text-sm text-muted-foreground">{selected.error}</p>}
-      {selected && text && <article lang={selected.id} className="mt-3 rounded-[22px] border border-primary/15 bg-primary/[0.04] p-4 sm:p-5"><h3 className="break-words text-lg font-semibold">{text.title}</h3><p className="mt-2 whitespace-pre-wrap break-words leading-7 text-muted-foreground">{text.description}</p><p className="mt-3 text-xs text-muted-foreground">{selected.note}</p></article>}
+      {selected && text && <article lang={selected.id} className={`mt-3 ${detailCard}`}><h3 className="break-words text-lg font-semibold">{text.title}</h3><p className="mt-2 whitespace-pre-wrap break-words leading-7 text-muted-foreground">{text.description}</p><p className="mt-3 text-xs text-muted-foreground">{selected.note}</p></article>}
     </div>
   </div>;
 }

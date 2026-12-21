@@ -6,3 +6,5 @@ export const detailPill = "em-motion-press inline-flex min-h-11 items-center jus
 export const detailLink = "font-semibold text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground";
 /** Main call to action of the page: lime, the only filled button color here. */
 export const detailCta = "em-motion-press inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-cta px-5 py-2 text-sm font-bold text-cta-foreground hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-wait disabled:opacity-60";
+/** Around CheckInPass, which other screens share: only here its button and code link leave the blue. */
+export const detailPass = "[&_button[aria-expanded]]:rounded-full [&_button[aria-expanded]]:border-border [&_button[aria-expanded]]:bg-background [&_button[aria-expanded]]:text-foreground [&_button[aria-expanded]:hover]:bg-muted [&_summary]:text-foreground";

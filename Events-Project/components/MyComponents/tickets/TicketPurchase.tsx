@@ -10,7 +10,7 @@ import type { TicketCouponPreview, TicketOrderView, TicketPurchaseState } from "
 import { TICKET_MAX_PER_ORDER, formatTicketAmount, normalizeCouponCode } from "@/lib/tickets";
 import { COUPON_QUERY_PARAM, couponCodeFromSearch } from "@/lib/ticketCoupons";
 import CheckInPass from "../CheckInPass";
-import { detailCard, detailCta } from "../event-detail/surface";
+import { detailCard, detailCta, detailPass } from "../event-detail/surface";
 
 const POLL_MS = 4000;
 const notify = (text: string, type: "success" | "error" | "info") => { if (text) toast(text, { type, toastId: `tickets:${text}` }); };
@@ -213,7 +213,7 @@ export default function TicketPurchase({ eventId, priceCents, approval, refreshK
           : paid ? <div className="space-y-3">
             <p role="status" className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><TicketCheck aria-hidden="true" className="h-4 w-4" />Ingresso confirmado</p>
             <p className="text-sm leading-6 text-muted-foreground">{shownQuantity > 1 ? `Cada um dos ${shownQuantity} ingressos tem o próprio QR Code. Abra os demais em Meus ingressos.` : "Mostre o QR Code abaixo na entrada. Ele também fica em Meus ingressos."}</p>
-            {sessionStatus === "authenticated" && <CheckInPass key={session?.user?.id} eventId={eventId} label={shownQuantity > 1 ? `Ingresso 1 de ${shownQuantity}` : undefined} />}
+            {sessionStatus === "authenticated" && <div className={detailPass}><CheckInPass key={session?.user?.id} eventId={eventId} label={shownQuantity > 1 ? `Ingresso 1 de ${shownQuantity}` : undefined} /></div>}
             <Link href="/ingressos" className="inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Ver meus ingressos →</Link>
           </div>
             : order?.status === "PENDING" ? <Checkout order={order} remaining={remaining} onCopy={() => void copyCode()} />

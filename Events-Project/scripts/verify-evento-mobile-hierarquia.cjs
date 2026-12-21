@@ -71,7 +71,7 @@ assert.equal(order.curadoria, order.promotor);
 assert.equal(order.claim, order.promotor);
 
 // 1b. The question box submit is filled only from sm up; on phones it is outlined so the sticky RSVP stays the only filled action.
-assert.match(ask, /<button type="submit"[^>]*border-cta bg-cta[^>]*text-cta-foreground[^>]*max-sm:border-primary max-sm:bg-transparent max-sm:text-brand/);
+assert.match(ask, /<button type="submit"[^>]*border-cta bg-cta[^>]*text-cta-foreground[^>]*max-sm:border-foreground\/25 max-sm:bg-transparent max-sm:text-foreground/);
 
 // 3b. Registered state on phones: the external ticket action uses a short visible label (full name kept for screen readers).
 assert.match(actions, /<span aria-hidden="true" className="sm:hidden">Ingresso ↗<\/span><span className="max-sm:sr-only">Comprar ingresso ↗<\/span><span className="sr-only"> no site do organizador \(abre em nova aba\)<\/span>/);
