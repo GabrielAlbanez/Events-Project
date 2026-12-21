@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import type { EventSummary } from "@/types/ai";
+import { detailCard } from "@/components/MyComponents/event-detail/surface";
 
 type SummaryState = { status: "loading" } | { status: "ready"; summary: EventSummary } | { status: "empty" };
 
@@ -41,8 +42,8 @@ export function EventAiSummary({ eventId }: { eventId: string }) {
   ].filter((row) => row.value.trim());
   if (!rows.length) return null;
 
-  return <aside aria-labelledby="event-ai-summary-title" className="mb-5 rounded-[22px] border border-primary/15 bg-primary/[0.04] p-4 sm:p-5">
-    <h3 id="event-ai-summary-title" className="flex items-center gap-2 text-sm font-semibold text-brand"><Sparkles aria-hidden="true" className="h-4 w-4 shrink-0" />Resumo rápido</h3>
+  return <aside aria-labelledby="event-ai-summary-title" className={`mb-5 ${detailCard}`}>
+    <h3 id="event-ai-summary-title" className="flex items-center gap-2 text-sm font-semibold"><Sparkles aria-hidden="true" className="h-4 w-4 shrink-0" />Resumo rápido</h3>
     <dl className="mt-3 space-y-2 text-sm leading-6">
       {rows.map((row) => <div key={row.label} className="grid gap-x-3 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
         <dt className="font-semibold text-foreground">{row.label}</dt>

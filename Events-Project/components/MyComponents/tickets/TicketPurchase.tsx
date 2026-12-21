@@ -10,11 +10,12 @@ import type { TicketCouponPreview, TicketOrderView, TicketPurchaseState } from "
 import { TICKET_MAX_PER_ORDER, formatTicketAmount, normalizeCouponCode } from "@/lib/tickets";
 import { COUPON_QUERY_PARAM, couponCodeFromSearch } from "@/lib/ticketCoupons";
 import CheckInPass from "../CheckInPass";
+import { detailCard, detailCta, detailPass } from "../event-detail/surface";
 
 const POLL_MS = 4000;
 const notify = (text: string, type: "success" | "error" | "info") => { if (text) toast(text, { type, toastId: `tickets:${text}` }); };
 const button = "em-motion-press inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60";
-const primary = `${button} w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto`;
+const primary = `${detailCta} w-full sm:w-auto`;
 const secondary = `${button} border border-border hover:bg-muted`;
 const ticketCount = (quantity: number) => `${quantity} ${quantity === 1 ? "ingresso" : "ingressos"}`;
 
@@ -30,10 +31,12 @@ export type TicketApproval = {
   /** Shown above the buy button once the participation is approved. */
   notice: ReactNode | null;
 };
-type TicketPurchaseProps = { eventId: string; priceCents: number; approval?: TicketApproval; /** Changing it reloads the purchase state (e.g. after a request). */ refreshKey?: number };
+type TicketPurchaseProps = { eventId: string; priceCents: number; approval?: TicketApproval; /** Changing it reloads the purchase state (e.g. after a request). */ refreshKey?: number; /** Receives what this panel shows, for the fixed bar of the page. It must be stable (useState setter or useCallback). */ onState?: (snapshot: TicketSaleSnapshot) => void };
+/** Same state and amount as on screen: the order's total once it exists, else ticket x quantity with the coupon. */
+export type TicketSaleSnapshot = { phase: "loading" | "error" } | { phase: "ready"; state: TicketPurchaseState["state"]; amountCents: number };
 
 /** EventMap checkout: Pix QR + copy-and-paste, 30-minute countdown and automatic confirmation (status polled every ~4s). */
-export default function TicketPurchase({ eventId, priceCents, approval, refreshKey = 0 }: TicketPurchaseProps) {
+export default function TicketPurchase({ eventId, priceCents, approval, refreshKey = 0, onState }: TicketPurchaseProps) {
   const { status: sessionStatus, data: session } = useSession();
   const [purchase, setPurchase] = useState<TicketPurchaseState | null>(null);
   const [order, setOrder] = useState<TicketOrderView | null>(null);
@@ -186,10 +189,16 @@ export default function TicketPurchase({ eventId, priceCents, approval, refreshK
 
   const paid = order?.status === "PAID" || purchase?.state === "owned";
   const ended = order && (order.status === "EXPIRED" || order.status === "CANCELLED");
+  // An expired Pix leaves "pending" behind in the purchase state: the panel offers a new one, so the ticket is available again.
+  const saleState = paid ? "owned" : order?.status === "PENDING" ? "pending" : purchase?.state === "pending" ? "available" : purchase?.state;
+  const amountCents = activeOrder?.totalCents ?? unitCents * selectedQuantity;
+  useEffect(() => {
+    onState?.(saleState ? { phase: "ready", state: saleState, amountCents } : { phase: loadError && !loading ? "error" : "loading" });
+  }, [onState, saleState, amountCents, loadError, loading]);
 
-  return <section aria-labelledby="ticket-title" className="rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:p-5">
+  return <section aria-labelledby="ticket-title" className={detailCard}>
     <div className="flex items-start gap-3">
-      <Ticket aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-brand" />
+      <Ticket aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
       <div className="min-w-0 flex-1">
         <h2 id="ticket-title" className="font-semibold">Ingresso</h2>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-2xl font-semibold tracking-tight tabular-nums">{appliedCoupon && !activeOrder && <s className="text-base font-medium text-muted-foreground line-through"><span className="sr-only">De </span>{formatTicketAmount(appliedCoupon.priceCents * selectedQuantity)}</s>}<span>{appliedCoupon && !activeOrder && <span className="sr-only">por </span>}{shownTotal}</span></p>
@@ -204,8 +213,8 @@ export default function TicketPurchase({ eventId, priceCents, approval, refreshK
           : paid ? <div className="space-y-3">
             <p role="status" className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><TicketCheck aria-hidden="true" className="h-4 w-4" />Ingresso confirmado</p>
             <p className="text-sm leading-6 text-muted-foreground">{shownQuantity > 1 ? `Cada um dos ${shownQuantity} ingressos tem o próprio QR Code. Abra os demais em Meus ingressos.` : "Mostre o QR Code abaixo na entrada. Ele também fica em Meus ingressos."}</p>
-            {sessionStatus === "authenticated" && <CheckInPass key={session?.user?.id} eventId={eventId} label={shownQuantity > 1 ? `Ingresso 1 de ${shownQuantity}` : undefined} />}
-            <Link href="/ingressos" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Ver meus ingressos →</Link>
+            {sessionStatus === "authenticated" && <div className={detailPass}><CheckInPass key={session?.user?.id} eventId={eventId} label={shownQuantity > 1 ? `Ingresso 1 de ${shownQuantity}` : undefined} /></div>}
+            <Link href="/ingressos" className="inline-flex min-h-11 items-center text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Ver meus ingressos →</Link>
           </div>
             : order?.status === "PENDING" ? <Checkout order={order} remaining={remaining} onCopy={() => void copyCode()} />
               : purchase && <PurchaseAction purchase={purchase} approval={approval} ended={Boolean(ended)} busy={busy} price={price} quantity={selectedQuantity} maxQuantity={maxQuantity} onQuantity={setQuantity} loginHref={loginHref} onBuy={() => void buy()} pendingCoupon={urlCoupon}
@@ -231,9 +240,9 @@ function PurchaseAction({ purchase, approval, ended, busy, price, quantity, maxQ
         {coupon}
         <button type="button" disabled={busy} onClick={onBuy} className={primary}>{busy ? <><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />Gerando Pix...</> : `Comprar ${quantity > 1 ? ticketCount(quantity) : "ingresso"} — ${price}`}</button>
         <p className="text-sm leading-6 text-muted-foreground">Basta escanear o QR Code ou copiar o código Pix no app do seu banco. Você não precisa de conta no Mercado Pago.</p>
-        {purchase.message && <p className="text-sm text-muted-foreground">{purchase.message} <Link href="/Profile" className="font-medium text-brand underline-offset-4 hover:underline">Ir para minha conta</Link></p>}
+        {purchase.message && <p className="text-sm text-muted-foreground">{purchase.message} <Link href="/Profile" className="font-medium text-foreground underline underline-offset-4">Ir para minha conta</Link></p>}
         {seatsText}
-        <p className="text-xs leading-5 text-muted-foreground">Ao comprar, seu nome e e-mail ficam visíveis para a organização do evento. Reembolsos são feitos pelo organizador, inclusive no prazo de 7 dias para desistência. <Link href="/termos#ingressos" className="font-medium text-brand underline-offset-4 hover:underline">Ver regras</Link></p>
+        <p className="text-xs leading-5 text-muted-foreground">Ao comprar, seu nome e e-mail ficam visíveis para a organização do evento. Reembolsos são feitos pelo organizador, inclusive no prazo de 7 dias para desistência. <Link href="/termos#ingressos" className="font-medium text-foreground underline underline-offset-4">Ver regras</Link></p>
       </div>;
     case "approval":
       // Organizer approval comes first: no buy button until the request is approved.
@@ -241,7 +250,7 @@ function PurchaseAction({ purchase, approval, ended, busy, price, quantity, maxQ
     case "sold_out":
       return <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm font-semibold">Ingressos esgotados</p>;
     case "own_event":
-      return <p className="text-sm text-muted-foreground">Este é o seu evento. Acompanhe as vendas em <Link href="/myEvents/pagamentos" className="font-medium text-brand underline-offset-4 hover:underline">Pagamentos</Link>.</p>;
+      return <p className="text-sm text-muted-foreground">Este é o seu evento. Acompanhe as vendas em <Link href="/myEvents/pagamentos" className="font-medium text-foreground underline underline-offset-4">Pagamentos</Link>.</p>;
     default:
       return <p role="status" className="text-sm text-muted-foreground">{purchase.message || "A venda de ingressos não está disponível agora."}</p>;
   }
@@ -252,7 +261,7 @@ function QuantityStepper({ value, max, seatsLeft, disabled, onChange }: { value:
   const labelId = useId();
   const step = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40";
   const limitText = seatsLeft != null && seatsLeft <= max ? (seatsLeft === 1 ? "Só resta 1 ingresso." : `Só restam ${seatsLeft} ingressos.`) : `Limite de ${max} por pedido.`;
-  return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-primary/15 bg-background/60 p-2 pl-3">
+  return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-background/60 p-2 pl-3">
     <div className="min-w-0">
       <p id={labelId} className="text-sm font-medium">Quantidade</p>
       {value >= max && max > 1 && <p className="text-xs text-muted-foreground">{limitText}</p>}
@@ -267,9 +276,9 @@ function QuantityStepper({ value, max, seatsLeft, disabled, onChange }: { value:
 
 function Checkout({ order, remaining, onCopy }: { order: TicketOrderView; remaining: number; onCopy: () => void }) {
   const ready = Boolean(order.pixCopyPaste && order.pixQrBase64);
-  return <div className="space-y-4 border-t border-primary/15 pt-4">
+  return <div className="space-y-4 border-t border-border pt-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p role="status" className="flex items-center gap-2 text-sm font-semibold"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-brand motion-reduce:animate-none" />Aguardando pagamento</p>
+      <p role="status" className="flex items-center gap-2 text-sm font-semibold"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />Aguardando pagamento</p>
       <p className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300"><Clock3 aria-hidden="true" className="h-4 w-4" /><span className="sr-only">Tempo restante para pagar:</span>{formatRemaining(remaining)}</p>
     </div>
     {ready ? <>
@@ -281,11 +290,11 @@ function Checkout({ order, remaining, onCopy }: { order: TicketOrderView; remain
         {/* Always stacked: the checkout lives in a narrow column on desktop and the code is long. */}
         <div className="flex flex-col gap-2">
           <input id={`pix-code-${order.id}`} readOnly value={order.pixCopyPaste ?? ""} onFocus={(event) => event.currentTarget.select()} className="min-h-11 w-full min-w-0 rounded-2xl border bg-card px-3 font-mono text-xs" />
-          <button type="button" onClick={onCopy} className={`${button} w-full bg-primary text-primary-foreground hover:bg-primary/90`}><Copy aria-hidden="true" className="h-4 w-4" />Copiar código</button>
+          <button type="button" onClick={onCopy} className={`${detailCta} w-full`}><Copy aria-hidden="true" className="h-4 w-4" />Copiar código</button>
         </div>
       </div>
     </> : <p className="text-sm text-muted-foreground">Gerando o QR Code do Pix...</p>}
-    <dl className="flex items-baseline justify-between gap-3 rounded-xl border border-primary/15 bg-background/60 px-3 py-2 text-sm"><div><dt className="text-xs text-muted-foreground">Quantidade</dt><dd className="font-semibold">{ticketCount(order.quantity)}</dd></div><div className="text-right"><dt className="text-xs text-muted-foreground">Total do Pix</dt><dd className="text-base font-semibold tabular-nums">{formatTicketAmount(order.totalCents)}</dd></div></dl>
+    <dl className="flex items-baseline justify-between gap-3 rounded-xl bg-background/60 px-3 py-2 text-sm"><div><dt className="text-xs text-muted-foreground">Quantidade</dt><dd className="font-semibold">{ticketCount(order.quantity)}</dd></div><div className="text-right"><dt className="text-xs text-muted-foreground">Total do Pix</dt><dd className="text-base font-semibold tabular-nums">{formatTicketAmount(order.totalCents)}</dd></div></dl>
     <ol className="space-y-1.5 text-sm text-muted-foreground">
       <li className="flex gap-2"><span aria-hidden="true" className="font-semibold text-foreground">1.</span>Abra o app do seu banco e escolha pagar com Pix.</li>
       <li className="flex gap-2"><span aria-hidden="true" className="font-semibold text-foreground">2.</span>Leia o QR Code ou cole o código copiado.</li>
@@ -306,7 +315,7 @@ function CouponField({ open, onOpen, value, onChange, applied, quantity, error, 
   const inputId = `${ids}-coupon`;
   const feedbackId = `${ids}-coupon-feedback`;
   const inputRef = useRef<HTMLInputElement>(null);
-  const link = "inline-flex min-h-11 items-center text-sm font-medium text-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60";
+  const link = "inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60";
   return <div className="space-y-1">
     {applied ? <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-3">

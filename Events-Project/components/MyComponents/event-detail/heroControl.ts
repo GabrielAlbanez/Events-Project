@@ -1,0 +1,2 @@
+/** Floating controls over the event image and in the compact header: at least 44px, readable on any image and in both themes. */
+export const heroControl = "em-motion-press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full border border-foreground/10 bg-background/80 text-sm font-semibold text-foreground backdrop-blur-md hover:bg-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:cursor-wait disabled:opacity-60";
