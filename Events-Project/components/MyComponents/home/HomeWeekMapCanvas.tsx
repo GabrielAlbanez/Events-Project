@@ -70,17 +70,18 @@ export default function MapWithCard({ places, origin, regionRef }: WeekMapCanvas
   const userIcon = useMemo<google.maps.Icon>(() => ({ url: USER_MARKER_URL, anchor: new google.maps.Point(17, 17) }), []);
 
   // Frame every pin (and the visitor, when shared) with a margin; never closer than street level.
+  // Keyed by the coordinates: a live list update with the same spots must not move a map the visitor is using.
+  const fitKey = [...places, ...(origin ? [origin] : [])].map((point) => `${point.lat},${point.lng}`).join("|");
   useEffect(() => {
-    if (!map) return;
-    const points: WeekMapPoint[] = [...places.map((place) => ({ lat: place.lat, lng: place.lng })), ...(origin ? [origin] : [])];
-    if (points.length === 0) return;
+    if (!map || !fitKey) return;
+    const points: WeekMapPoint[] = fitKey.split("|").map((pair) => { const [lat, lng] = pair.split(",").map(Number); return { lat, lng }; });
     if (points.length === 1) { map.setCenter(points[0]); map.setZoom(MAX_ZOOM); return; }
     const bounds = new google.maps.LatLngBounds();
     for (const point of points) bounds.extend(point);
     const listener = google.maps.event.addListenerOnce(map, "idle", () => { if ((map.getZoom() ?? 0) > MAX_ZOOM) map.setZoom(MAX_ZOOM); });
     map.fitBounds(bounds, 48);
     return () => listener.remove();
-  }, [map, places, origin]);
+  }, [map, fitKey]);
 
   const close = useCallback(() => {
     const key = selectedKey;
