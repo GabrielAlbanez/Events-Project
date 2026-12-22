@@ -113,7 +113,7 @@ assert.equal(eventIsPast({ dataInicio: "2026-12-20T00:00:00.000Z", endTime: "23:
 
 // Counters (criterion 9): appended at the end, consent-only through trackMarketing, shown in the growth panel.
 const marketing = load("lib/growth/marketing.ts");
-assert.deepEqual(marketing.MARKETING_METRIC_KEYS.slice(-4), ["drawer_open", "drawer_buy_click", "drawer_page_click", "drawer_route_click"]);
+assert.deepEqual(marketing.MARKETING_METRIC_KEYS.slice(14, 18), ["drawer_open", "drawer_buy_click", "drawer_page_click", "drawer_route_click"], "positions never move; later keys go after them");
 assert.equal(marketing.MARKETING_METRIC_KEYS.indexOf("reveillon_home_click"), 13, "older keys keep their position");
 assert.equal(marketing.MARKETING_THROTTLE_MS.drawer_open, 3_600_000);
 for (const key of ["drawer_buy_click", "drawer_page_click", "drawer_route_click"]) assert.equal(marketing.MARKETING_THROTTLE_MS[key], 60_000, key);

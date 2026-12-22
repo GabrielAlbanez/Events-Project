@@ -4,7 +4,8 @@ export const MARKETING_METRIC_KEYS = ["organizer_page_view", "organizer_cta_clic
   "location_suggest_pick_local", "location_suggest_pick_google", "location_search_free_text",
   "post_event_report_view", "post_event_report_next_edition_click", "reveillon_view", "reveillon_share",
   "weekend_view", "weekend_share", "reveillon_home_click",
-  "drawer_open", "drawer_buy_click", "drawer_page_click", "drawer_route_click"] as const;
+  "drawer_open", "drawer_buy_click", "drawer_page_click", "drawer_route_click",
+  "home_map_view", "home_map_open", "home_map_pin_click", "home_map_event_click", "home_map_route_click", "home_map_copy_click", "home_map_full_click"] as const;
 export type MarketingMetricKey = (typeof MARKETING_METRIC_KEYS)[number];
 export const isMarketingMetricKey = (value: unknown): value is MarketingMetricKey =>
   typeof value === "string" && (MARKETING_METRIC_KEYS as readonly string[]).includes(value);
@@ -17,6 +18,8 @@ export const MARKETING_THROTTLE_MS: Record<MarketingMetricKey, number> = {
   weekend_view: 3_600_000, weekend_share: 60_000,
   reveillon_home_click: 60_000,
   drawer_open: 3_600_000, drawer_buy_click: 60_000, drawer_page_click: 60_000, drawer_route_click: 60_000,
+  home_map_view: 3_600_000, home_map_open: 60_000, home_map_pin_click: 60_000, home_map_event_click: 60_000,
+  home_map_route_click: 60_000, home_map_copy_click: 60_000, home_map_full_click: 60_000,
 };
 /** A public counter below this is hidden: a small number persuades less than no number. */
 export const PUBLIC_STAT_MIN = 20;
