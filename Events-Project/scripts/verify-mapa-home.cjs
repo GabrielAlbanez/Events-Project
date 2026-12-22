@@ -123,7 +123,7 @@ assert.equal((block.match(/<Marker /g) || []).length, (block.match(/options=\{MA
 assert.doesNotMatch(block, /\bany\b|process\.env|localStorage|sessionStorage|getCurrentPosition/, "no any, no key, no storage, no location asked by the block");
 assert.doesNotMatch(read("components/MyComponents/event-detail/EventLocationMap.tsx"), /requestHomeMap/, "event page map untouched");
 const home = read("components/MyComponents/home/HomeDiscoveryClient.tsx");
-assert.match(home, /<\/section>\n\s*<HomeWeekMap events=\{events\} city=\{city\} cityOf=\{cityOf\} origin=\{userPlace \? discovery\.origin : null\} onLocate=\{locateMe\} scrollRoot=\{homeScrollContainer\} \/>\n\s*<\/div>/, "right after #home-discovery, inside the scroller");
+assert.match(home, /<\/section>\r?\n\s*<HomeWeekMap events=\{events\} city=\{city\} cityOf=\{cityOf\} origin=\{userPlace \? discovery\.origin : null\} onLocate=\{locateMe\} scrollRoot=\{homeScrollContainer\} \/>\r?\n\s*<\/div>/, "right after #home-discovery, inside the scroller");
 
 // 7. Counters: 7 new keys appended, consent-only, in the growth panel.
 const marketing = load("lib/growth/marketing.ts");
