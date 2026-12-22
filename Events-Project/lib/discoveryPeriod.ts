@@ -23,6 +23,28 @@ export function matchesPeriod(event: { dataInicio: string; dataFim?: string }, p
   return start < until && eventEnd >= from;
 }
 
+/**
+ * From the start of today to the end of the `days`-th day (today counts as day 1), local clock, same overlap rule as
+ * matchesPeriod: the event starts before the limit and has not ended before today.
+ */
+export function matchesNextDays(event: { dataInicio: string; dataFim?: string }, days: number, now = new Date()) {
+  const start = parseEventDate(event.dataInicio);
+  if (!start || !Number.isFinite(days) || days < 1) return false;
+  const end = parseEventDate(event.dataFim || event.dataInicio) || start;
+  const eventEnd = new Date(Math.max(start.getTime(), end.getTime()));
+  eventEnd.setHours(23, 59, 59, 999);
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const until = new Date(from);
+  until.setDate(until.getDate() + Math.floor(days));
+  return start < until && eventEnd >= from;
+}
+
+/** A point a map can show: finite numbers inside the globe, and not 0,0 (an address that was never geocoded). */
+export function isMappableCoord(lat: unknown, lng: unknown): boolean {
+  return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat === 0 && lng === 0);
+}
+
 /** A real calendar day written as YYYY-MM-DD ("2026-02-31" is not one). */
 export function isSearchDay(value: unknown): value is string {
   if (typeof value !== "string") return false;
