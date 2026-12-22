@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, "..");
 
 // Suítes verify-*.cjs adicionais que ainda não estão em nenhum script test:* do package.json.
 const OFFLINE_EXTRA = [
+  "verify-mapa-home.cjs",
   "verify-chat-event-cover.cjs",
   "verify-hero-carousel-height.cjs",
   "verify-organizer-ops.cjs",
