@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isSearchDay, matchesDay, matchesPeriod, searchDayLabel, type DiscoveryPeriod as Period } from "@/lib/discoveryPeriod";
 import styles from "@/app/discovery.module.css";
 import { LuxuryHomePresentation } from "@/components/MyComponents/home/LuxuryHomePresentation";
+import HomeWeekMap from "@/components/MyComponents/home/HomeWeekMap";
 import { LoadingShimmer } from "@/components/animations/LoadingShimmer";
 import { HomeEventImage } from "@/components/MyComponents/home/HomeEventImage";
 import { DayMonthBlock, FeaturedTag, categoryVisual, eventCity, resolveCity } from "@/components/MyComponents/home/discoveryVisuals";
@@ -546,6 +547,7 @@ export default function HomeDiscoveryClient({ initialEvents, reveillon = null }:
           </div>}
         </section>
       </section>
+      <HomeWeekMap events={events} city={city} cityOf={cityOf} origin={userPlace ? discovery.origin : null} onLocate={locateMe} scrollRoot={homeScrollContainer} />
       </div>
     </div>
   );

@@ -185,6 +185,17 @@ const sp = (local) => new Date(`${local}-03:00`); // São Paulo has no DST: UTC-
   assert.equal(marketing.MARKETING_THROTTLE_MS.reveillon_home_click, 60_000);
   assert.match(read("prisma/schema.prisma"), /model MarketingMetric \{\s+day\s+String\s+key\s+String/, "key is free text: no migration");
   assert.match(read("lib/services/growthFunnel.ts"), /row\.key === "reveillon_home_click"\) campaigns\.reveillonHomeClicks \+= row\.count/);
+  // Home "No mapa esta semana" counters: appended after drawer_route_click, older positions unchanged, shown in the panel.
+  const homeMapKeys = [["home_map_view", "homeMapViews"], ["home_map_open", "homeMapOpens"], ["home_map_pin_click", "homeMapPinClicks"], ["home_map_event_click", "homeMapEventClicks"], ["home_map_route_click", "homeMapRouteClicks"], ["home_map_copy_click", "homeMapCopyClicks"], ["home_map_full_click", "homeMapFullClicks"]];
+  assert.equal(marketing.MARKETING_METRIC_KEYS.indexOf("drawer_route_click"), 17, "older keys keep their position");
+  assert.deepEqual(marketing.MARKETING_METRIC_KEYS.slice(18), homeMapKeys.map(([key]) => key), "new keys at the end");
+  assert.equal(marketing.MARKETING_METRIC_KEYS.at(-1), "home_map_full_click");
+  assert.equal(marketing.MARKETING_THROTTLE_MS.home_map_view, 3_600_000, "1 per hour");
+  for (const [key, field] of homeMapKeys) {
+    if (key !== "home_map_view") assert.equal(marketing.MARKETING_THROTTLE_MS[key], 60_000, `${key}: 1 per minute`);
+    assert.match(read("lib/services/growthFunnel.ts"), new RegExp(`row\\.key === "${key}"\\) campaigns\\.${field} \\+= row\\.count`), key);
+    assert.match(read("components/MyComponents/admin/GrowthPanel.tsx"), new RegExp(`data\\.campaigns\\.${field}`), field);
+  }
 
   // 5. Home wiring: season in parallel with the catalog; banner under the title; title, carousel, chip, numbers and search.
   const home = read("app/page.tsx");
