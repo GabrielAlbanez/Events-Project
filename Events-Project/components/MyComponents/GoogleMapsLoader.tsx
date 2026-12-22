@@ -9,7 +9,7 @@ type MapsContextValue = MapsStatus & {
   configured: boolean;
   enableMaps: () => void;
   disableMaps: () => void;
-  /** Event page "Ver mapa": loads the SDK there for this visit only, without turning maps on for the other screens. */
+  /** Event page "Ver mapa": loads the SDK on that event page only, without turning maps on for other events or screens. */
   requestEventMap: () => void;
 };
 const preferenceKey = "eventmap:maps-enabled";
@@ -24,8 +24,10 @@ export default function GoogleMapsLoader({ children }: { children: ReactNode }) 
   const pathname = usePathname();
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<MapsStatus>({ isLoaded: false, isLoading: true, error: null });
-  const [eventMapRequested, setEventMapRequested] = useState(false);
+  // Path of the event page whose "Ver mapa" was tapped: opening another event from inside the site does not carry the request over.
+  const [eventMapFor, setEventMapFor] = useState<string | null>(null);
   const eventPage = /^\/eventos\/[^/]+$/.test(pathname);
+  const eventMapRequested = eventPage && eventMapFor === pathname;
   const needed = pathname === "/" || pathname === "/EventsCreated" || pathname === "/CriarEvento" || /^\/eventos\/[^/]+\/editar$/.test(pathname)
     || (eventPage && (enabled || eventMapRequested));
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
@@ -44,7 +46,7 @@ export default function GoogleMapsLoader({ children }: { children: ReactNode }) 
     // A navegação completa inicia um documento novo sem o runtime do Google.
     window.location.reload();
   }, []);
-  const requestEventMap = useCallback(() => setEventMapRequested(true), []);
+  const requestEventMap = useCallback(() => setEventMapFor(pathname), [pathname]);
   const active = needed && Boolean(apiKey) && (enabled || eventPage);
   const value: MapsContextValue = {
     ...(active ? status : { isLoaded: false, isLoading: false,
