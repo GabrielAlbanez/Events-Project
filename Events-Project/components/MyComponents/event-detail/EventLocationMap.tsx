@@ -30,7 +30,8 @@ export default function EventLocationMap({ lat, lng, name }: EventLocationMapPro
     backgroundColor: dark ? "#141820" : "#F3F5F4",
     styles: [...(dark ? DARK_MAP_STYLE : LIGHT_MAP_STYLE), QUIET_POI],
   }), [dark]);
-  return <div role="region" aria-label={`Mapa: ${name}`} className="absolute inset-0">
+  // The card's map box is the named region (and the focus target), so this wrapper stays a plain div.
+  return <div className="absolute inset-0">
     <GoogleMap mapContainerStyle={containerStyle} center={center} zoom={15} options={options}>
       <Marker position={center} icon={PIN_ICON} title={name} clickable={false} options={{ optimized: true }} />
     </GoogleMap>

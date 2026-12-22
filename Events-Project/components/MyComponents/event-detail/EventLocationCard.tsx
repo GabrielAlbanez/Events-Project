@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { Copy, Map as MapIcon, Navigation } from "lucide-react";
 import { toast } from "react-toastify";
 import { useGoogleMaps } from "@/components/MyComponents/GoogleMapsLoader";
@@ -22,14 +23,26 @@ function MapSketch() {
 
 export function EventLocationCard({ address, name, rest, lat, lng, children }: EventLocationCardProps) {
   const { enabled, configured, isLoaded, error, requestEventMap } = useGoogleMaps();
-  const [asked, setAsked] = useState(false);
+  const pathname = usePathname();
+  // Tied to the page like the loader's request, so a card kept alive across events never waits for a map nobody asked for.
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const asked = askedFor === pathname;
+  const [focusOnMap, setFocusOnMap] = useState(false);
+  const mapBoxRef = useRef<HTMLDivElement>(null);
   const showMap = asked || enabled;
   const coords = typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
   const point = coords ? `${coords.lat},${coords.lng}` : address;
   // Styled map through the SDK the main map uses; the plain Google embed stays as the fallback (no key, no coordinates or load error).
   const sdkMap = showMap && coords !== null && configured && !error;
   const sdkPending = sdkMap && !isLoaded;
-  function askForMap() { setAsked(true); requestEventMap(); }
+  const mapReady = (sdkMap && isLoaded) || (showMap && !sdkMap);
+  // "Ver mapa" disappears once tapped: move keyboard and screen reader focus to the map (or the fallback) instead of the page top.
+  useEffect(() => {
+    if (!focusOnMap || !mapReady) return;
+    mapBoxRef.current?.focus({ preventScroll: true });
+    setFocusOnMap(false);
+  }, [focusOnMap, mapReady]);
+  function askForMap() { setAskedFor(pathname); setFocusOnMap(true); requestEventMap(); }
   async function copyAddress() {
     try { await navigator.clipboard.writeText(address); toast("Endereço copiado", { type: "success", toastId: "event-address" }); }
     catch { toast("Não foi possível copiar. Selecione o endereço na tela.", { type: "error", toastId: "event-address" }); }
@@ -39,7 +52,7 @@ export function EventLocationCard({ address, name, rest, lat, lng, children }: E
     <div className="min-w-0"><span className="block break-words text-[17px] font-semibold leading-6">{name}</span>{rest && <span className="mt-0.5 block break-words text-sm leading-6 text-muted-foreground">{rest}</span>}</div>
     {/* Desktop: map beside the actions, so this card ends level with date + price. */}
     <div className="flex flex-1 flex-col lg:mt-4 lg:flex-row lg:gap-3">
-      <div className="relative min-h-[128px] flex-1 max-lg:mt-4 overflow-hidden rounded-[14px] bg-background">
+      <div ref={mapBoxRef} tabIndex={-1} role={showMap ? "region" : undefined} aria-label={showMap ? `Mapa do local: ${name}` : undefined} className="relative min-h-[128px] flex-1 max-lg:mt-4 overflow-hidden rounded-[14px] bg-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
         {sdkMap && isLoaded && coords
           ? <EventLocationMap lat={coords.lat} lng={coords.lng} name={name} />
           : showMap && !sdkMap
