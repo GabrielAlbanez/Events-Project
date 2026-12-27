@@ -1,5 +1,5 @@
 // Event chat visuals: the history carries the event cover and organizer/team roles;
-// the header shows the cover with an initials fallback; incoming bubbles keep avatar + name + badge.
+// the header shows the cover with an initials fallback; every sender has a photo, others also name + badge above the bubble.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -68,8 +68,10 @@ async function run() {
   const hub = read("components/MyComponents/EventChatHub.tsx");
   assert.match(hub, /image=\{chat\.event\?\.partnerImage\} cover=\{privateMode \? undefined : chat\.event\?\.image\}/, "private chats keep the partner photo");
   const bubble = read("components/MyComponents/chat/MessageBubble.tsx");
-  assert.match(bubble, /\{!message\.own && <span className=\{last \? styles\.authorAvatar : styles\.avatarSpacer\}>\{last && <ChatAvatar[^>]*className="size-8 text-xs" \/>\}<\/span>\}/, "avatar only on the last bubble of a run, never on own messages");
-  assert.match(bubble, /!privateMode && !message\.own && first && <p className=\{styles\.author\}>/);
+  assert.match(bubble, /\{showsPhoto && <span className=\{last \? styles\.authorAvatar : styles\.avatarSpacer\}>\{last && <ChatAvatar[^>]*className="size-8 text-xs" \/>\}<\/span>\}/, "photo only on the last bubble of a run");
+  assert.match(bubble, /const showsPhoto = !privateMode \|\| !message\.own;/, "own photo in the event chat only");
+  assert.match(bubble, /const showsAuthor = !privateMode && !message\.own && first;/);
+  assert.match(bubble, /\{showsAuthor && <p className=\{styles\.author\}>/);
   assert.match(bubble, /message\.author\.role === "organizer" \? "Organizador" : "Equipe"/);
   const css = read("components/MyComponents/chat/Chat.module.css");
   assert.match(css, /\.authorAvatar, \.avatarSpacer \{ width: 32px; height: 32px; flex-shrink: 0; \}/);
