@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { Bookmark, Share2, CalendarPlus, CircleSlash, Flag, Hourglass, TicketCheck, Users, ExternalLink, BadgeCheck, MessageCircle } from "lucide-react";
+import { Bookmark, Share2, CalendarPlus, CircleSlash, Flag, Hourglass, TicketCheck, Users, ExternalLink, BadgeCheck } from "lucide-react";
 import { isVisitRef, shareUrl, type VisitRef } from "@/lib/shareText";
 import { getFavoriteState, toggleFavorite, setEventReminder, toggleFollow } from "@/app/(actions)/engagement/action";
 import CheckInPass from "./CheckInPass";
+import { WhatsAppLogo } from "./WhatsAppLogo";
 import TicketPurchase, { type TicketApproval, type TicketSaleSnapshot } from "./tickets/TicketPurchase";
 import EventPeoplePreview from "./EventPeoplePreview";
 import { useEventDetail } from "./event-detail/EventDetailProvider";
@@ -377,7 +378,7 @@ export default function EventPublicActions({ eventId, ticketUrl, eventStatus, is
     <div className="flex flex-wrap gap-2">
       {!detail && <>{status === "authenticated" ? <button type="button" disabled={pending} aria-pressed={saved} className={tile} onClick={toggleSave}><PopIcon pulse={savePulse}><Bookmark className={saved ? "h-4 w-4 fill-current" : "h-4 w-4"} /></PopIcon><span className="sm:hidden">{saved ? "Salvo" : "Salvar"}</span><span className="hidden sm:inline">{saved ? "Salvo na minha agenda" : "Salvar evento"}</span></button> : <Link className={tile} href={loginHref}><Bookmark className="h-4 w-4 sm:hidden" aria-hidden="true" /><span className="sm:hidden">Salvar<span className="sr-only"> (entrar na conta)</span></span><span className="hidden sm:inline">Entrar para salvar</span></Link>}
       <button type="button" onClick={() => void share()} className={tile}><Share2 className="h-4 w-4" aria-hidden="true" />Compartilhar</button></>}
-      <button type="button" onClick={shareOnWhatsApp} className={`${button} hidden sm:inline-flex`}><MessageCircle className="h-4 w-4" aria-hidden="true" />WhatsApp<span className="sr-only"> (abre em nova aba)</span></button>
+      <button type="button" onClick={shareOnWhatsApp} className={`${button} hidden sm:inline-flex`}><WhatsAppLogo className="h-4 w-4" />WhatsApp<span className="sr-only"> (abre em nova aba)</span></button>
       {/* The event page offers both calendars in its date card. */}
       {!detail && <a className={tile} href={'/api/event-calendar/' + encodeURIComponent(eventId)}><CalendarPlus className="h-4 w-4" aria-hidden="true" /><span className="sm:hidden">Calendário<span className="sr-only"> (arquivo .ics)</span></span><span className="hidden sm:inline">Adicionar ao calendário (.ics)</span></a>}
       {googleCalendarUrl && <a className={tile} href={googleCalendarUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /><span aria-hidden="true"><span className="sm:hidden">Google</span><span className="hidden sm:inline">Google Agenda</span></span><span className="sr-only">Google Agenda (abre em nova aba)</span></a>}

@@ -20,6 +20,7 @@ import {
   type PromoVariantId,
 } from "@/lib/promoKit";
 import { EventAiPromoCopy } from "@/components/MyComponents/ai/EventAiPromoCopy";
+import { WhatsAppLogo } from "@/components/MyComponents/WhatsAppLogo";
 import { takePromoKitNextStep } from "@/lib/promoKitNextStep";
 
 type EventPromoKitProps = {
@@ -239,7 +240,7 @@ export default function EventPromoKit({ event, siteOrigin, triggerClassName, tri
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <a href={whatsappShareUrl(message)} target="_blank" rel="noopener noreferrer" aria-disabled={disabled || !message.trim()} className={cn(action, "border-transparent bg-[#1f7a4d] text-white hover:bg-[#19663f] dark:bg-[#25D366] dark:text-[#04220f] dark:hover:bg-[#1fb457]", (disabled || !message.trim()) && "pointer-events-none opacity-50")}>
-            <MessageCircle className="size-4" aria-hidden="true" />Enviar no WhatsApp<span className="sr-only"> (abre em nova aba)</span>
+            <WhatsAppLogo outlined className="size-4" />Enviar no WhatsApp<span className="sr-only"> (abre em nova aba)</span>
           </a>
           <button type="button" disabled={!message.trim()} onClick={() => void handleCopy(message, "Texto copiado.")} className={action}><Copy className="size-4" aria-hidden="true" />Copiar texto</button>
           <button type="button" disabled={disabled} onClick={() => url && void handleCopy(url, "Link copiado.")} className={action}><Link2 className="size-4" aria-hidden="true" />Copiar link</button>
