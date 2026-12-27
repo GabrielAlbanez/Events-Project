@@ -968,3 +968,28 @@ model OrganizerTestimonial {
   @@index([status, updatedAt])
   @@map("organizer_testimonials")
 }
+
+/// Admin assistant: pending actions waiting for the admin's confirmation and the log of every command.
+/// No relations on purpose: snapshot IDs keep the trail after a user or event is deleted.
+model AdminAssistantAction {
+  id         String    @id @default(uuid())
+  /// Who sent the command (the authenticated user, also when the command was denied).
+  adminId    String
+  tool       String
+  phrase     String    @db.VarChar(300)
+  params     Json
+  /// SHA-256 of tool + params: what runs is exactly what was proposed.
+  paramsHash String
+  /// AssistantStatus in lib/assistant/actions.ts.
+  status     String
+  result     String?
+  /// Event at proposal time: { eventId, nome, status, updatedAt }. Null when the command has no event.
+  snapshot   Json?
+  /// Only for proposals. Null in plain log rows.
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([adminId, createdAt])
+  @@index([status, expiresAt])
+}
