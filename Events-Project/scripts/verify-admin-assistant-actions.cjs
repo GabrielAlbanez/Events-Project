@@ -27,10 +27,17 @@ function memoryDatabase() {
   const matches = (row, where) => Object.entries(where).every(([key, want]) => {
     if (want === undefined) return true;
     if (want === null || typeof want !== "object") return row[key] === want;
+    if ("in" in want) return want.in.includes(row[key]);
     return row[key] !== null && ("gt" in want ? row[key] > want.gt : row[key] <= want.lte);
   });
+  // PostgreSQL refuses NUL and half of a surrogate pair in text and in JSONB.
+  const storable = (work) => async (args) => {
+    JSON.stringify(args, (_, item) => { if (typeof item === "string" && /[\0\p{Cs}]/u.test(item)) throw new Error("PostgreSQL: unsupported Unicode in text"); return item; });
+    return work(args);
+  };
+  const guarded = (model) => Object.fromEntries(Object.entries(model).map(([name, work]) => [name, storable(work)]));
   const db = {
-    adminAssistantAction: {
+    adminAssistantAction: guarded({
       create: async ({ data }) => {
         const row = { id: randomUUID(), result: null, snapshot: null, expiresAt: null, createdAt: new Date(), updatedAt: new Date(), ...data };
         for (const key of ["params", "snapshot"]) row[key] = row[key] && jsonb(row[key]);
@@ -46,13 +53,13 @@ function memoryDatabase() {
       findFirst: async ({ where }) => [...rows.values()].find((row) => matches(row, where)) ?? null,
       findUniqueOrThrow: async ({ where }) => ({ ...rows.get(where.id) }),
       findMany: async ({ where }) => [...rows.values()].filter((row) => matches(row, where)),
-    },
-    events: {
+    }),
+    events: guarded({
       create: async ({ data }) => { events.set(data.id, { updatedAt: new Date(), ...data }); },
       update: async ({ where, data }) => { const event = events.get(where.id); Object.assign(event, { updatedAt: new Date(event.updatedAt.getTime() + 1) }, data); },
       delete: async ({ where }) => { events.delete(where.id); },
       findUnique: async ({ where }) => (events.has(where.id) ? { ...events.get(where.id) } : null),
-    },
+    }),
     $transaction: (work) => work(db),
   };
   return db;
@@ -177,10 +184,86 @@ async function verifyActions(db) {
   await assert.rejects(actions.finishAction(db, { actionId: fresh.id, adminId: admin, status: "EXECUTED", result: "x" }), refused(409, "already_used"));
   console.log("PASS: cancel and expire close the action; an unconfirmed one cannot be marked as executed");
 
+  // Cancelling an overdue action closes it as EXPIRED without an error; the other refusals stay.
+  const overdue = await propose(eventId, new Date(Date.now() - 180_000));
+  await assert.rejects(actions.cancelAction(db, { actionId: overdue.id, adminId: other }), refused(404, "not_found"));
+  assert.equal((await row(overdue.id)).status, "PENDING_CONFIRMATION", "another admin cannot close it");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(await actions.cancelAction(db, { actionId: overdue.id, adminId: admin }), undefined);
+    assert.equal((await row(overdue.id)).status, "EXPIRED");
+  }
+  await assert.rejects(actions.cancelAction(db, { actionId: cancelled.id, adminId: admin }), refused(409, "already_used"));
+  await assert.rejects(actions.cancelAction(db, { actionId: once.id, adminId: admin }), refused(409, "already_used"));
+  console.log("PASS: cancelling an expired action closes it as EXPIRED in silence");
+
+  // Text that PostgreSQL cannot store is refused with a log row, never an unhandled database error (CA 5).
+  const hostile = `admin-${randomUUID()}`;
+  const badText = ["\0", "\ud800"];
+  for (const bad of badText) {
+    for (const [tool, params] of [
+      ["propose_approve", { eventId: `${eventId}${bad}` }], ["propose_request_changes", { eventId: `${bad}${eventId}`, reason }], ["propose_request_changes", { eventId, reason: `falta${bad} o endereço` }],
+    ]) await assert.rejects(actions.proposeAction(db, { adminId: hostile, tool, phrase: `Aprova${bad}`, params }), refused(400, "invalid"));
+  }
+  assert.deepEqual((await rowsOf(hostile)).map((item) => [item.status, item.phrase]), Array(6).fill(["FAILED", "Aprova"]));
+  const badIds = [...badText.map((bad) => `${fresh.id}${bad}`), "", "1", "' OR 1=1", `${fresh.id}0`, "x".repeat(5000), null, undefined, { not: "" }];
+  const probe = `admin-${randomUUID()}`;
+  for (const actionId of badIds) {
+    await assert.rejects(actions.confirmAction(db, { actionId, adminId: probe }), refused(404, "not_found"));
+    await assert.rejects(actions.cancelAction(db, { actionId, adminId: probe }), refused(404, "not_found"));
+    await assert.rejects(actions.finishAction(db, { actionId, adminId: probe, status: "EXECUTED", result: "x" }), refused(404, "not_found"));
+  }
+  const probes = await rowsOf(probe);
+  assert.equal(probes.length, badIds.length * 3, "one log row for each refusal");
+  assert.ok(probes.every((item) => item.status === "DENIED" && item.params.raw.length <= 2000));
+  assert.equal((await row(fresh.id)).status, "PENDING_CONFIRMATION");
+  console.log("PASS: NUL, broken Unicode and ids that are not a UUID are refused and logged");
+
+  // The process stopped between the claim and finishAction: the row closes as UNKNOWN and nothing runs again.
+  const crash = async (minutesAgo) => {
+    const at = new Date(Date.now() - minutesAgo * 60_000);
+    const { id } = await propose(eventId, at);
+    await actions.confirmAction(db, { actionId: id, adminId: admin }, at);
+    return id;
+  };
+  const operations = {
+    propose: () => propose(eventId),
+    confirm: () => actions.confirmAction(db, { actionId: randomUUID(), adminId: other }).catch(() => {}),
+    cancel: () => actions.cancelAction(db, { actionId: randomUUID(), adminId: other }).catch(() => {}),
+  };
+  for (const [name, operation] of Object.entries(operations)) {
+    const running = await crash(5), stuck = await crash(30);
+    assert.equal((await row(stuck)).status, "CONFIRMED");
+    await operation();
+    saved = await row(stuck);
+    assert.equal(saved.status, "UNKNOWN", `${name} closes what was left behind, also from another admin`);
+    assert.match(saved.result, /Resultado desconhecido/);
+    assert.equal((await row(running)).status, "CONFIRMED", "one that may still be running is not touched");
+    await assert.rejects(actions.confirmAction(db, { actionId: stuck, adminId: admin }), refused(409, "already_used"));
+    await assert.rejects(actions.cancelAction(db, { actionId: stuck, adminId: admin }), refused(409, "already_used"));
+    assert.equal((await row(stuck)).status, "UNKNOWN", "never confirmed again");
+    // A slow service that ends after the sweep still records the real result, once.
+    await actions.finishAction(db, { actionId: stuck, adminId: admin, status: "EXECUTED", result: "Publicado." });
+    assert.deepEqual([(await row(stuck)).status, (await row(stuck)).result], ["EXECUTED", "Publicado."]);
+    await assert.rejects(actions.finishAction(db, { actionId: stuck, adminId: admin, status: "FAILED", result: "x" }), refused(409, "already_used"));
+  }
+  assert.equal(await actions.settleStuckActions(db), 0, "finished rows are never reopened");
+  console.log("PASS: an action left as CONFIRMED closes as UNKNOWN and is never run again");
+
+  // Housekeeping never blocks the admin.
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const flaky = { ...db, events: db.events, $transaction: db.$transaction.bind(db), adminAssistantAction: new Proxy(db.adminAssistantAction, {
+      get: (model, name) => name !== "updateMany" ? model[name] : (args) => args.where.status === "CONFIRMED" && args.data.status === "UNKNOWN" ? Promise.reject(new Error("sweep")) : model.updateMany(args),
+    }) };
+    await actions.proposeAction(flaky, { adminId: admin, tool: "propose_approve", phrase: "x", params: { eventId } });
+  } finally { console.error = quiet; }
+  console.log("PASS: a failed sweep does not stop the operation");
+
   // CA 5: the log accepts every final status, with bounded text.
   const logger = `admin-${randomUUID()}`;
   const phrase = `a\0${"🎉".repeat(400)}`;
-  for (const status of ["EXECUTED", "CANCELLED", "EXPIRED", "FAILED", "DENIED", "REFUSED_SCOPE"]) {
+  for (const status of ["EXECUTED", "CANCELLED", "EXPIRED", "FAILED", "DENIED", "REFUSED_SCOPE", "UNKNOWN"]) {
     const id = await actions.logAction(db, { adminId: logger, tool: "search_events", phrase, params: { q: "x".repeat(5000) }, status, result: "ok" });
     saved = await row(id);
     assert.equal(saved.status, status);
