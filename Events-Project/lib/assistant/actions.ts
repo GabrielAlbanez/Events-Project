@@ -11,19 +11,27 @@ import { CommunityError } from "@/lib/community/common";
 type Db = Pick<PrismaClient, "adminAssistantAction" | "events" | "$transaction">;
 
 export const ACTION_TTL_MS = 2 * 60_000;
+/** Far above the time limit of any route: after this, a CONFIRMED action is no longer running. */
+export const STUCK_AFTER_MS = 10 * 60_000;
 export const PHRASE_MAX = 300;
 const RESULT_MAX = 500;
 const LOGGED_PARAMS_MAX = 2000;
 
-export type AssistantFinalStatus = "EXECUTED" | "CANCELLED" | "EXPIRED" | "FAILED" | "DENIED" | "REFUSED_SCOPE";
+export type AssistantFinalStatus = "EXECUTED" | "CANCELLED" | "EXPIRED" | "FAILED" | "DENIED" | "REFUSED_SCOPE"
+  /** Confirmed, but the process stopped before it recorded the outcome. The change may or may not have happened. */
+  | "UNKNOWN";
 export type AssistantStatus = "PENDING_CONFIRMATION" | "CONFIRMED" | AssistantFinalStatus;
 
-const eventId = z.string().trim().min(1).max(64);
+/** NUL and half of a surrogate pair: PostgreSQL rejects both, in text and in JSONB. */
+const UNSTORABLE = /[\0\p{Cs}]/u;
+const text = z.string().refine((value) => !UNSTORABLE.test(value));
+const eventId = text.trim().min(1).max(64);
+const actionIdSchema = z.uuid();
 /** Tools that change data. Only these can be proposed, and only with these params. */
 const WRITE_TOOLS = {
   propose_approve: z.strictObject({ eventId }),
   // Same limits as solicitarCorrecao: the reason goes to the organizer as it is.
-  propose_request_changes: z.strictObject({ eventId, reason: z.string().trim().min(5).max(2000) }),
+  propose_request_changes: z.strictObject({ eventId, reason: text.trim().min(5).max(2000) }),
 };
 export type WriteTool = keyof typeof WRITE_TOOLS;
 export type WriteParams = { [T in WriteTool]: z.infer<(typeof WRITE_TOOLS)[T]> };
@@ -45,8 +53,8 @@ export class AssistantActionError extends CommunityError {
   constructor(public readonly code: AssistantErrorCode) { super(...ERRORS[code]); }
 }
 
-/** Cuts by character, never in the middle of an emoji, and drops NUL, which PostgreSQL rejects. */
-const clip = (value: string, max: number): string => Array.from(value.replaceAll("\0", "")).slice(0, max).join("");
+/** Cuts by character, never in the middle of an emoji, and drops what PostgreSQL rejects. */
+const clip = (value: string, max: number): string => Array.from(value).filter((char) => !UNSTORABLE.test(char)).slice(0, max).join("");
 
 /** Sorted keys: JSONB does not keep the key order, so the hash cannot depend on it. */
 function canonical(value: unknown): unknown {
@@ -96,6 +104,7 @@ const readSnapshot = async (db: Pick<Db, "events">, id: string): Promise<EventSn
 export async function proposeAction(
   db: Db, input: { adminId: string; tool: string; phrase: string; params: unknown }, now = new Date(),
 ): Promise<{ id: string; tool: WriteTool; params: WriteParams[WriteTool]; snapshot: EventSnapshot; expiresAt: Date }> {
+  await sweep(db, now);
   const parsed = parseWrite(input.tool, input.params);
   const snapshot = parsed && await readSnapshot(db, parsed.params.eventId);
   if (!parsed || !snapshot) {
@@ -116,6 +125,16 @@ export async function proposeAction(
 
 type Target = { actionId: string; adminId: string };
 
+/** The same answer for an id that is malformed, unknown or from another admin, and always with a DENIED row. */
+async function deny(db: Db, { actionId, adminId }: Target, attempt: string): Promise<AssistantActionError> {
+  await logAction(db, { adminId, tool: attempt, phrase: "", params: { actionId }, status: "DENIED", result: "Ação inexistente ou de outro admin." });
+  return new AssistantActionError("not_found");
+}
+/** The id comes from the browser: only a UUID reaches a query. */
+async function requireActionId(db: Db, input: Target, attempt: string): Promise<void> {
+  if (!actionIdSchema.safeParse(input.actionId).success) throw await deny(db, input, attempt);
+}
+
 /** The only way out of PENDING_CONFIRMATION before the deadline. Atomic: of several calls at once, one gets true. */
 async function claim(db: Pick<Db, "adminAssistantAction">, { actionId, adminId }: Target, status: "CONFIRMED" | "CANCELLED", now: Date): Promise<boolean> {
   const { count } = await db.adminAssistantAction.updateMany({
@@ -125,13 +144,13 @@ async function claim(db: Pick<Db, "adminAssistantAction">, { actionId, adminId }
   return count === 1;
 }
 
-/** Why a claim failed. Another admin's action answers the same as one that does not exist, and leaves a DENIED row. */
-async function claimError(db: Db, { actionId, adminId }: Target, attempt: string, now: Date): Promise<AssistantActionError> {
+/** Why a claim failed. */
+async function claimError(db: Db, input: Target, attempt: string, now: Date): Promise<AssistantActionError> {
+  const { actionId, adminId } = input;
   await expireActions(db, now, { id: actionId, adminId });
   const row = await db.adminAssistantAction.findFirst({ where: { id: actionId, adminId }, select: { status: true } });
   if (row) return new AssistantActionError(row.status === "EXPIRED" ? "expired" : "already_used");
-  await logAction(db, { adminId, tool: attempt, phrase: "", params: { actionId }, status: "DENIED", result: "Ação inexistente ou de outro admin." });
-  return new AssistantActionError("not_found");
+  return deny(db, input, attempt);
 }
 
 /**
@@ -139,6 +158,8 @@ async function claimError(db: Db, { actionId, adminId }: Target, attempt: string
  * The claim and the event check share a transaction, so a row never stays CONFIRMED for an event that changed.
  */
 export async function confirmAction(db: Db, input: Target, now = new Date()): Promise<ConfirmedAction> {
+  await requireActionId(db, input, "confirm_action");
+  await sweep(db, now);
   const outcome = await db.$transaction(async (tx) => {
     if (!await claim(tx, input, "CONFIRMED", now)) return "unclaimed" as const;
     const row = await tx.adminAssistantAction.findUniqueOrThrow({ where: { id: input.actionId } });
@@ -158,14 +179,20 @@ export async function confirmAction(db: Db, input: Target, now = new Date()): Pr
   return outcome;
 }
 
+/** An overdue action ends as EXPIRED without an error: the admin wanted it gone, and it is. */
 export async function cancelAction(db: Db, input: Target, now = new Date()): Promise<void> {
-  if (!await claim(db, input, "CANCELLED", now)) throw await claimError(db, input, "cancel_action", now);
+  await requireActionId(db, input, "cancel_action");
+  await sweep(db, now);
+  if (await claim(db, input, "CANCELLED", now)) return;
+  const error = await claimError(db, input, "cancel_action", now);
+  if (error.code !== "expired") throw error;
 }
 
-/** Closes a confirmed action with what really happened when the service ran. */
+/** Closes a confirmed action with what really happened when the service ran, also when the sweep came first. */
 export async function finishAction(db: Db, input: Target & { status: "EXECUTED" | "FAILED"; result: string }): Promise<void> {
+  await requireActionId(db, input, "finish_action");
   const { count } = await db.adminAssistantAction.updateMany({
-    where: { id: input.actionId, adminId: input.adminId, status: "CONFIRMED" },
+    where: { id: input.actionId, adminId: input.adminId, status: { in: ["CONFIRMED", "UNKNOWN"] } },
     data: { status: input.status, result: clip(input.result, RESULT_MAX) },
   });
   if (count !== 1) throw new AssistantActionError("already_used");
@@ -178,4 +205,21 @@ export async function expireActions(db: Pick<Db, "adminAssistantAction">, now = 
     data: { status: "EXPIRED" },
   });
   return count;
+}
+
+/**
+ * Closes actions left as CONFIRMED because the process stopped before `finishAction`. It only labels the row and never
+ * runs the action again. A claim always happens before `expiresAt`, so counting from it is never too early.
+ */
+export async function settleStuckActions(db: Pick<Db, "adminAssistantAction">, now = new Date()): Promise<number> {
+  const { count } = await db.adminAssistantAction.updateMany({
+    where: { status: "CONFIRMED", expiresAt: { lte: new Date(now.getTime() - STUCK_AFTER_MS) } },
+    data: { status: "UNKNOWN", result: "Resultado desconhecido: a execução foi interrompida. Confira o evento." },
+  });
+  return count;
+}
+
+/** Runs with each operation instead of a cron. Housekeeping never stops what the admin asked for. */
+async function sweep(db: Db, now: Date): Promise<void> {
+  try { await settleStuckActions(db, now); } catch { console.error("Assistant: stuck actions were not settled."); }
 }
