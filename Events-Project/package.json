@@ -42,7 +42,8 @@
     "test:pix-diagnostics": "node scripts/verify-pix-diagnostics.cjs",
     "test:admin-assistant": "node scripts/verify-admin-assistant-actions.cjs",
     "test:admin-assistant-chat": "node scripts/verify-admin-assistant-gemini.cjs && node scripts/verify-admin-assistant-chat.cjs",
-    "test:admin-assistant:db": "node scripts/verify-admin-assistant-actions.cjs --database",
+    "test:admin-assistant-write": "node scripts/verify-admin-assistant-write.cjs",
+    "test:admin-assistant:db": "node scripts/verify-admin-assistant-actions.cjs --database && node scripts/verify-admin-assistant-write.cjs --database",
     "test:offline": "node scripts/run-offline-tests.cjs",
     "typecheck": "tsc --noEmit --incremental false"
   },

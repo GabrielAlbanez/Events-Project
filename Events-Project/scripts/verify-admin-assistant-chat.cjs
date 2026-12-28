@@ -42,6 +42,7 @@ const { assistantTools } = load("lib/assistant/tools/declarations.ts", deps);
 const { UNTRUSTED } = load("lib/ai/features.ts", deps);
 /** Quantas vezes as aspas triplas abrem ou fecham dados, sem contar a frase que explica a regra. */
 const fences = text => text.replaceAll(UNTRUSTED, "").split('"""').length - 1;
+const { WRITE_TOOLS } = load("lib/assistant/actions.ts", deps);
 const { readToolSchemas } = load("lib/assistant/tools/read.ts", deps);
 load("lib/gemini/client.ts", deps).setAiUsageSink(async tag => { state.usage.push(tag); });
 
@@ -128,11 +129,11 @@ const tests = {
     assert.equal(result.lines.filter(line => line.type === "tool").length, 4); assert.equal(state.log.length, 4);
     assert.equal(sent[1].contents.at(-1).parts.length, 6, "toda chamada recebe resposta");
   },
-  async "parâmetro inválido ou ferramenta de escrita inventada: nada roda, o modelo é avisado e fica FAILED"() {
+  async "parâmetro inválido ou ferramenta inventada: nada roda, o modelo é avisado e fica FAILED"() {
     reset();
-    const { lines } = await say("veja", [use("propose_approve", { eventId: "a" })], [use("search_events", { sql: "x" })], "Não consegui.");
+    const { lines } = await say("veja", [use("edit_event", { eventId: "a" })], [use("search_events", { sql: "x" })], "Não consegui.");
     assert.deepEqual(lines, [{ type: "answer", text: "Não consegui." }]);
-    assert.deepEqual(rows(), [["propose_approve", "FAILED"], ["search_events", "FAILED"]]); assert.equal(state.reads, 0);
+    assert.deepEqual(rows(), [["edit_event", "FAILED"], ["search_events", "FAILED"]]); assert.equal(state.reads, 0);
     reset();
     await say("shows", [use("search_events", { name: "Evento a", city: "", date: null })], "Achei.");
     assert.deepEqual(rows(), [["search_events", "EXECUTED"]], "filtro vazio é ignorado");
@@ -140,8 +141,8 @@ const tests = {
   async "CA 6: pedido fora do escopo é recusado antes da IA, com explicação e REFUSED_SCOPE"() {
     const cases = {
       delete: ["apaga o evento Sunset", "Mira, por favor, você pode excluir esse evento?", "remova a conta da Ana"],
-      payment: ["faz um pix de 50 reais", "estorna o pagamento", "reembolse o João"],
-      highlight: ["destaca o evento Sunset", "cria um destaque para o Sunset"],
+      payment: ["faz um pix de 50 reais", "estorna o pagamento", "reembolse o João", "aprova o reembolso da Ana"],
+      highlight: ["destaca o evento Sunset", "cria um destaque para o Sunset", "aprova esse destaque"],
       ticket: ["cancela o ingresso da Ana", "libera ingressos do show", "muda o preço do ingresso"],
       message: ["avisa o organizador que falta a foto", "manda uma mensagem para a Ana", "envie um e-mail para todos"],
       role: ["muda o papel da Ana para promoter", "dá permissão de admin para a Ana", "promova a Ana a administradora"],
@@ -149,7 +150,6 @@ const tests = {
       suspend: ["suspende a Ana", "bloqueia o usuário João"],
       cancel: ["cancela o evento Sunset"],
       edit: ["edita o evento", "muda o horário do Sunset para as 20h", "corrige a descrição"],
-      review: ["aprova o Sunset", "recuse o primeiro", "publica esse"],
     };
     for (const [topic, phrases] of Object.entries(cases)) for (const phrase of phrases) {
       reset();
@@ -160,7 +160,7 @@ const tests = {
     }
   },
   "perguntas e navegação não caem na recusa"() {
-    for (const phrase of ["quantos pendentes?", "resume o próximo", "qual evento foi cancelado?", "eventos publicados em Campinas", "muda para a página de usuários", "abre a tela de denúncias", "tem evento pago amanhã?", "dá um resumo dos destaques da fila", "entre os pendentes, algum aparece como duplicado?", "me avisa quantas denúncias tem", "o que falta no Festival Apaga a Luz?", "faz um resumo do evento", "cancela"]) assert.equal(detectOutOfScope(phrase), null, phrase);
+    for (const phrase of ["quantos pendentes?", "resume o próximo", "qual evento foi cancelado?", "eventos publicados em Campinas", "muda para a página de usuários", "abre a tela de denúncias", "tem evento pago amanhã?", "dá um resumo dos destaques da fila", "entre os pendentes, algum aparece como duplicado?", "me avisa quantas denúncias tem", "o que falta no Festival Apaga a Luz?", "faz um resumo do evento", "cancela", "aprova o Sunset", "recuse o primeiro", "publica esse", "aprova a festa com pix na entrada"]) assert.equal(detectOutOfScope(phrase), null, phrase);
   },
   async "CA 6: o que escapa da lista o modelo recusa, com o texto do servidor; assunto desconhecido vira other"() {
     for (const [args, topic] of [[{ topic: "delete" }, "delete"], [{ topic: "constructor" }, "other"], [null, "other"]]) {
@@ -217,9 +217,14 @@ const tests = {
     reset({ logFails: true }); result = await say("quantos?", [use("queue_summary")], "2.");
     assert.deepEqual(result.lines.map(line => line.type), ["error"], "sem registro, a resposta não sai"); assert.ok(!result.text.includes("chave-falsa"));
   },
-  "as ferramentas do modelo são as 7 de leitura mais a recusa, com os mesmos campos da validação"() {
-    assert.deepEqual(assistantTools.map(tool => tool.name), [...Object.keys(readToolSchemas), "refuse_request"]);
-    for (const tool of assistantTools.slice(0, -1)) {
+  "as ferramentas do modelo são as 7 de leitura, as 2 propostas e a recusa, com os mesmos campos da validação"() {
+    assert.deepEqual(assistantTools.map(tool => tool.name), [...Object.keys(readToolSchemas), ...Object.keys(WRITE_TOOLS), "refuse_request"]);
+    assert.deepEqual(Object.keys(WRITE_TOOLS), ["propose_approve", "propose_request_changes"], "editar, excluir e pagar não existem");
+    for (const tool of assistantTools.filter(item => item.name in WRITE_TOOLS)) {
+      // O nome só serve para achar o evento; a ação guarda o id.
+      assert.deepEqual(Object.keys(tool.parameters.properties).filter(field => field !== "name").sort(), Object.keys(WRITE_TOOLS[tool.name].shape).sort());
+    }
+    for (const tool of assistantTools.filter(item => item.name in readToolSchemas)) {
       const shape = readToolSchemas[tool.name].shape;
       assert.deepEqual(Object.keys(tool.parameters?.properties ?? {}).sort(), Object.keys(shape).sort(), tool.name);
       for (const [field, { enum: values }] of Object.entries(tool.parameters?.properties ?? {})) if (values) {
