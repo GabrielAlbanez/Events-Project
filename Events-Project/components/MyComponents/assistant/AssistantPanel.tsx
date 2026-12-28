@@ -86,7 +86,7 @@ type Props = { open: boolean; onClose: () => void; /** `covers`: the panel hides
 
 /**
  * Mira in text: a sheet over the page on phones, a side panel that leaves the page usable on larger screens.
- * Every string from the server is rendered as text. The conversation lives here and ends when the admin leaves the admin pages.
+ * Every string from the server is rendered as text. The conversation outlives this panel (kept.ts) and ends when the tab reloads.
  */
 export default function AssistantPanel({ open, onClose, onNavigate, returnFocus }: Props) {
   const sheet = useMediaQuery("(max-width: 767px)");
@@ -106,7 +106,8 @@ export default function AssistantPanel({ open, onClose, onNavigate, returnFocus 
   const endsInList = !thinking && items.at(-1)?.kind === "tool";
   const lastQuestion = items.findLast(item => item.kind === "admin")?.id;
   // A list from a button is read from its first line; everything else ends with the answer, so the end is shown.
-  useEffect(() => { if (open) (endsInList ? question : end).current?.scrollIntoView({ block: endsInList ? "start" : "end" }); }, [endsInList, open, sheet, thinking, total]);
+  const showLatest = useCallback(() => (endsInList ? question : end).current?.scrollIntoView({ block: endsInList ? "start" : "end" }), [endsInList]);
+  useEffect(() => { showLatest(); }, [sheet, showLatest, thinking, total]);
 
   return <Dialog open={open} modal={sheet} onOpenChange={next => { if (!next) onClose(); }}>
     <DialogPortal>
@@ -118,7 +119,8 @@ export default function AssistantPanel({ open, onClose, onNavigate, returnFocus 
         style={keyboard}
         className={styles.panel}
         // On a phone the focus goes to the panel, so that the keyboard does not cover it at once.
-        onOpenAutoFocus={event => { event.preventDefault(); (sheet ? content.current : field.current)?.focus(); }}
+        // The lines are on the page only now: a conversation that goes on opens where it stopped.
+        onOpenAutoFocus={event => { event.preventDefault(); (sheet ? content.current : field.current)?.focus(); showLatest(); }}
         onCloseAutoFocus={event => { event.preventDefault(); returnFocus(); }}
         // Beside the page, a click on the page is work, not a request to close.
         onInteractOutside={event => { if (!sheet) event.preventDefault(); }}

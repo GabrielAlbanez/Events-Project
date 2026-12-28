@@ -16,6 +16,13 @@
   .panel { inset:auto 16px 16px auto; width:min(420px, calc(100vw - 32px)); height:min(820px, max(420px, calc(100dvh - var(--site-header-height, 76px) - 32px)), calc(100dvh - 32px)); border-bottom:1px solid hsl(var(--border)); border-radius:var(--em-radius-banner); box-shadow:var(--em-shadow-elevated); }
   .composer { padding-bottom:16px; }
 }
+/* Review queue: the event detail sticks to the right with the decision buttons at its base, so the launcher waits at its left. */
+@media(min-width:1024px) {
+  :global(body:has([data-review-detail])) .launcher { right:calc(max(0px, (100vw - 1440px) / 2) + 464px); }
+}
+@media(min-width:1280px) {
+  :global(body:has([data-review-detail])) .launcher { right:calc(max(0px, (100vw - 1440px) / 2) + 524px); }
+}
 @media(prefers-reduced-motion:no-preference) {
   .launcher { transition:border-color .16s; }
   .panel[data-state="open"] { animation:panelIn .24s cubic-bezier(.22,1,.36,1); }

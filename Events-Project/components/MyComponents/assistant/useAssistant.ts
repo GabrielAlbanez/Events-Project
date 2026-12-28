@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { AssistantConfirmRequest, AssistantMessage } from "@/types/assistant";
 import { deadlineOf, describeResult, readMessages, requestOf, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
+import { changeConversation, DECIDED_EVENT, readConversation, watchConversation, type DecidedEvent } from "./kept";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 /** A little more than the 60 s of the routes: a stuck network never leaves Mira thinking. */
@@ -16,22 +17,18 @@ async function messageOf(response: Response): Promise<string | null> {
 }
 
 /**
- * The conversation lives in this page only: nothing is stored, and the server keeps no conversation.
- * `onNavigate` runs after the answer, when Mira opened an admin page.
+ * The conversation lives in the memory of this tab (kept.ts): nothing is stored, and the server keeps no conversation.
+ * An answer that arrives while the admin changes page still enters it. `onNavigate` runs after the answer, when Mira
+ * opened an admin page and this screen is still there.
  */
 export function useAssistant(onNavigate: (href: string) => void) {
-  const [items, setItems] = useState<Item[]>([]);
-  const [thinking, setThinking] = useState(false);
-  const current = useRef<Item[]>([]);
-  const nextId = useRef(1);
-  const controller = useRef<AbortController | null>(null);
+  const { items, thinking } = useSyncExternalStore(watchConversation, readConversation, readConversation);
   const navigate = useRef(onNavigate);
-  useEffect(() => { navigate.current = onNavigate; }, [onNavigate]);
-  useEffect(() => () => { controller.current?.abort(); controller.current = null; }, []);
+  useEffect(() => { navigate.current = onNavigate; return () => { navigate.current = () => {}; }; }, [onNavigate]);
 
-  const update = useCallback((change: (items: Item[]) => Item[]) => { current.current = change(current.current); setItems(current.current); }, []);
+  const update = useCallback((change: (items: Item[]) => Item[]) => changeConversation({ items: change(readConversation().items) }), []);
   const add = useCallback((item: NewItem) => {
-    const id = nextId.current++;
+    const id = (readConversation().items.at(-1)?.id ?? 0) + 1;
     update(all => [...all, { ...item, id } as Item]);
     return id;
   }, [update]);
@@ -41,19 +38,17 @@ export function useAssistant(onNavigate: (href: string) => void) {
 
   const ask = useCallback(async (request: Ask) => {
     // One request at a time: a second tap while Mira thinks is ignored.
-    if (controller.current) return;
+    if (readConversation().thinking) return;
     const abort = new AbortController();
-    controller.current = abort;
-    const body = JSON.stringify(requestOf(request, current.current));
+    const body = JSON.stringify(requestOf(request, readConversation().items));
     const asked = add({ kind: "admin", text: request.kind === "talk" ? request.text : request.label });
-    setThinking(true);
+    changeConversation({ thinking: true });
 
     const fail = (text: string, retry: boolean) => {
       update(all => all.map(item => item.id === asked && item.kind === "admin" ? { ...item, failed: true } : item));
       add({ kind: "error", text, ...(retry ? { retry: request } : {}) });
     };
-    let timedOut = false;
-    const timer = window.setTimeout(() => { timedOut = true; abort.abort(); }, CLIENT_TIMEOUT_MS);
+    const timer = window.setTimeout(() => abort.abort(), CLIENT_TIMEOUT_MS);
     try {
       const response = await fetch("/api/admin/assistant", { method: "POST", headers: JSON_HEADERS, body, signal: abort.signal });
       if (!response.ok || !response.body) { fail(await messageOf(response) ?? texts.down, !NO_RETRY.has(response.status)); return; }
@@ -78,18 +73,16 @@ export function useAssistant(onNavigate: (href: string) => void) {
       });
       if (!ended) fail(texts.cut, true);
       else if (href && !failed) navigate.current(href);
-    } catch {
-      // Leaving the page aborts in silence.
-      if (!abort.signal.aborted || timedOut) fail(texts.offline, true);
-    } finally {
+    } catch { fail(texts.offline, true); }
+    finally {
       window.clearTimeout(timer);
-      if (controller.current === abort) { controller.current = null; setThinking(false); }
+      changeConversation({ thinking: false });
     }
   }, [add, update]);
 
   /** `via` tells the log how the admin confirmed. Sends once: whatever comes back closes the card. */
   const confirm = useCallback(async (id: number, via: AssistantConfirmRequest["via"] = "button") => {
-    const item = current.current.find(entry => entry.id === id);
+    const item = readConversation().items.find(entry => entry.id === id);
     if (item?.kind !== "proposal" || item.status !== "pending") return;
     if (Date.now() >= item.deadline) { setProposal(id, "expired", texts.expired); return; }
     setProposal(id, "confirming");
@@ -101,12 +94,13 @@ export function useAssistant(onNavigate: (href: string) => void) {
       const message = await messageOf(response);
       if (response.status === 410) setProposal(id, "expired", texts.expired);
       else setProposal(id, response.ok && message ? "done" : "failed", message ?? texts.notSure);
+      if (response.ok) window.dispatchEvent(new CustomEvent(DECIDED_EVENT, { detail: item.proposal.tool === "propose_approve" ? { validatedEventIds: [item.proposal.event.id] } : {} }) satisfies DecidedEvent);
     } catch { setProposal(id, "failed", texts.notSure); }
     finally { window.clearTimeout(timer); }
   }, [setProposal]);
 
   const dismiss = useCallback((id: number, status: "cancelled" | "expired") => {
-    const item = current.current.find(entry => entry.id === id);
+    const item = readConversation().items.find(entry => entry.id === id);
     if (item?.kind === "proposal" && item.status === "pending") setProposal(id, status, texts[status]);
   }, [setProposal]);
 

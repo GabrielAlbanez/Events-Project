@@ -61,15 +61,17 @@ function checkRules() {
   assert.equal(say({ type: "tool", name: "get_event_summary", result: { status: "not_found", message: "Não achei." } }), "Não achei.");
 }
 
-/** Runs the hook without a browser: state goes to `view`, and `answers` replaces the server. */
-function startHook(answers, onNavigate = () => {}) {
-  const view = { items: [], requests: [] };
+/** Runs the hook without a browser: `answers` replaces the server. The same `cache` is the same tab: the conversation goes on. */
+function startHook(answers, onNavigate = () => {}, cache = new Map()) {
+  const view = { requests: [], cleanups: [], decided: [] };
   const fakeReact = {
-    useState: first => [first, value => { if (Array.isArray(value)) view.items = value; }],
-    useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { fn(); },
+    useSyncExternalStore: (_watch, get) => get(), useRef: value => ({ current: value }), useCallback: fn => fn,
+    useEffect: fn => { const cleanup = fn(); if (cleanup) view.cleanups.push(cleanup); },
   };
-  const { useAssistant: start } = load(`${FOLDER}/useAssistant`, { react: fakeReact }, new Map());
+  const { useAssistant: start } = load(`${FOLDER}/useAssistant`, { react: fakeReact }, cache);
+  const kept = load(`${FOLDER}/kept`, {}, cache);
   global.window = globalThis;
+  global.dispatchEvent = event => { view.decided.push([event.type, event.detail]); };
   global.fetch = async (url, options) => {
     view.requests.push({ url, body: JSON.parse(options.body) });
     const answer = answers.shift();
@@ -77,7 +79,7 @@ function startHook(answers, onNavigate = () => {}) {
     return Array.isArray(answer) ? new Response(answer.map(line => JSON.stringify(line)).join("\n")) : Response.json(answer.body, { status: answer.status });
   };
   const { ask, confirm, dismiss } = start(onNavigate);
-  return { ask, confirm, dismiss, requests: view.requests, get items() { return view.items; }, get last() { return view.items.at(-1); } };
+  return { ask, confirm, dismiss, requests: view.requests, decided: view.decided, leave: () => view.cleanups.forEach(cleanup => cleanup()), get items() { return kept.readConversation().items; }, get last() { return kept.readConversation().items.at(-1); } };
 }
 const talk = text => ({ kind: "talk", text });
 
@@ -106,6 +108,79 @@ async function checkConversation() {
     mira = startHook([answer]);
     await mira.ask(talk("oi"));
     assert.deepEqual([mira.last.text, mira.last.retry], [text, talk("oi")]);
+  }
+}
+
+/** The admin pages and the review queue have different layouts, so going from one to the other mounts Mira again. */
+async function checkKept() {
+  const tab = new Map(), visited = [];
+  const first = startHook([[proposal("a")], [tool("navigate_admin", { page: "fila", href: "/EventsCreated", label: "Fila" }), { type: "answer", text: "Abri." }]], href => visited.push(href), tab);
+  await first.ask(talk("aprova"));
+  const late = first.ask(talk("abre a fila"));
+  first.leave();
+  await late;
+  assert.deepEqual(visited, [], "an answer that arrives after leaving opens no page");
+  const done = { status: 200, body: { status: "executed", tool: "propose_approve", eventId: "b", message: "Pronto." } };
+  const second = startHook([[proposal("b")], done, [proposal("c")], { status: 409, body: { message: "Mudou." } }], undefined, tab);
+  assert.deepEqual(second.items.map(item => item.kind), ["admin", "proposal", "admin", "tool", "mira"], "the conversation goes on, with the answer that arrived meanwhile");
+  await second.ask(talk("aprova b"));
+  assert.equal(new Set(second.items.map(item => item.id)).size, second.items.length, "no repeated id");
+  await second.confirm(second.last.id);
+  await second.ask(talk("aprova c"));
+  await second.confirm(second.last.id);
+  assert.deepEqual(second.decided, [["assistant-decided", { validatedEventIds: ["b"] }]], "the queue hears about what changed, and only that");
+  assert.equal(startHook([]).items.length, 0, "a reload starts again");
+}
+
+/** The button with a small copy of the browser history and of the rule of Next: an entry without its state reloads the page. */
+async function checkHistory() {
+  const mount = (pathname, cache) => {
+    const stack = [{ __NA: true, tree: "next" }], listeners = [], opened = [], effects = [], routes = [];
+    let at = 0, reloads = 0;
+    const travel = to => { at = to; const event = { state: stack[at] }; if (event.state && !event.state.__NA) reloads++; listeners.forEach(listener => listener(event)); };
+    global.window = {
+      history: { get state() { return stack[at]; }, pushState: state => { stack.splice(++at, Infinity, state); }, back: () => travel(at - 1) },
+      addEventListener: (_type, listener) => listeners.push(listener), removeEventListener: () => {},
+    };
+    let hooks = 0;
+    const fakeReact = {
+      useState: first => { const index = hooks++; let value = typeof first === "function" ? first() : first; if (index === 0) opened.push(value); return [value, next => { value = typeof next === "function" ? next(value) : next; if (index === 0) opened.push(value); }]; },
+      useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { effects.push(fn); },
+    };
+    const { AssistantLauncher } = load(`${FOLDER}/AssistantLauncher`, {
+      react: fakeReact, "next/dynamic": () => "Panel", "./AssistantPanel": {}, "./Assistant.module.css": {},
+      "next/navigation": { usePathname: () => pathname, useRouter: () => ({ push: href => routes.push(["push", href]), replace: href => routes.push(["replace", href]) }) },
+      "react-toastify": { toast: { error: () => {} } },
+    }, cache);
+    // One render: the panel is drawn from the state that the first render already had.
+    const [button, panel] = AssistantLauncher().props.children;
+    effects.forEach(effect => effect());
+    return { tap: button.props.onClick, panel, routes, stack, travel, get at() { return at; }, get isOpen() { return opened.at(-1); }, get reloads() { return reloads; } };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  const page = mount("/admin", new Map());
+  assert.equal(page.isOpen, false);
+  page.tap();
+  await settle();
+  assert.deepEqual([page.isOpen, page.at, page.stack[1]], [true, 1, { __NA: true, tree: "next", assistantPanel: true }], "the entry of the panel keeps the state of Next");
+  page.travel(0);
+  assert.equal(page.isOpen, false, "back closes the panel");
+  page.travel(1);
+  assert.equal(page.reloads, 0, "back and forward do not reload the page, so the conversation stays");
+
+  // Mira opens the queue: beside the page the panel goes along; over the page (phone) it closes, and the conversation stays.
+  for (const [covers, opens] of [[false, true], [true, false]]) {
+    const cache = new Map();
+    load(`${FOLDER}/kept`, {}, cache).changeConversation({ items: items({ kind: "mira", text: "oi" }) });
+    const admin = mount("/admin", cache);
+    admin.panel.props.onNavigate("/EventsCreated", covers);
+    assert.deepEqual(admin.routes, [["push", "/EventsCreated"]]);
+    cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
+    const queue = mount("/EventsCreated", cache);
+    assert.deepEqual([queue.isOpen, Boolean(queue.panel)], [opens, true]);
+    cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
+    assert.equal(mount("/EventsCreated", cache).isOpen, false, "only that once");
   }
 }
 
@@ -175,26 +250,29 @@ function checkCards() {
 async function checkAccess() {
   const Launcher = () => null;
   const calls = [];
-  const gate = async (enabled, getUser) => {
-    calls.length = 0;
-    const layout = load("app/(adminRoutes)/layout.tsx", {
-      "next/headers": { headers: async () => { calls.push("headers"); } },
-      "@/components/MyComponents/assistant/AssistantLauncher": { AssistantLauncher: Launcher },
-      "@/lib/adminAuth": { getAuthenticatedUser: async (...args) => { calls.push(args); return getUser(); } },
-      "@/lib/assistant/chat": { assistantEnabled: () => enabled },
-    }, new Map()).default({ children: "página" });
-    const [page, slot] = layout.props.children;
-    assert.equal(page, "página", "the page is untouched");
-    const log = console.error;
-    console.error = () => {};
-    try { return (await slot.props.children.type())?.type ?? null; } finally { console.error = log; }
-  };
-  assert.equal(await gate(true, () => ({ id: "1", role: "ADMIN" })), Launcher);
-  assert.deepEqual(calls, ["headers", [undefined, { allowImpersonation: false }]]);
-  assert.equal(await gate(false, () => ({ id: "1", role: "ADMIN" })), null);
-  assert.deepEqual(calls, [], "switch off: no session or database read");
-  for (const user of [null, { id: "1", role: "BASIC" }]) assert.equal(await gate(true, () => user), null);
-  assert.equal(await gate(true, () => { throw new Error("database"); }), null, "a database failure hides the button, not the page");
+  // The admin pages, and the page that is the agenda for everyone and the review queue for the admin.
+  for (const file of ["app/(adminRoutes)/layout.tsx", "app/(publicRoutes)/EventsCreated/layout.tsx"]) {
+    const gate = async (enabled, getUser) => {
+      calls.length = 0;
+      const layout = load(file, {
+        "next/headers": { headers: async () => { calls.push("headers"); } },
+        "./AssistantLauncher": { AssistantLauncher: Launcher },
+        "@/lib/adminAuth": { getAuthenticatedUser: async (...args) => { calls.push(args); return getUser(); } },
+        "@/lib/assistant/chat": { assistantEnabled: () => enabled },
+      }, new Map()).default({ children: "página" });
+      const [page, slot] = layout.props.children;
+      assert.equal(page, "página", "the page is untouched");
+      const log = console.error;
+      console.error = () => {};
+      try { return (await slot.type().props.children.type())?.type ?? null; } finally { console.error = log; }
+    };
+    assert.equal(await gate(true, () => ({ id: "1", role: "ADMIN" })), Launcher);
+    assert.deepEqual(calls, ["headers", [undefined, { allowImpersonation: false }]]);
+    assert.equal(await gate(false, () => ({ id: "1", role: "ADMIN" })), null);
+    assert.deepEqual(calls, [], "switch off: no session or database read");
+    for (const user of [null, { id: "1", role: "BASIC" }]) assert.equal(await gate(true, () => user), null);
+    assert.equal(await gate(true, () => { throw new Error("database"); }), null, "a database failure hides the button, not the page");
+  }
 }
 
 function checkWiring() {
@@ -205,13 +283,19 @@ function checkWiring() {
   assert.match(launcher, /import\("\.\/AssistantPanel"\)/);
   assert.match(launcher, /dynamic\(loadPanel, \{ ssr: false \}\)/);
   assert.doesNotMatch(launcher, /from "\.\/(AssistantPanel|useAssistant|EventCards|ProposalCard)"/, "the panel is not in the first download");
+  assert.match(read("app/(publicRoutes)/EventsCreated/AgendaClient.tsx"), /if \(!isAdmin\) return;\s+const onDecided = [^\n]*handleAdminChanged/, "the queue refreshes after a decision in the assistant");
+  assert.match(read("components/MyComponents/SiteHeader.module.css"), /\.shell\[data-mobile-nav\] \{ --mobile-nav-space:/, "the site shell sets the height of the phone bar");
   assert.match(read(`${FOLDER}/Assistant.module.css`), /\.launcher \{[^}]*bottom:calc\(var\(--mobile-nav-space, env\(safe-area-inset-bottom, 0px\)\) \+ 16px\)/, "above the phone bar and the safe area");
+  assert.match(read("components/MyComponents/admin/AdminReviewWorkspace.tsx"), /<aside data-review-detail /, "the review detail is marked for the launcher");
+  assert.match(read(`${FOLDER}/Assistant.module.css`), /:has\(\[data-review-detail\]\)\) \.launcher \{ right:/, "beside the review detail, not over its decision buttons");
 }
 
 (async () => {
   await checkStream();
   checkRules();
   await checkConversation();
+  await checkKept();
+  await checkHistory();
   await checkConfirm();
   checkCards();
   await checkAccess();

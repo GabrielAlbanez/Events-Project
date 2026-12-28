@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { AssistantMark } from "./AssistantMark";
+import { keepOpenAt, opensAt, readConversation } from "./kept";
 import styles from "./Assistant.module.css";
 
 const loadPanel = () => import("./AssistantPanel");
@@ -15,16 +16,17 @@ const AssistantPanel = dynamic(loadPanel, { ssr: false });
 const MARK = "assistantPanel";
 const marked = (state: unknown) => typeof state === "object" && state !== null && MARK in state;
 
-/** Fixed button that opens Mira. The server decides who gets it (app/(adminRoutes)/layout.tsx). */
+/** Fixed button that opens Mira. The server decides who gets it (AssistantSlot.tsx). */
 export function AssistantLauncher() {
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => opensAt(pathname));
   /** Stays true after the first tap: the conversation survives closing the panel and changing between admin pages. */
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => open || readConversation().items.length > 0);
   const [loading, setLoading] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
 
+  useEffect(() => { keepOpenAt(null); }, [pathname]);
   useEffect(() => {
     const onPop = (event: PopStateEvent) => setOpen(isOpen => isOpen && marked(event.state));
     window.addEventListener("popstate", onPop);
@@ -39,7 +41,8 @@ export function AssistantLauncher() {
     finally { setLoading(false); }
     setLoaded(true);
     setOpen(true);
-    if (!marked(window.history.state)) window.history.pushState({ [MARK]: true }, "");
+    // Next reloads the page, and the conversation goes, when an entry comes back without the state that Next wrote in it.
+    if (!marked(window.history.state)) window.history.pushState({ ...window.history.state, [MARK]: true }, "");
   };
 
   const close = useCallback(() => {
@@ -50,7 +53,7 @@ export function AssistantLauncher() {
   /** Takes the place of the panel in the history. On a phone the panel covers the page, so it closes. */
   const go = useCallback((href: string, covers: boolean) => {
     if (href === pathname) { if (covers) close(); return; }
-    if (covers) setOpen(false);
+    if (covers) setOpen(false); else keepOpenAt(href);
     if (marked(window.history.state)) router.replace(href); else router.push(href);
   }, [close, pathname, router]);
 

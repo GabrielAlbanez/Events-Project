@@ -8,6 +8,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHideGlobalRealtimeNotice, useSocket, useSocketStatus } from "@/context/SocketContext";
 import TableEventsClient, { ViewModeToggle, type EventViewMode } from "@/components/MyComponents/TableEventsClient";
 import { AdminReviewWorkspace } from "@/components/MyComponents/admin/AdminReviewWorkspace";
+import { DECIDED_EVENT, type DecidedEvent } from "@/components/MyComponents/assistant/kept";
 import PublicEventFilters, { DiscoveryFilter, emptyDiscoveryFilter, filterDiscovery } from "@/components/MyComponents/PublicEventFilters";
 import { AlertCircle, CalendarDays, MapPin, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { matchesPeriod, type DiscoveryPeriod } from "@/lib/discoveryPeriod";
@@ -129,6 +130,13 @@ export default function AgendaClient({ initialEvents }: { initialEvents: Evento[
   }, [fetchEvents, socket]);
 
   const isAdmin = user?.role === "ADMIN";
+  // A decision confirmed in the assistant updates the queue like one made with the buttons of this page.
+  useEffect(() => {
+    if (!isAdmin) return;
+    const onDecided = (event: Event) => handleAdminChanged((event as DecidedEvent).detail);
+    window.addEventListener(DECIDED_EVENT, onDecided);
+    return () => window.removeEventListener(DECIDED_EVENT, onDecided);
+  }, [handleAdminChanged, isAdmin]);
   const showsToolbar = !isAdmin && !isLoading && !error;
   // Section headings stick right under the toolbar: publish its height as --agenda-sticky-top, and mark it while stuck.
   useEffect(() => {
