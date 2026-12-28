@@ -63,8 +63,8 @@ export type EventDetails = PendingEvent & {
 
 type Found<T> = { status: "ok"; data: T };
 /** More than one event fits: the assistant asks which one and proposes nothing. */
-type Ambiguous = { status: "ambiguous"; total: number; candidates: EventBrief[] };
-type Refused = { status: "not_found" | "invalid"; message: string };
+export type Ambiguous = { status: "ambiguous"; total: number; candidates: EventBrief[] };
+export type Refused = { status: "not_found" | "invalid"; message: string };
 export type ReadToolData = {
   queue_summary: { pending: number; imported: number; withProblems: number };
   list_pending: { total: number; remaining: number; events: PendingEvent[] };
@@ -98,7 +98,7 @@ function matchesCity(address: string | null | undefined, query: string) {
 }
 
 /** The queue rules read the local clock and the server runs in UTC: this is the admin's wall clock in São Paulo. */
-function saoPauloClock(now: Date) {
+export function saoPauloClock(now: Date) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(now);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(item => item.type === type)?.value);
   return new Date(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
@@ -120,7 +120,8 @@ const verdictText: Record<EventTriageSummary["verdict"], string> = {
 };
 const triageText = (triage: EventTriageSummary) => triage.aiReview ? REVIEW_SUMMARY[triage.aiReview.result] : verdictText[triage.verdict];
 
-function toBrief(event: Evento, now: Date): EventBrief {
+type BriefSource = Pick<Evento, "id" | "nome" | "status" | "validate" | "dataInicio" | "dataFim" | "startTime" | "endereco" | "organizerName" | "user">;
+export function toBrief(event: BriefSource, now: Date): EventBrief {
   return {
     id: event.id, name: line(event.nome, 120) || "Evento sem nome", status: eventStatusLabels[effectiveStatus(event)],
     schedule: line(formatSchedule(event), 60), startsIn: relativeStart(event, now)?.label ?? null,
@@ -204,7 +205,7 @@ export function createReadTools(deps: ReadToolDeps = services, instant: Date = n
 }
 
 /** Text for the model: the result as data between delimiters. Quotes inside it are swapped, so no event text can close them. */
-export function forModel(result: ReadToolResult): string {
+export function forModel(result: ReadToolResult | Ambiguous | Refused): string {
   const data = JSON.stringify(result, (_key, value: unknown) => typeof value === "string" ? value.replace(/"/g, "'") : value);
   return `${UNTRUSTED}\n"""\n${data}\n"""`;
 }

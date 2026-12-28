@@ -28,12 +28,13 @@ const text = z.string().refine((value) => !UNSTORABLE.test(value));
 const eventId = text.trim().min(1).max(64);
 const actionIdSchema = z.uuid();
 /** Tools that change data. Only these can be proposed, and only with these params. */
-const WRITE_TOOLS = {
+export const WRITE_TOOLS = {
   propose_approve: z.strictObject({ eventId }),
   // Same limits as solicitarCorrecao: the reason goes to the organizer as it is.
   propose_request_changes: z.strictObject({ eventId, reason: text.trim().min(5).max(2000) }),
 };
 export type WriteTool = keyof typeof WRITE_TOOLS;
+export const isWriteTool = (name: string): name is WriteTool => Object.hasOwn(WRITE_TOOLS, name);
 export type WriteParams = { [T in WriteTool]: z.infer<(typeof WRITE_TOOLS)[T]> };
 
 const snapshotSchema = z.object({ eventId: z.string(), nome: z.string(), status: z.string(), updatedAt: z.string() });
@@ -41,10 +42,11 @@ export type EventSnapshot = z.infer<typeof snapshotSchema>;
 
 export type ConfirmedAction = { [T in WriteTool]: { id: string; tool: T; params: WriteParams[T]; snapshot: EventSnapshot } }[WriteTool];
 
-export type AssistantErrorCode = "invalid" | "not_found" | "already_used" | "expired" | "event_changed";
+export type AssistantErrorCode = "invalid" | "not_found" | "not_pending" | "already_used" | "expired" | "event_changed";
 const ERRORS: Record<AssistantErrorCode, [status: number, message: string]> = {
   invalid: [400, "Não entendi os dados dessa ação. Tente de novo."],
   not_found: [404, "Ação não encontrada."],
+  not_pending: [409, "Esse evento não está em análise. Só dá para aprovar ou pedir correção de evento pendente."],
   already_used: [409, "Essa ação já foi usada ou cancelada."],
   expired: [410, "O prazo para confirmar acabou. Peça de novo."],
   event_changed: [409, "O evento mudou desde o pedido. Peça de novo para conferir os dados atuais."],
@@ -90,9 +92,9 @@ export async function logAction(db: Db, input: LogInput): Promise<string> {
 }
 
 function parseWrite(tool: string, params: unknown): { tool: WriteTool; params: WriteParams[WriteTool] } | null {
-  if (!Object.hasOwn(WRITE_TOOLS, tool)) return null;
-  const parsed = WRITE_TOOLS[tool as WriteTool].safeParse(params);
-  return parsed.success ? { tool: tool as WriteTool, params: parsed.data } : null;
+  if (!isWriteTool(tool)) return null;
+  const parsed = WRITE_TOOLS[tool].safeParse(params);
+  return parsed.success ? { tool, params: parsed.data } : null;
 }
 
 const readSnapshot = async (db: Pick<Db, "events">, id: string): Promise<EventSnapshot | null> => {
@@ -107,9 +109,10 @@ export async function proposeAction(
   await sweep(db, now);
   const parsed = parseWrite(input.tool, input.params);
   const snapshot = parsed && await readSnapshot(db, parsed.params.eventId);
-  if (!parsed || !snapshot) {
-    const error = new AssistantActionError(parsed ? "not_found" : "invalid");
-    await logAction(db, { ...input, status: "FAILED", result: parsed ? "Evento não encontrado." : error.message });
+  // Both actions only exist for an event under review, so anything else is refused now and not at the confirmation.
+  if (!parsed || snapshot?.status !== "PENDING") {
+    const error = new AssistantActionError(!parsed ? "invalid" : snapshot ? "not_pending" : "not_found");
+    await logAction(db, { ...input, status: "FAILED", result: error.code === "not_found" ? "Evento não encontrado." : error.message });
     throw error;
   }
   const expiresAt = new Date(now.getTime() + ACTION_TTL_MS);
