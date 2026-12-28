@@ -6,10 +6,17 @@
 .launcherMark { width:40px; height:40px; }
 .launcherName { display:none; }
 
-/* The window: almost the whole screen on phones, the middle of the page on larger screens. */
+/* The window: almost the whole screen on phones (above the phone bar), the middle of the page on larger screens. */
 .backdrop { background:hsl(222 45% 6%/.5); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
-.panel { --panel:var(--background); position:fixed; z-index:100; inset:auto 8px calc(var(--keyboard, env(safe-area-inset-bottom, 0px)) + 8px); display:flex; flex-direction:column; height:calc(var(--viewport, calc(100dvh - env(safe-area-inset-bottom, 0px))) - env(safe-area-inset-top, 0px) - 16px); overflow:hidden; overflow:clip; border:1px solid hsl(var(--border)); border-radius:var(--em-radius-banner); background:hsl(var(--panel)); color:hsl(var(--foreground)); box-shadow:0 2px 6px rgb(0 0 0/.12), 0 40px 90px -30px rgb(0 0 0/.55); outline:none; }
+.panel { --panel:var(--background); position:fixed; z-index:100; inset:auto 8px calc(var(--keyboard, var(--mobile-nav-space, env(safe-area-inset-bottom, 0px))) + 8px); display:flex; flex-direction:column; height:calc(var(--viewport, calc(100dvh - var(--mobile-nav-space, env(safe-area-inset-bottom, 0px)))) - env(safe-area-inset-top, 0px) - 16px); overflow:hidden; overflow:clip; border:1px solid hsl(var(--border)); border-radius:var(--em-radius-banner); background:hsl(var(--panel)); color:hsl(var(--foreground)); box-shadow:0 2px 6px rgb(0 0 0/.12), 0 40px 90px -30px rgb(0 0 0/.55); outline:none; }
 :global(.dark) .panel { --panel:221 23% 8%; }
+
+/* The window is drawn in <body>, outside the site shell that sets --mobile-nav-space: same value as in SiteHeader.module.css.
+   The bar stays readable: the backdrop blurs only what is above it, and its shadow darkens the bar. */
+@media(max-width:767px) {
+  :global(body:has([data-mobile-nav])) .panel, :global(body:has([data-mobile-nav])) .backdrop { --mobile-nav-space:calc(64px + env(safe-area-inset-bottom,0px)); }
+  :global(body:has([data-mobile-nav])) .backdrop { bottom:var(--mobile-nav-space); box-shadow:0 var(--mobile-nav-space) 0 hsl(222 45% 6%/.5); }
+}
 
 /* One header with two shapes: tall with a big orb before the first message, one line after it. */
 .header { position:relative; isolation:isolate; display:flex; flex-shrink:0; align-items:center; gap:12px; min-height:72px; padding:12px 64px 12px 16px; border-bottom:1px solid hsl(var(--border)); }
