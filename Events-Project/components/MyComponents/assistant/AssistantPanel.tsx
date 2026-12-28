@@ -133,15 +133,15 @@ function Conversation({ items, thinking, compact, onAsk, onNavigate, onConfirm, 
   const endsInList = !thinking && items.at(-1)?.kind === "tool";
   const lastQuestion = items.findLast(item => item.kind === "admin")?.id;
   const last = items.at(-1);
-  /** A plan grows while it runs: its end stays on the screen. */
-  const lines = last?.kind === "plan" ? last.progress.lines.length + (last.progress.summary ? 1 : 0) : 0;
+  /** A plan grows while it runs, and its end brings the summary and the button: the end stays on the screen. */
+  const grown = last?.kind === "plan" ? `${last.progress.lines.length} ${last.progress.running} ${Boolean(last.progress.offer)}` : "";
   // A list from a button is read from its first line; everything else ends with the answer, so the end is shown.
   useEffect(() => {
     if (!total) return;
     const smooth = shown.current && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
     shown.current = true;
     (endsInList ? question : end).current?.scrollIntoView({ block: endsInList ? "start" : "end", behavior: smooth ? "smooth" : "auto" });
-  }, [compact, endsInList, lines, thinking, total]);
+  }, [compact, endsInList, grown, thinking, total]);
 
   return <>
     <div role="log" aria-label="Conversa com a Mira" className="space-y-3.5">
