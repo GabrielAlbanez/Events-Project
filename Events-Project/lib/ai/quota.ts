@@ -8,7 +8,7 @@ import type { Prisma } from "@prisma/client";
  * parallel requests cannot pass the limit (under contention it may refuse a few too many).
  */
 type QuotaDb = Pick<Prisma.TransactionClient, "verificationToken">;
-export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan" | "review" | "translate" | "advice";
+export type AiFeature = "draft" | "promo" | "tips" | "search" | "summary" | "ask" | "plan" | "review" | "translate" | "advice" | "assistant";
 export interface AiLimit { perKey: number; perKeyWindowMs: number; global: number; globalWindowMs: number }
 
 const HOUR = 60 * 60 * 1000;
@@ -24,6 +24,8 @@ export const AI_LIMITS: Record<AiFeature, AiLimit> = {
   translate: { perKey: 1_000_000, perKeyWindowMs: HOUR, global: 100, globalWindowMs: DAY },
   advice: { perKey: 6, perKeyWindowMs: HOUR, global: 80, globalWindowMs: DAY },
   review: { perKey: 200, perKeyWindowMs: HOUR, global: 300, globalWindowMs: DAY },
+  /** One use per turn of the admin assistant, which may call the model a few times. */
+  assistant: { perKey: 60, perKeyWindowMs: HOUR, global: 400, globalWindowMs: DAY },
 };
 export const AI_QUOTA_PREFIX = "ai-rate:";
 
