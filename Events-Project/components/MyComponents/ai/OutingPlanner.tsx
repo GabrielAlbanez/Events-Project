@@ -5,11 +5,12 @@ import Image from "next/image";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { LazyMotion, m, useReducedMotion } from "framer-motion";
-import { ArrowRight, CalendarDays, CircleAlert, Clock, Gift, GraduationCap, Loader2, MapPin, MessageCircle, Music, Pencil, Route, SearchX, Ticket, X } from "lucide-react";
+import { ArrowRight, CalendarDays, CircleAlert, Clock, Gift, GraduationCap, Loader2, MapPin, Music, Pencil, Route, SearchX, Ticket, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { animationConfig, loadAnimationFeatures } from "@/components/animations/config";
+import { WhatsAppLogo } from "@/components/MyComponents/WhatsAppLogo";
 import { normalizeEventImageUrl } from "@/lib/eventImageUrl";
 import { promoEventUrl, whatsappShareUrl } from "@/lib/promoKit";
 import { cn } from "@/lib/utils";
@@ -459,7 +460,7 @@ export function OutingPlanner({ className }: { className?: string }) {
 
             <footer className={cn("shrink-0 border-t border-border bg-background px-4 pt-3 sm:px-6 sm:pb-4", keyboard.inset > 0 ? "pb-3" : "pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
               {plan && plan.stops.length > 0 && !formOpen
-                ? <Button asChild variant="cta" size="lg" className="w-full"><a href={shareHref} target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" />Enviar no WhatsApp</a></Button>
+                ? <Button asChild variant="cta" size="lg" className="w-full"><a href={shareHref} target="_blank" rel="noopener noreferrer"><WhatsAppLogo outlined />Enviar no WhatsApp</a></Button>
                 : !formOpen && !loading
                   ? <Button type="button" variant="outline" size="lg" onClick={edit} className="w-full"><Pencil aria-hidden="true" />Mudar pedido</Button>
                   : <Button type="submit" form={`${ids}-form`} variant="cta" size="lg" aria-disabled={loading} className="w-full aria-disabled:opacity-60">{loading && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{loading ? "Procurando…" : plan ? "Procurar de novo" : "Procurar rolê"}</Button>}
