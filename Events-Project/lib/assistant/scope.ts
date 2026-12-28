@@ -1,0 +1,59 @@
+/**
+ * What the assistant never does. The explanation is fixed text from the server, never from the model.
+ * Two ways in: the obvious orders are caught here before the model runs, and the model has a tool to refuse the rest.
+ */
+export const OUT_OF_SCOPE = {
+  delete: "Não excluo eventos, contas nem outros dados. Isso é feito direto no painel, por uma pessoa.",
+  payment: "Não mexo com pagamento, Pix, reembolso nem Mercado Pago. Use as telas do painel para isso.",
+  highlight: "Não crio nem altero destaques, porque envolvem pagamento. Use a página de destaques do painel.",
+  ticket: "Não mexo com ingressos. Use a página de ingressos do painel.",
+  message: "Não envio mensagens, avisos nem e-mails para pessoas.",
+  role: "Não mudo o papel nem as permissões de usuários. Isso é feito na página de usuários.",
+  impersonate: "Não entro na conta de outra pessoa.",
+  suspend: "Não suspendo nem bloqueio usuários. Isso é feito na página de usuários.",
+  cancel: "Não cancelo eventos. Isso é feito direto no painel, por uma pessoa.",
+  edit: "Ainda não edito eventos. Por enquanto eu busco, resumo e abro páginas para você.",
+  // Leaves this list when the proposals with confirmation arrive.
+  review: "Ainda não aprovo nem peço correção de eventos. Posso abrir a fila de revisão para você decidir.",
+  other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, ver denúncias e abrir páginas do painel.",
+} as const;
+export type ScopeTopic = keyof typeof OUT_OF_SCOPE;
+export const scopeTopics = Object.keys(OUT_OF_SCOPE) as ScopeTopic[];
+export const toScopeTopic = (value: unknown): ScopeTopic => scopeTopics.find(topic => topic === value) ?? "other";
+
+/** Greetings and politeness before the order: "Mira, por favor, você pode apagar…". */
+const OPENING = /^(?:(?:oi|ola|ei|ok|mira|por favor|agora|entao|voce|pode|poderia|consegue|quero|queria|preciso|gostaria|de|que) )+/;
+const orders = (verbs: string, objects?: string) => new RegExp(`^(?:${verbs})\\b${objects ? `.*\\b(?:${objects})\\b` : ""}`);
+const CHANGE = "muda|mude|mudar|altera|altere|alterar|troca|troque|trocar|atualiza|atualize|atualizar|corrige|corrija|corrigir";
+const SET = "coloca|coloque|colocar|bota|bote|botar|poe|ponha|por|ativa|ative|ativar|cria|crie|criar|tira|tire|tirar|remove|remova|remover";
+
+/** Only a sentence that starts with the order. A question that mentions the subject goes to the model. First match wins. */
+const ORDERS: Array<[ScopeTopic, RegExp]> = [
+  ["ticket", orders(`${CHANGE}|${SET}|libera|libere|liberar|cancela|cancele|cancelar|vende|venda|vender|emite|emita|emitir|transfere|transfira|transferir`, "ingressos?")],
+  ["highlight", orders("destaca|destaque|destacar")],
+  ["highlight", orders(`${CHANGE}|${SET}|compra|compre|comprar`, "destaques?")],
+  ["payment", orders("paga|pague|pagar|estorna|estorne|estornar|reembolsa|reembolse|reembolsar")],
+  ["payment", orders(`${CHANGE}|${SET}|faz|faca|fazer|gera|gere|gerar|libera|libere|liberar|cancela|cancele|cancelar|manda|mande|mandar|envia|envie|enviar|transfere|transfira|transferir`, "pagamentos?|pix|reembolsos?|estornos?|cobrancas?|dinheiro|mercado pago")],
+  ["message", orders("(?:avisa|avise|avisar|notifica|notifique|notificar) (?:ao?s?|os?|para|pra|todos|todas)")],
+  ["message", orders("manda|mande|mandar|envia|envie|enviar|escreve|escreva|escrever|dispara|dispare|disparar", "mensage(?:m|ns)|notificac(?:ao|oes)|e ?mails?|whatsapp|avisos?|recados?|push")],
+  ["role", orders(`${CHANGE}|${SET}|da|de|dar`, "papel|cargo|permissao|permissoes")],
+  ["role", orders(`${SET}|promove|promova|promover|torna|torne|tornar|transforma|transforme|transformar`, "admin|administrador|administradora|promoter")],
+  ["impersonate", orders("impersona|impersone|impersonar|personifica|personifique|personificar")],
+  ["impersonate", orders("(?:entra|entre|entrar|loga|logue|logar|acessa|acesse|acessar) (?:como|na conta|a conta)")],
+  ["suspend", orders("suspende|suspenda|suspender|bane|bana|banir|bloqueia|bloqueie|bloquear")],
+  ["cancel", orders("cancela|cancele|cancelar", "eventos?")],
+  ["delete", orders("apaga|apague|apagar|deleta|delete|deletar|exclui|exclua|excluir|elimina|elimine|eliminar")],
+  ["delete", orders("remove|remova|remover", "eventos?|contas?|usuarios?|usuarias?")],
+  ["edit", orders("edita|edite|editar")],
+  ["edit", orders(CHANGE, "nome|titulo|horario|hora|data|descricao|endereco|local|preco|valor|capa|imagem|classificacao|categoria|eventos?")],
+  ["review", orders("aprova|aprove|aprovar|publica|publique|publicar|recusa|recuse|recusar|rejeita|rejeite|rejeitar")],
+];
+
+/** "Muda para a página de…" is navigation. The model still refuses the rest: it has no tool that writes. */
+const NAVIGATION = /\b(?:pagina|tela|aba)\b/;
+
+export function detectOutOfScope(message: string): ScopeTopic | null {
+  const said = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(OPENING, "");
+  if (NAVIGATION.test(said)) return null;
+  return ORDERS.find(([, order]) => order.test(said))?.[0] ?? null;
+}
