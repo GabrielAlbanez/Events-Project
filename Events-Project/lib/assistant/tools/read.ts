@@ -84,7 +84,7 @@ function clean(value: string | null | undefined, max: number): string {
 const line = (value: string | null | undefined, max: number) => clean(value, max).replace(/\s+/g, " ");
 
 /** Lowercase, no accents, punctuation as spaces. */
-const fold = (value: string | null | undefined) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export const fold = (value: string | null | undefined) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const FILLERS = new Set(["o", "a", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "e", "em", "no", "na", "evento"]);
 /** Every spoken word starts a word of the value: "festival verao" finds "Festival de Verão". Only fillers find nothing. */
 function matchesWords(value: string | null | undefined, query: string) {
