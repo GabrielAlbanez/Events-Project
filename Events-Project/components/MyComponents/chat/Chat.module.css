@@ -75,12 +75,11 @@
 .ownBubble .metadata { color: hsl(var(--primary-foreground) / .9); }
 .ownBubble .metadata .read { color: var(--chat-read); }
 .ownBubble .retry { color: hsl(var(--primary-foreground)); }
-.ownBubble .author { color: hsl(var(--primary-foreground)); }
 .ownBubble .messageText a { color: inherit; text-decoration-color: hsl(var(--primary-foreground) / .7); }
 .messageText { font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .messageText a { color: hsl(var(--brand)); text-decoration: underline; text-underline-offset: 2px; border-radius: 4px; }
 .messageText a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.author { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 650; color: hsl(var(--brand)); margin-bottom: 2px; }
+.author { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 650; color: hsl(var(--brand)); margin: 10px 0 3px; padding-left: 44px; }
 .authorName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roleBadge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 650; line-height: 14px; letter-spacing: .01em; color: hsl(var(--brand)); background: hsl(var(--primary) / .12); }
 .metadata { display: inline-flex; margin-left: auto; gap: 3px; align-items: center; color: var(--chat-muted); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 16px; min-height: 16px; transform: translateY(2px); }
@@ -144,7 +143,7 @@
 @media (pointer: coarse) { .keyHint { display: none; } }
 @media (prefers-reduced-motion: reduce) { .iconButton, .sendButton, .listItem, .emojiPanel button, .starter, .toolbar a { transition: none; } .iconButton:active, .sendButton:active, .emojiPanel button:active, .starter:active { transform: none; } .localEnter { animation: none; } }
 @media (min-width: 768px) { .toolbarMobileOnly { display: none; } }
-@media (max-width: 767px) { .page { padding: 0; min-height: 360px; } .toolbar { padding: 0 8px; min-height: 44px; } .shell { border-radius: 0; border-inline: 0; border-bottom: 0; box-shadow: none; grid-template-columns: minmax(0, 1fr); } .conversationOpen > .list { display: none; } .listOpen > .conversation { display: none; } .mobileBack { display: inline-flex; margin-left: -8px; } .header { padding: 6px 4px 6px 12px; gap: 6px; min-height: 60px; } .header h1 { font-size: 15px; } .history { padding: 8px 10px 12px; } .bubble { max-width: 84%; } .incomingBubble { max-width: calc(100% - 64px); } .composer { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 767px) { .page { padding: 0; min-height: 360px; } .toolbar { padding: 0 8px; min-height: 44px; } .shell { border-radius: 0; border-inline: 0; border-bottom: 0; box-shadow: none; grid-template-columns: minmax(0, 1fr); } .conversationOpen > .list { display: none; } .listOpen > .conversation { display: none; } .mobileBack { display: inline-flex; margin-left: -8px; } .header { padding: 6px 4px 6px 12px; gap: 6px; min-height: 60px; } .header h1 { font-size: 15px; } .history { padding: 8px 10px 12px; } .bubble { max-width: 84%; } .incomingBubble, .authorAvatar + .ownBubble, .avatarSpacer + .ownBubble { max-width: calc(100% - 64px); } .composer { padding-left: 8px; padding-right: 8px; } }
 /* Phones: the badge moves to a thin strip under the header; an open conversation (data-chat-immersive) also clears the notch. */
 @media (max-width: 639px) {
   .headerBadge { display: none; }
