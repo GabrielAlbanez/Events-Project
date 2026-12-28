@@ -1,0 +1,28 @@
+/* Above the phone bar where it exists (--mobile-nav-space, set by the site shell) and above the safe area everywhere. */
+.launcher { position:fixed; z-index:30; right:max(16px, env(safe-area-inset-right, 0px)); bottom:calc(var(--mobile-nav-space, env(safe-area-inset-bottom, 0px)) + 16px); display:inline-flex; align-items:center; justify-content:center; gap:10px; width:56px; height:56px; border:1px solid hsl(var(--border)); border-radius:999px; background:hsl(var(--card)); color:hsl(var(--foreground)); font-size:15px; font-weight:650; box-shadow:var(--em-shadow-elevated); }
+.launcher:hover { border-color:hsl(var(--primary)/.5); }
+.launcher:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:3px; }
+.launcher[aria-expanded="true"] { visibility:hidden; }
+.launcherMark { width:40px; height:40px; }
+.launcherName { display:none; }
+
+.panel { position:fixed; z-index:100; inset:auto 0 var(--keyboard, 0px); display:flex; flex-direction:column; height:min(92dvh, calc(var(--viewport, 100dvh) - 8px)); overflow:hidden; border:1px solid hsl(var(--border)); border-bottom:0; border-radius:var(--em-radius-banner) var(--em-radius-banner) 0 0; background:hsl(var(--background)); color:hsl(var(--foreground)); box-shadow:var(--shadow-sheet); outline:none; }
+.composer { padding:12px 16px max(12px, env(safe-area-inset-bottom, 0px)); }
+
+@media(min-width:768px) {
+  .launcher { right:24px; bottom:24px; width:auto; height:52px; padding:0 20px 0 8px; }
+  .launcherMark { width:36px; height:36px; }
+  .launcherName { display:inline; }
+  .panel { inset:auto 16px 16px auto; width:min(420px, calc(100vw - 32px)); height:min(820px, max(420px, calc(100dvh - var(--site-header-height, 76px) - 32px)), calc(100dvh - 32px)); border-bottom:1px solid hsl(var(--border)); border-radius:var(--em-radius-banner); box-shadow:var(--em-shadow-elevated); }
+  .composer { padding-bottom:16px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .launcher { transition:border-color .16s; }
+  .panel[data-state="open"] { animation:panelIn .24s cubic-bezier(.22,1,.36,1); }
+  .panel[data-state="closed"] { animation:panelOut .16s ease-in forwards; }
+  .item { animation:itemIn .2s ease-out; }
+}
+@keyframes panelIn { from { transform:translateY(24px); opacity:0; } }
+@keyframes panelOut { to { transform:translateY(24px); opacity:0; } }
+@keyframes itemIn { from { transform:translateY(6px); opacity:0; } }
+@media print { .launcher, .panel { display:none; } }
