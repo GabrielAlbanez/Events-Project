@@ -30,6 +30,7 @@ import deleteUser from "@/app/(actions)/deleteUser/action";
 import alterRoleUser from "@/app/(actions)/alterRoleUser/action";
 import { useSession } from "next-auth/react";
 import { useSocket } from "@/context/SocketContext";
+import { cn } from "@/lib/utils";
 
 interface UserWithStatus extends UserType { online?: boolean; suspendedAt?: string | null; suspendedUntil?: string | null; suspensionReason?: string | null }
 const isSuspended = (user: UserWithStatus) => Boolean(user.suspendedAt && (!user.suspendedUntil || new Date(user.suspendedUntil).getTime() > Date.now()));
@@ -45,6 +46,14 @@ const columns = [
   { name: "Conexão", uid: "status" },
   { name: "Ações", uid: "actions" },
 ];
+
+/** Always a word with the color. The blue is lighter in the light theme: with 15% the text would not reach 4.5:1. */
+const roleColors: Record<string, string> = {
+  ADMIN: "bg-primary/10 text-brand dark:bg-primary/15",
+  PROMOTER: "bg-cta/20 text-[color:var(--em-highlight-ink)]",
+  BASIC: "bg-muted text-muted-foreground",
+};
+const initialColors = "bg-primary/10 font-semibold text-brand dark:bg-primary/15";
 
 const roleLabels: Record<string, string> = { ADMIN: "Administrador", PROMOTER: "Promotor", BASIC: "Usuário" };
 
@@ -218,28 +227,27 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
   };
 
   const renderCell = (user: UserWithStatus, columnKey: string, mobile = false): React.ReactNode => {
+    const target = mobile ? "min-h-11" : undefined;
     switch (columnKey) {
       case "name":
         return (
-          <User
-            avatarProps={{
-              radius: "lg",
-              src: undefined,
-              showFallback: true,
-              classNames: { fallback: "h-full w-full" },
-              fallback: <ProfileAvatar preview src={user.image} name={user.name} size={40} className="h-full w-full rounded-lg object-cover" />,
-              imgProps: { referrerPolicy: "no-referrer" },
-            }}
-            name={user.name}
-            description={user.email}
-          />
+          <div className="flex min-w-0 items-center gap-3">
+            <ProfileAvatar preview src={user.image} name={user.name} size={40} initialsLength={1} fallbackClassName={initialColors} className="h-10 w-10 shrink-0 rounded-full object-cover" />
+            <div className="min-w-0 max-w-[300px]">
+              <p className="truncate text-sm font-medium text-foreground" title={user.name || undefined}>{user.name || "Conta sem nome"}</p>
+              <p className="truncate text-xs text-muted-foreground" title={user.email}>{user.email}</p>
+            </div>
+          </div>
         );
 
       case "role":
-        return (
+        // The role of an administrator cannot change here, so it is a label and not a button.
+        return user.role === "ADMIN" ? (
+          <span className={cn("inline-flex items-center rounded-full px-3 text-sm font-semibold", mobile ? "h-11" : "h-8", roleColors.ADMIN)}>{roleLabels.ADMIN}</span>
+        ) : (
           <Dropdown>
             <DropdownTrigger>
-              <Button size={mobile ? "md" : "sm"} variant="flat" isDisabled={user.role === "ADMIN" || isPending} aria-label={`Alterar permissão de ${user.name || user.email}`} endContent={user.role === "ADMIN" ? undefined : <ChevronDownIcon />}>
+              <Button size={mobile ? "md" : "sm"} variant="flat" radius="full" className={cn("font-semibold", target, roleColors[user.role])} isDisabled={isPending} aria-label={`Alterar permissão de ${user.name || user.email}, hoje ${roleLabels[user.role] || user.role}`} endContent={<ChevronDownIcon />}>
                 {roleLabels[user.role] || user.role}
               </Button>
             </DropdownTrigger>
@@ -271,17 +279,18 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
 
       case "actions":
         return (
-          <div className={mobile ? "grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" : "flex flex-wrap items-center gap-1"}>
+          <div className={mobile ? "grid w-full min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" : "flex items-center justify-end gap-1"}>
             {session?.user?.role === "ADMIN" && user.role !== "ADMIN" && user.id !== session.user.id && (
-              <Button size={mobile ? "md" : "sm"} variant="flat" color="primary" aria-label={`Entrar como ${user.name || user.email}`} isDisabled={isPending || enteringUserId !== null} isLoading={enteringUserId === user.id} onPress={() => openAccess(user, "impersonate")}>
+              <Button size={mobile ? "md" : "sm"} className={target} variant="flat" color="primary" aria-label={`Entrar como ${user.name || user.email}`} isDisabled={isPending || enteringUserId !== null} isLoading={enteringUserId === user.id} onPress={() => openAccess(user, "impersonate")}>
                 Entrar como
               </Button>
             )}
-            {session?.user?.role === "ADMIN" && user.role !== "ADMIN" && user.id !== session.user.id && <Button size={mobile ? "md" : "sm"} variant="flat" color={isSuspended(user) ? "success" : "warning"} isDisabled={isPending || accessPending} onPress={() => openAccess(user, isSuspended(user) ? "resume" : "suspend")}>{isSuspended(user) ? "Restaurar acesso" : "Suspender"}</Button>}
+            {session?.user?.role === "ADMIN" && user.role !== "ADMIN" && user.id !== session.user.id && <Button size={mobile ? "md" : "sm"} className={target} variant="flat" color={isSuspended(user) ? "success" : "warning"} isDisabled={isPending || accessPending} onPress={() => openAccess(user, isSuspended(user) ? "resume" : "suspend")}>{isSuspended(user) ? "Restaurar acesso" : "Suspender"}</Button>}
             <Tooltip content="Ver eventos">
               <Button
                 isIconOnly={!mobile}
                 size="md"
+                className={target}
                 variant="light"
                 aria-label={`Ver eventos de ${user.name || user.email}`}
                 onPress={() => handleOpenModal(user)}
@@ -294,6 +303,7 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
               <Button
                 isIconOnly={!mobile}
                 size="md"
+                className={target}
                 variant="light"
                 aria-label={`Excluir ${user.name || user.email}`}
                 isDisabled={isPending || user.role === "ADMIN"}
@@ -304,6 +314,8 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
                 {mobile && "Excluir usuário"}
               </Button>
             </Tooltip>
+            {/* Takes the place of the two buttons an administrator does not have: every card has the same height, as in UsersSkeleton. */}
+            {mobile && user.role === "ADMIN" && <p className="flex min-h-24 items-center rounded-xl bg-muted px-4 text-xs text-muted-foreground sm:col-span-2 sm:min-h-11">Administradores não podem ser suspensos, excluídos nem acessados por aqui.</p>}
           </div>
         );
 
@@ -315,14 +327,14 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
   return (
     <>
       <div className="grid min-w-0 gap-4 lg:hidden" role="list" aria-label="Lista de usuários">
-        {users.length === 0 && <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">Nenhum usuário corresponde aos filtros.</p>}
         {users.map(user => (
           <article key={user.id} role="listitem" className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-none">
-            <div className="flex min-w-0 items-start gap-3">
-              <ProfileAvatar preview src={user.image} name={user.name} size={48} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+            {/* Room for a name of two lines, so that a long name does not change the height of the card. */}
+            <div className="flex min-h-[58px] min-w-0 items-center gap-3 sm:min-h-11">
+              <ProfileAvatar preview src={user.image} name={user.name} size={44} initialsLength={1} fallbackClassName={initialColors} className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <h3 className="break-words text-sm font-semibold text-foreground">{user.name || "Conta sem nome"}</h3>
-                <p className="mt-1 break-all text-xs text-muted-foreground">{user.email}</p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground" title={user.email}>{user.email}</p>
               </div>
             </div>
             <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-3 border-t border-border pt-4">
@@ -337,15 +349,22 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
         ))}
       </div>
       <div className="hidden min-w-0 lg:block">
-      <Table aria-label="Tabela de usuários" classNames={{ wrapper: "border border-border bg-card shadow-none overflow-x-auto", table: "min-w-[620px]" }}>
+      <Table aria-label="Tabela de usuários" classNames={{
+        // No scroll box here: with one, the column names could not stay under the search bar while the page scrolls.
+        wrapper: "overflow-visible rounded-none bg-transparent p-0 shadow-none",
+        thead: "sticky top-[calc(var(--site-header-height,76px)+68px)] z-[15] after:hidden",
+        th: "h-10 border-b border-border bg-card text-muted-foreground first:rounded-none last:rounded-none",
+        td: "h-14 border-b border-border py-1.5",
+        tbody: "[&>tr:hover]:bg-muted/60",
+      }}>
         <TableHeader columns={columns}>
           {(column) => (
-            <TableColumn key={column.uid} align="start">
+            <TableColumn key={column.uid} scope="col" align={column.uid === "actions" ? "end" : "start"}>
               {column.name}
             </TableColumn>
           )}
         </TableHeader>
-        <TableBody items={users} emptyContent="Nenhum usuário corresponde aos filtros.">
+        <TableBody items={users}>
           {(item) => (
             <TableRow key={item.id}>
               {(columnKey) => (

@@ -1,20 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { UsersRound } from "lucide-react";
+import { RefreshCw, UsersRound } from "lucide-react";
 import { FilterBar } from "@/components/MyComponents/FilterBar";
 import { UserTable } from "@/components/MyComponents/UserTable";
 import { Button } from "@/components/ui/button";
 import { useSocket, useSocketStatus } from "@/context/SocketContext";
 import { User as UserType } from "@/types";
 import { FadeInView } from "@/components/animations/FadeInView";
-import { ParallaxCard } from "@/components/animations/ParallaxCard";
+import { AdminAttentionCard } from "@/components/MyComponents/admin/AdminAttentionCard";
+import { AdminShortcutGrid } from "@/components/MyComponents/admin/AdminShortcutGrid";
+import { AdminPageSkeleton, UsersEmpty, UsersError, UsersSkeleton } from "@/components/MyComponents/admin/AdminUsersStates";
 import { TransferEventOwnership } from "@/components/MyComponents/organizer/TransferEventOwnership";
+import { cn } from "@/lib/utils";
 
 interface UserWithStatus extends UserType { online?: boolean }
+
+const longDate = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Sao_Paulo" });
+const shortDate = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", timeZone: "America/Sao_Paulo" });
 
 export default function AdminPage() {
   const { data: session, status } = useSession();
@@ -23,6 +28,8 @@ export default function AdminPage() {
   const socketConnected = useSocketStatus();
   const [users, setUsers] = useState<UserWithStatus[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Stays true after the first answer: from then on a new request dims the list instead of replacing it. */
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterValue, setFilterValue] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -32,6 +39,7 @@ export default function AdminPage() {
   const [pagination, setPagination] = useState({ page: 1, pageSize: 25, total: 0, totalPages: 1 });
   const [counts, setCounts] = useState({ total: 0, admins: 0, promoters: 0 });
   const request = useRef<AbortController | null>(null);
+  const list = useRef<HTMLElement>(null);
   const identity = useRef(session?.user?.id);
   identity.current = status === "authenticated" && session?.user?.role === "ADMIN" ? session.user.id : undefined;
   useEffect(() => { const timer = setTimeout(() => { setQuery(filterValue.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [filterValue]);
@@ -57,6 +65,7 @@ export default function AdminPage() {
         ...user,
         online: previous.find((item) => item.id === user.id)?.online ?? false,
       })));
+      setLoaded(true);
       // Presence may have arrived before this page of accounts finished loading.
       if (socket.connected) socket.emit("request-active-users");
     } catch {
@@ -102,39 +111,82 @@ export default function AdminPage() {
     };
   }, [socket, session?.user?.id, fetchUsers]);
 
+  const clearFilters = () => {
+    setFilterValue(""); setQuery(""); setRoleFilter("all"); setPage(1);
+    list.current?.focus({ preventScroll: true });
+  };
+  const goToPage = (next: number) => {
+    setPage(next);
+    list.current?.scrollIntoView({ block: "start" });
+  };
 
-  if (status === "loading" || status !== "authenticated" || session?.user?.role !== "ADMIN") {
-    return <div className="flex flex-1 items-center justify-center p-6"><p role="status" className="text-muted-foreground">Preparando painel de usuários...</p></div>;
-  }
+  if (status === "loading" || status !== "authenticated" || session?.user?.role !== "ADMIN") return <Shell><AdminPageSkeleton /></Shell>;
+
+  const firstName = session.user.name?.trim().split(/\s+/)[0];
+  const today = new Date();
+  const total = (value: number) => loaded ? value : error ? "—" : null;
 
   return (
-    <div className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
-      <div className="mx-auto max-w-7xl">
-        <header className="relative isolate mb-8 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-6 lg:grid-cols-[auto_minmax(0,1fr)_auto]"><FadeInView className="min-w-0 flex-1"><p className="mb-2 text-sm font-semibold uppercase tracking-widest text-brand">Administração</p><h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight sm:text-4xl"><UsersRound className="h-8 w-8 text-brand" aria-hidden="true" /> Usuários</h1><p className="mt-2 text-muted-foreground">Encontre contas, consulte eventos e gerencie permissões.</p></FadeInView><Link href="/admin/reports" className="col-start-2 inline-flex min-h-11 max-w-full items-center justify-self-start rounded-full border border-primary/30 bg-primary/5 px-4 text-sm font-semibold text-brand hover:bg-primary/10 lg:col-start-3 lg:row-start-1">Analisar denúncias →</Link><ParallaxCard className="pointer-events-none absolute -top-6 right-1/4 -z-10 hidden h-28 w-28 lg:block" pointerHost="parent" decorationClassName="absolute inset-0 rounded-full border border-primary/20 bg-primary/5 blur-[1px]" secondaryDecoration={<span />} secondaryClassName="absolute inset-5 rounded-full border border-primary/25 bg-primary/10"><span /></ParallaxCard></header>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[22px] border bg-card p-4 shadow-[var(--em-shadow-card)]"><p className="text-sm text-muted-foreground">Busque eventos reais e revise cada proposta antes de publicar.</p><Button asChild variant="outline"><Link href="/admin/eventos-ia">Importar eventos →</Link></Button></div>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[22px] border bg-card p-4 shadow-[var(--em-shadow-card)]"><p className="text-sm text-muted-foreground">Confira pagamentos Pix e ative os destaques pagos dos organizadores.</p><Button asChild variant="outline"><Link href="/admin/destaques">Destaques pagos →</Link></Button></div>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[22px] border bg-card p-4 shadow-[var(--em-shadow-card)]"><p className="text-sm text-muted-foreground">Acompanhe o funil de vendas para organizadores e aprove depoimentos.</p><Button asChild variant="outline"><Link href="/admin/crescimento">Crescimento →</Link></Button></div>
+    <Shell>
+      <FadeInView {...entrance}>
+        <header>
+          <p className="text-sm font-semibold uppercase leading-5 tracking-widest text-brand">Administração</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Painel do admin</h1>
+          <p className="mt-2 text-muted-foreground">{firstName && `Olá, ${firstName} · `}<span className="sm:hidden">{shortDate.format(today).replace(" de ", " ").replace(".", "")}</span><span className="hidden sm:inline">{longDate.format(today)}</span></p>
+        </header>
+      </FadeInView>
+      <FadeInView {...entrance} delay={0.04}><AdminAttentionCard /></FadeInView>
+      <FadeInView {...entrance} delay={0.08}><AdminShortcutGrid /></FadeInView>
+      <FadeInView {...entrance} delay={0.12}>
+        <ul className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="Resumo de usuários">
+          <SummaryCard label="Usuários" fullLabel="Usuários cadastrados" value={total(counts.total)} />
+          <SummaryCard label="Admins" fullLabel="Administradores" value={total(counts.admins)} />
+          <SummaryCard label="Promotores" fullLabel="Promotores" value={total(counts.promoters)} />
+        </ul>
+      </FadeInView>
 
-        <div className="mb-6 grid gap-3 sm:grid-cols-3" aria-label="Resumo de usuários">
-          <FadeInView delay={0.04} stationary><SummaryCard label="Usuários cadastrados" value={counts.total} /></FadeInView>
-          <FadeInView delay={0.08} stationary><SummaryCard label="Administradores" value={counts.admins} /></FadeInView>
-          <FadeInView delay={0.12} stationary><SummaryCard label="Promotores" value={counts.promoters} /></FadeInView>
-        </div>
-
-        <section className="rounded-[22px] border border-border bg-card p-4 sm:p-6 shadow-[var(--em-shadow-card)]" aria-label="Lista de usuários">
-          {!socketConnected && <p role="status" className="mb-4 rounded-xl border border-amber-300/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">Conexão em tempo real indisponível. A lista pode estar desatualizada.</p>}
-          <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h2 className="text-xl font-semibold">Lista de usuários</h2><p className="mt-1 text-sm text-muted-foreground">{loading ? "Carregando usuários..." : `${pagination.total} usuários encontrados · Página ${pagination.page} de ${pagination.totalPages}`}</p></div><Button type="button" variant="outline" disabled={loading} onClick={() => void fetchUsers()}>Atualizar lista</Button></div>
+      <FadeInView {...entrance} delay={0.12}>
+        <section ref={list} tabIndex={-1} className="scroll-mt-[calc(var(--site-header-height,76px)+16px)] rounded-[var(--em-radius-card)] border border-border bg-card p-4 shadow-[var(--em-shadow-card)] outline-none sm:p-6" aria-label="Lista de usuários">
+          {!socketConnected && <p role="status" className="mb-3 flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />Conexão em tempo real indisponível. A lista pode estar desatualizada.</p>}
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--em-radius-tile)] bg-primary/10 text-brand"><UsersRound className="h-5 w-5" aria-hidden="true" /></span>
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold">Usuários</h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">Encontre contas, consulte eventos e gerencie permissões.</p>
+                <p role="status" className="mt-1 min-h-10 text-sm font-medium tabular-nums text-foreground sm:min-h-5">{loaded ? `${pagination.total} usuários encontrados · Página ${pagination.page} de ${pagination.totalPages}` : loading && <span className="sr-only">Carregando usuários...</span>}</p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" className="shrink-0 self-start" disabled={loading} onClick={() => void fetchUsers()}><RefreshCw className={cn("h-4 w-4", loading && "motion-safe:animate-spin")} aria-hidden="true" />Atualizar lista</Button>
+          </div>
           <FilterBar filterValue={filterValue} onFilterChange={setFilterValue} statusValue={roleFilter} onStatusChange={value => { setRoleFilter(value); setPage(1); }} />
-          {loading ? <div role="status" className="rounded-xl border border-dashed border-border px-4 py-12 text-center text-sm text-muted-foreground">Carregando usuários...</div> : error ? <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-5 py-8 text-center"><p className="text-sm text-foreground">{error}</p><Button type="button" className="mt-4" onClick={() => void fetchUsers()}>Tentar novamente</Button></div> : <UserTable key={session.user.id} users={users} setUsers={setUsers} />}
-          {!loading && !error && <nav aria-label="Páginas de usuários" className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Até {pagination.pageSize} contas por página</p><div className="flex items-center gap-3"><Button variant="outline" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>Anterior</Button><span className="text-sm">{pagination.page} / {pagination.totalPages}</span><Button variant="outline" disabled={page >= pagination.totalPages} onClick={() => setPage(current => current + 1)}>Próxima</Button></div></nav>}
+          {error ? <UsersError message={error} onRetry={() => void fetchUsers()} /> : !loaded ? <UsersSkeleton rows={pagination.pageSize} /> : <>
+            <div aria-busy={loading} className={cn("transition-opacity duration-150 motion-reduce:transition-none", loading && "opacity-60")}>
+              {users.length ? <UserTable key={session.user.id} users={users} setUsers={setUsers} /> : <UsersEmpty filtered={Boolean(query) || roleFilter !== "all"} onClear={clearFilters} />}
+            </div>
+            {(users.length > 0 || page > 1) && <nav aria-label="Páginas de usuários" className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Até {pagination.pageSize} contas por página</p><div className="flex items-center gap-3"><Button variant="outline" disabled={page <= 1} onClick={() => goToPage(page - 1)}>Anterior</Button><span className="text-sm tabular-nums">{pagination.page} / {pagination.totalPages}</span><Button variant="outline" disabled={page >= pagination.totalPages} onClick={() => goToPage(page + 1)}>Próxima</Button></div></nav>}
+          </>}
         </section>
+      </FadeInView>
 
-        <div className="mt-6"><TransferEventOwnership /></div>
-      </div>
-    </div>
+      <TransferEventOwnership />
+    </Shell>
   );
 }
 
-function SummaryCard({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-[22px] border border-border bg-card p-5 shadow-[var(--em-shadow-card)]"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-semibold tracking-tight text-brand">{value}</p></div>;
+const entrance = { duration: 0.22, distance: 8 };
+
+/** The room on the right (computer) and at the bottom (phone) belongs to Mira's button, which never covers a control of this page. */
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="min-h-[inherit] min-w-0 flex-1 bg-muted/40 px-4 pb-[calc(var(--mobile-nav-space,0px)+88px)] pt-6 dark:bg-background sm:px-6 lg:pl-10 lg:pr-24 lg:pt-10 2xl:pl-24">
+    <div className="mx-auto max-w-7xl space-y-6 lg:space-y-8">{children}</div>
+  </div>;
+}
+
+/** `value` null: still loading. The bar has the height of the number, so the card does not change size. */
+function SummaryCard({ label, fullLabel, value }: { label: string; fullLabel: string; value: number | string | null }) {
+  return <li className="min-w-0 rounded-[var(--em-radius-card)] border border-border bg-card p-3 shadow-[var(--em-shadow-card)] sm:p-5">
+    <p className="text-xs text-muted-foreground sm:text-sm"><span aria-hidden="true">{label}</span><span className="sr-only">{fullLabel}</span></p>
+    <p className="mt-1 flex h-9 items-center text-3xl font-bold tabular-nums tracking-tight text-brand">{value ?? <span aria-hidden="true" className="h-7 w-10 rounded-lg bg-muted motion-safe:animate-pulse" />}</p>
+  </li>;
 }
