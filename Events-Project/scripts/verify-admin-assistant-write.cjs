@@ -98,7 +98,7 @@ const tests = {
     await untouched(); assert.equal((await waiting()).length, 1);
 
     const { status, json } = await confirm(proposal.actionId, { via: "voice" });
-    assert.equal(status, 200); assert.deepEqual(json, { status: "executed", tool: "propose_approve", eventId: "x", message: "Pronto, o evento foi aprovado e publicado." });
+    assert.equal(status, 200); assert.deepEqual(json, { status: "executed", tool: "propose_approve", eventId: "x", message: "Fiz: o evento foi aprovado e publicado." });
     const event = await read(); assert.deepEqual([event.status, event.validate, event.validatedBy], ["PUBLISHED", true, ADMIN]);
     assert.deepEqual((await db.eventHistory.findMany()).map(item => [item.action, item.actorId, item.eventId]), [["VALIDATED", ADMIN, "x"]]);
     assert.deepEqual((await db.notification.findMany()).map(item => item.userId).sort(), ["fan", "org"]);
@@ -315,7 +315,8 @@ const tests = {
   },
   async "vários pedidos de uma vez não preparam nada, e dizer sim na conversa não executa"() {
     await reset([{ id: "x", nome: "Festival X" }, { id: "y", nome: "Outro" }]);
-    const lines = await say("Aprova todos", [[use("propose_approve", { eventId: "x" }), use("propose_approve", { eventId: "y" })], "Por qual eu começo?"]);
+    assert.deepEqual((await say("Aprova todos", [])).map(line => [line.type, line.text]), [["refused", "Não publico em lote ainda. Posso importar e analisar; a aprovação é com você, um evento por vez."]]); assert.equal(sent.length, 0);
+    const lines = await say("Aprova o Festival X e o Outro", [[use("propose_approve", { eventId: "x" }), use("propose_approve", { eventId: "y" })], "Por qual eu começo?"]);
     assert.deepEqual(lines.map(line => line.type), ["answer"]); assert.equal((await waiting()).length, 0);
     await approve(); await say("sim, confirmar", ["Confirme no cartão."], { history: [{ role: "admin", text: "Aprova o Festival X" }] });
     await untouched();
