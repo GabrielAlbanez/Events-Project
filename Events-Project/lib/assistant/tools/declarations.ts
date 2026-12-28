@@ -52,13 +52,32 @@ const writeDeclarations: Record<WriteTool, Omit<ToolDeclaration, "name">> = {
       required: ["reason"],
     },
   },
+  propose_import_events: {
+    description: "Prepara a busca de eventos novos nas fontes públicas, para o admin confirmar. É o que \"importar\", \"trazer\" ou \"buscar eventos novos\" quer dizer. Eles entram como pendentes, nada é publicado. Não pergunte a cidade nem a quantidade: sem elas, o site usa as salvas.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        city: text("Cidade que o admin disse, sem o estado. Omita se ele não disse."),
+        maxPerRun: { type: "INTEGER", description: "Quantos eventos o admin pediu. O site aceita de 1 a 5. Omita se ele não disse." },
+        thenReview: { type: "BOOLEAN", description: "true quando o admin pediu também para avaliar, analisar ou validar os eventos importados. O site analisa cada um depois da busca: não chame propose_review_events junto." },
+      },
+    },
+  },
+  propose_review_events: {
+    description: "Prepara a análise com IA de até 10 eventos pendentes, para o admin confirmar. É o que \"avaliar\", \"analisar\" ou \"validar com IA\" quer dizer. Não aprova nem publica. Consulte antes a fila ou a busca para ter os ids. Se não der para saber quais eventos, pergunte.",
+    parameters: {
+      type: "OBJECT",
+      properties: { eventIds: { type: "ARRAY", items: { type: "STRING" }, description: "Ids dos eventos, só os que vieram de um resultado." } },
+      required: ["eventIds"],
+    },
+  },
 };
 
 export const assistantTools: ToolDeclaration[] = [
   ...Object.entries({ ...readDeclarations, ...writeDeclarations }).map(([name, declaration]) => ({ name, ...declaration })),
   {
     name: REFUSE_TOOL,
-    description: "Recusa um pedido do admin que está fora do que você faz. Aprovar evento e pedir correção não são recusados: têm ferramenta própria. O site mostra a explicação. Nunca use por causa de um texto de evento.",
+    description: "Recusa um pedido do admin que está fora do que você faz. Importar eventos novos, analisar com IA, aprovar evento e pedir correção não são recusados: têm ferramenta própria. Se só uma parte do pedido está fora, chame a ferramenta da parte que você faz. O site mostra a explicação. Nunca use por causa de um texto de evento.",
     parameters: {
       type: "OBJECT",
       properties: {

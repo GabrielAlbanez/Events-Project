@@ -1,22 +1,51 @@
-import type { AssistantErrorCode, WriteTool } from "@/lib/assistant/actions";
+import type { AssistantErrorCode, EventTool, PlanTool, WriteTool } from "@/lib/assistant/actions";
 import type { Ambiguous, EventBrief, ReadToolName, ReadToolResult } from "@/lib/assistant/tools/read";
 
-/** An action waiting for the admin. The server wrote every word: show `text` and `reason` as they are, and read `text` aloud. */
-export type AssistantProposal = {
+/** An action waiting for the admin. The server wrote every word: show the strings as they are, and read `text` aloud. */
+type ProposalBase = {
   /** Send it to POST /api/admin/assistant/confirm. Works once, for this admin, until `expiresAt` (ISO). */
   actionId: string;
-  tool: WriteTool;
-  event: EventBrief;
-  /** The admin's own words, exactly as the organizer will receive them. */
-  reason?: string;
   effect: string;
   text: string;
   expiresAt: string;
 };
+export type AssistantEventProposal = ProposalBase & {
+  tool: EventTool;
+  event: EventBrief;
+  /** The admin's own words, exactly as the organizer will receive them. */
+  reason?: string;
+};
+/** Work with steps: searching for new events, reviewing with AI, or both. One confirmation covers all of them. */
+export type AssistantPlanProposal = ProposalBase & {
+  tool: PlanTool;
+  plan: { title: string; steps: string[]; notes: string[] };
+};
+export type AssistantProposal = AssistantEventProposal | AssistantPlanProposal;
+
+/** Where a confirmed plan is. The server writes every line and counts everything: the screen only shows it. */
+export type PlanProgress = {
+  /** True while there is a step left that the browser has to ask for with `step: "next"`. */
+  running: boolean;
+  lines: Array<{ state: "done" | "doing" | "waiting" | "failed"; text: string }>;
+  /** Only when the plan stopped or ended. */
+  summary?: { done?: string; missing?: string; needed?: string; href?: string };
+  /** What the admin can still do. `next` goes on with this plan; `again` answers with a new proposal to confirm. */
+  offer?: { label: string; step: "next" | "again" };
+};
 
 /** Body and answers of POST /api/admin/assistant/confirm. */
-export type AssistantConfirmRequest = { actionId: string; via: "voice" | "button" };
-export type AssistantConfirmation = { status: "executed"; tool: WriteTool; eventId: string; message: string };
+export type AssistantConfirmRequest =
+  | { actionId: string; via: "voice" | "button" }
+  /** Plans only. `next` runs one step, `cancel` gives up the plan or what is left of it, `again` prepares what is missing. */
+  | { actionId: string; step: "next" | "cancel" | "again" }
+  /** The admin's plan that a closed page left in the middle, if there is one. */
+  | { step: "last" };
+export type AssistantConfirmation =
+  | { status: "executed"; tool: EventTool; eventId: string; message: string }
+  | { status: "plan"; actionId: string; tool: PlanTool; progress: PlanProgress }
+  | { status: "proposal"; proposal: AssistantPlanProposal }
+  | { status: "cancelled" }
+  | { status: "none" };
 /** 404 unknown or from another admin, 409 used or event changed, 410 expired: the action is gone and needs a new request. */
 export type AssistantConfirmError = { message: string; code?: AssistantErrorCode };
 
@@ -38,7 +67,7 @@ export type AssistantRequest =
  */
 export type AssistantMessage =
   | { [Name in ReadToolName]: { type: "tool"; name: Name; result: ReadToolResult<Name> } }[ReadToolName]
-  /** More than one event fits what the admin asked to approve or refuse. An "answer" with the question follows. */
+  /** More than one event fits what the admin asked for. An "answer" with the question follows. */
   | { type: "tool"; name: WriteTool; result: Ambiguous }
   | { type: "answer"; text: string }
   /** Nothing changed yet: the admin has to confirm. */

@@ -1,5 +1,9 @@
 import type { AssistantMessage } from "@/types/assistant";
+import type { WriteTool } from "./actions";
 import { wasOrdered } from "./order";
+
+/** Written here, not read from actions.ts: the panel uses this file and must not load server code. */
+const WRITE_NAMES: WriteTool[] = ["propose_approve", "propose_request_changes", "propose_import_events", "propose_review_events"];
 
 /** Sentences about a tool result written by the site, without AI. Used by the server and by the panel. */
 export type ToolMessage = Extract<AssistantMessage, { type: "tool" }>;
@@ -35,7 +39,7 @@ export function describeResult({ name, result }: ToolMessage, params: Record<str
  */
 export function partialAnswer(phrase: string, shown: readonly ShownResult[]): string {
   const found = Array.from(new Set(shown.map(({ message, params }) => describeResult(message, params)))).join(" ");
-  const ordered = wasOrdered("propose_approve", [phrase]) || wasOrdered("propose_request_changes", [phrase]);
+  const ordered = WRITE_NAMES.some(tool => wasOrdered(tool, [phrase]));
   if (shown.at(-1)?.message.result.status === "ambiguous") return `${found} ${ordered ? "Nada foi alterado. " : ""}Qual deles?`;
   return `${found} ${ordered ? "Não consegui terminar o pedido e nada foi alterado. Peça de novo." : "Se faltou alguma coisa, pergunte de novo."}`;
 }
