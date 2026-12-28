@@ -57,6 +57,12 @@ export type AssistantRequest =
     history?: Array<{ role: "admin" | "mira"; text: string }>;
     /** Events of the last answer, in order, so that "o primeiro" and "o próximo" work. */
     events?: Array<{ id: string; name: string }>;
+    /** Path of the admin page. Only a hint; the server ignores what is not in its list. */
+    page?: string;
+    /** The event open in the review queue, when that page shows one. */
+    selectedEventId?: string;
+    /** `actionId` of the last plan of this conversation: the server reads its events and numbers. */
+    plan?: string;
   }
   | { tool: ReadToolName; params?: Record<string, unknown> };
 

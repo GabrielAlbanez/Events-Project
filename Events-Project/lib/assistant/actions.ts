@@ -273,10 +273,15 @@ function toPlanRow(row: StoredRow | null): PlanRow | null {
   return { id: row.id, ...parsed, plan: stored.data, phrase: row.phrase, status: row.status, result: row.result } as PlanRow;
 }
 
-/** A confirmed plan of this admin, open or ended. Anything else is "not found". */
+/** A plan of this admin, open or ended, or null. */
+export async function findPlan(db: Db, input: Target): Promise<PlanRow | null> {
+  if (!actionIdSchema.safeParse(input.actionId).success) return null;
+  return toPlanRow(await db.adminAssistantAction.findFirst({ where: { id: input.actionId, adminId: input.adminId, tool: { in: [...PLAN_TOOLS] } } }));
+}
+/** The same, to act on it: anything else is "not found" and goes to the log. */
 export async function readPlan(db: Db, input: Target): Promise<PlanRow> {
   await requireActionId(db, input, "plan_step");
-  const row = toPlanRow(await db.adminAssistantAction.findFirst({ where: { id: input.actionId, adminId: input.adminId, tool: { in: [...PLAN_TOOLS] } } }));
+  const row = await findPlan(db, input);
   if (!row) throw await deny(db, input, "plan_step");
   return row;
 }

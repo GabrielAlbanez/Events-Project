@@ -34,6 +34,14 @@ export function describeResult({ name, result }: ToolMessage, params: Record<str
 }
 
 /**
+ * How every order ends: what was done, what is missing and what only the admin can do. A part without content is left out.
+ * The text of each part comes from the server, so its numbers are the ones of the tools.
+ */
+export function closing(parts: { done?: string; missing?: string; needed?: string } = {}): string {
+  return [parts.done && `Fiz: ${parts.done}`, parts.missing && `Falta: ${parts.missing}`, parts.needed && `Precisa de você: ${parts.needed}`].filter(Boolean).join(" ");
+}
+
+/**
  * The answer when the AI stopped after the admin already saw a result: what was found is still true, so it is not an error.
  * It never sounds like an order was carried out.
  */
@@ -41,5 +49,5 @@ export function partialAnswer(phrase: string, shown: readonly ShownResult[]): st
   const found = Array.from(new Set(shown.map(({ message, params }) => describeResult(message, params)))).join(" ");
   const ordered = WRITE_NAMES.some(tool => wasOrdered(tool, [phrase]));
   if (shown.at(-1)?.message.result.status === "ambiguous") return `${found} ${ordered ? "Nada foi alterado. " : ""}Qual deles?`;
-  return `${found} ${ordered ? "Não consegui terminar o pedido e nada foi alterado. Peça de novo." : "Se faltou alguma coisa, pergunte de novo."}`;
+  return `${found} ${ordered ? closing({ missing: "Terminar o pedido, e nada foi alterado.", needed: "Pedir de novo." }) : "Se faltou alguma coisa, pergunte de novo."}`;
 }

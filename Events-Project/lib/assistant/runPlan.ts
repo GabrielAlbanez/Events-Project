@@ -8,7 +8,10 @@ import {
   AssistantActionError, cancelAction, isOpen, logAction, proposePlan, readOpenPlan, readPlan, savePlan,
   type PlanRow, type PlanTool, type WriteParams,
 } from "./actions";
-import { endedProgress, importCard, leftovers, pausedProgress, planWorked, reviewCard, reviewLabel, runningProgress, type PlanSearch, type PlanState } from "./plan";
+import { cityOf } from "./context";
+import { closing } from "./describe";
+import { wasOrdered, type GoesOn } from "./order";
+import { endedProgress, importCard, leftovers, pausedProgress, planWorked, reviewCard, reviewLabel, reviewedOf, runningProgress, type PlanSearch, type PlanState } from "./plan";
 
 /**
  * Runs a confirmed plan, one step per request, with the same services as the import page and the "Validar com IA"
@@ -36,7 +39,6 @@ const SEARCH_CUT = "A busca foi interrompida antes do fim. Veja a fila antes de 
 const SOURCES_DOWN = "As fontes de eventos não responderam agora. Tente de novo em alguns minutos.";
 const NOTHING_LEFT = "Não falta nada desse pedido: os eventos já saíram da fila de revisão.";
 
-const cityOf = (row: PlanRow) => row.tool === "propose_import_events" ? row.params.city : "";
 const answer = (row: PlanRow, progress: ReturnType<typeof endedProgress>): AssistantConfirmation => ({ status: "plan", actionId: row.id, tool: row.tool, progress });
 
 /** Writes the last state and tells how it went. Another request that already closed the plan wins. */
@@ -141,17 +143,39 @@ export async function preparePlan<T extends PlanTool>(db: PrismaClient, input: {
 }
 
 /** Only what is missing, as a new proposal. It does not use the AI, and the admin confirms it like any other. */
-async function prepareAgain(db: PrismaClient, adminId: string, row: PlanRow, deps: PlanServices): Promise<AssistantConfirmation> {
+async function prepareAgain(db: PrismaClient, adminId: string, row: PlanRow, now: Date, phrase = row.phrase): Promise<Extract<AssistantConfirmation, { status: "proposal" }>> {
   if (isOpen(row)) throw new AssistantActionError("running");
-  const { search } = row.plan, base = { adminId, phrase: row.phrase };
+  const { search } = row.plan, base = { adminId, phrase };
   const left = leftovers(row.plan);
   if (row.tool === "propose_import_events" && !left.length && search && ("error" in search || search.partial)) {
-    return { status: "proposal", proposal: await preparePlan(db, { ...base, tool: row.tool, params: row.params }, deps.now()) };
+    return { status: "proposal", proposal: await preparePlan(db, { ...base, tool: row.tool, params: row.params }, now) };
   }
   const pending = left.length ? await db.events.findMany({ where: { id: { in: left.map(event => event.id) }, status: "PENDING" }, select: { id: true } }) : [];
   const eventIds = left.map(event => event.id).filter(id => pending.some(event => event.id === id));
   if (!eventIds.length) throw new AssistantActionError("not_pending", NOTHING_LEFT);
-  return { status: "proposal", proposal: await preparePlan(db, { ...base, tool: "propose_review_events", params: { eventIds } }, deps.now()) };
+  return { status: "proposal", proposal: await preparePlan(db, { ...base, tool: "propose_review_events", params: { eventIds } }, now) };
+}
+
+/**
+ * "Continue" or "analise os que faltam" after a plan: the row says what is left, so nobody guesses and the AI is not asked.
+ * What it prepares is a new card to confirm. Null when the plan has no answer and the model should read the sentence.
+ */
+export async function continuePlan(db: PrismaClient, adminId: string, row: PlanRow, how: GoesOn, phrase: string, now: Date): Promise<AssistantPlanProposal | string | null> {
+  if (row.status !== "EXECUTED" && row.status !== "FAILED") {
+    if (!isOpen(row)) return null;
+    const missing = !row.plan.search && row.tool === "propose_import_events" ? "Terminar a busca." : `Terminar a análise (${reviewedOf(row.plan)}).`;
+    return `Esse pedido ainda não terminou. ${closing({ missing, needed: "Tocar em Continuar no cartão dele, se ele parou." })}`;
+  }
+  const { review, events } = row.plan;
+  try {
+    // A search alone left the new events without a review, and that is what "os que faltam" are.
+    if (!review && events.length && wasOrdered("propose_review_events", [phrase])) return (await prepareAgain(db, adminId, { ...row, plan: { ...row.plan, review: true } }, now, phrase)).proposal;
+    return (await prepareAgain(db, adminId, row, now, phrase)).proposal;
+  } catch (error) {
+    if (!(error instanceof AssistantActionError) || error.code !== "not_pending") throw error;
+    if (how === "others") return null;
+    return leftovers(row.plan).length ? NOTHING_LEFT : `Não falta mais nada para eu fazer nesse pedido. ${closing(endedProgress(row.plan, cityOf(row)).summary)}`;
+  }
 }
 
 /** A closed page only loses the steps that did not start. This finds that plan, so the admin can decide about the rest. */
@@ -169,5 +193,5 @@ export async function runPlanStep(db: PrismaClient, adminId: string, input: Plan
   if (input.step === "last") return lastPlan(db, adminId, deps);
   if (input.step === "cancel") return giveUp(db, adminId, input.actionId, deps);
   const row = await readPlan(db, { actionId: input.actionId, adminId });
-  return input.step === "next" ? nextStep(db, adminId, row, deps) : prepareAgain(db, adminId, row, deps);
+  return input.step === "next" ? nextStep(db, adminId, row, deps) : prepareAgain(db, adminId, row, deps.now());
 }

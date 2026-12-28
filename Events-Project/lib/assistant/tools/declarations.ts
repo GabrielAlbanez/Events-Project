@@ -83,7 +83,7 @@ export const assistantTools: ToolDeclaration[] = [
       properties: {
         topic: {
           type: "STRING", enum: [...scopeTopics],
-          description: "delete excluir; payment pagamento, Pix ou reembolso; highlight destaque; ticket ingresso; message mensagem ou aviso a pessoas; role papel de usuário; impersonate entrar como outra pessoa; suspend suspender usuário; cancel cancelar evento; edit editar evento; other qualquer outro assunto.",
+          description: "delete excluir; payment pagamento, Pix ou reembolso; highlight destaque; ticket ingresso; message mensagem ou aviso a pessoas; role papel de usuário; impersonate entrar como outra pessoa; suspend suspender usuário; cancel cancelar evento; edit editar evento; batch aprovar ou publicar vários de uma vez; other qualquer outro assunto.",
         },
       },
       required: ["topic"],

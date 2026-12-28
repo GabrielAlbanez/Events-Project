@@ -26,8 +26,8 @@ const VIA: Record<Via, string> = { voice: "Confirmado por voz.", button: "Confir
 const NOT_DONE = "Não consegui concluir e o evento não mudou. Peça de novo.";
 const NOT_SURE = "Não consegui conferir o resultado. Veja o evento no painel antes de pedir de novo.";
 const DONE: Record<ConfirmedEvent["tool"], string> = {
-  propose_approve: "Pronto, o evento foi aprovado e publicado.",
-  propose_request_changes: "Pronto, o pedido de correção foi enviado ao organizador.",
+  propose_approve: "Fiz: o evento foi aprovado e publicado.",
+  propose_request_changes: "Fiz: o pedido de correção foi enviado ao organizador.",
 };
 
 /** True when the service says that it changed the event. */
