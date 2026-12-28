@@ -337,7 +337,8 @@ section("fix.preview-pending", () => {
 section("queue", () => {
   const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   assert.match(read("lib/eventQueries.ts"), /aiImport: \{ select: \{ sourceUrl: true/, "a fila recebe a origem do evento importado");
-  assert.match(read("app/api/admin/events/route.ts"), /publicEventSelect/);
+  assert.match(read("app/api/admin/events/route.ts"), /listAdminEvents\(\)/);
+  assert.match(read("lib/services/adminEvents.ts"), /publicEventSelect/);
   const workspace = read("components/MyComponents/admin/AdminReviewWorkspace.tsx");
   assert.match(workspace, /get\("importados"\) === "pendentes"/);
   assert.match(read("lib/adminReviewQueue.ts"), /matchesTab\(event, tab\) && \(!importedOnly \|\| Boolean\(event\.aiImport\)\)/);

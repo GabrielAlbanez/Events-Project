@@ -58,6 +58,11 @@ export async function listEventReports() {
   return reports.sort((a, b) => (a.status === "PENDING" ? 0 : 1) - (b.status === "PENDING" ? 0 : 1));
 }
 
+/** Every report still waiting for a decision; the list above stops at 200. */
+export function countPendingEventReports() {
+  return prisma.eventReport.count({ where: { status: "PENDING" } });
+}
+
 export async function reviewEventReport(reportId: string, adminId: string, input: { status: ReportStatus; resolutionNote?: string }) {
   if (input.status !== "RESOLVED" && input.status !== "DISMISSED")
     throw new EventReportError("Decisão inválida.", 400);
