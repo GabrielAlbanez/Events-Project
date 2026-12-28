@@ -310,7 +310,7 @@ const tests = {
 
     await reset(); ({ actionId } = await proposed()); const { last } = await runAll(actionId);
     const whole = (await say("continue", [], { plan: actionId })).at(-1);
-    assert.equal(whole.type, "answer"); assert.equal(whole.text, `Não falta mais nada para eu fazer nesse pedido. Fiz: ${last.summary.done} Falta: ${last.summary.missing} Precisa de você: ${last.summary.needed}`);
+    assert.equal(whole.type, "answer"); assert.equal(whole.text, `Não falta mais nada para eu fazer nesse pedido. Fiz: ${last.summary.done} Precisa de você: ${last.summary.needed}`);
     assert.equal((await say("continue", ["Oi."], { plan: actionId, events: [{ id: "n1", name: "Feira" }] })).at(-1).text, "Oi.", "com uma lista mais nova, o modelo lê a frase");
 
     await reset(); ({ actionId } = await proposed()); await confirm(actionId);

@@ -174,7 +174,9 @@ export async function continuePlan(db: PrismaClient, adminId: string, row: PlanR
   } catch (error) {
     if (!(error instanceof AssistantActionError) || error.code !== "not_pending") throw error;
     if (how === "others") return null;
-    return leftovers(row.plan).length ? NOTHING_LEFT : `Não falta mais nada para eu fazer nesse pedido. ${closing(endedProgress(row.plan, cityOf(row)).summary)}`;
+    if (leftovers(row.plan).length) return NOTHING_LEFT;
+    const { done, needed } = endedProgress(row.plan, cityOf(row)).summary ?? {};
+    return `Não falta mais nada para eu fazer nesse pedido. ${closing({ done, needed })}`;
   }
 }
 
