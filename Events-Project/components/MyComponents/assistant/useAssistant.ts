@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { describeResult, partialAnswer, type ShownResult } from "@/lib/assistant/describe";
 import type { AssistantConfirmRequest, AssistantMessage } from "@/types/assistant";
-import { deadlineOf, describeResult, readMessages, requestOf, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
+import { deadlineOf, readMessages, requestOf, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
 import { changeConversation, DECIDED_EVENT, readConversation, watchConversation, type DecidedEvent } from "./kept";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -48,32 +49,40 @@ export function useAssistant(onNavigate: (href: string) => void) {
       update(all => all.map(item => item.id === asked && item.kind === "admin" ? { ...item, failed: true } : item));
       add({ kind: "error", text, ...(retry ? { retry: request } : {}) });
     };
+    /** Results of a sentence that are already on the screen: a failure after them is not an error for the admin. */
+    const shown: ShownResult[] = [];
+    const stop = (text: string) => {
+      if (request.kind === "talk" && shown.length) add({ kind: "mira", text: partialAnswer(request.text, shown) });
+      else fail(text, true);
+    };
+    let ended = false;
     const timer = window.setTimeout(() => abort.abort(), CLIENT_TIMEOUT_MS);
     try {
       const response = await fetch("/api/admin/assistant", { method: "POST", headers: JSON_HEADERS, body, signal: abort.signal });
       if (!response.ok || !response.body) { fail(await messageOf(response) ?? texts.down, !NO_RETRY.has(response.status)); return; }
 
       const receivedAt = Date.now();
-      let ended = false, failed = false, href = "";
+      let href = "";
       await readMessages(response.body, (message: AssistantMessage) => {
         if (ended) return;
         if (message.type === "tool") {
           if (request.kind === "tool") { add({ kind: "mira", text: describeResult(message, request.params) }); ended = true; }
           add({ kind: "tool", message });
+          shown.push({ message });
           if (message.name === "navigate_admin" && message.result.status === "ok" && "href" in message.result.data) href = message.result.data.href;
           return;
         }
         ended = true;
-        if (message.type === "error") { failed = true; fail(message.message, true); return; }
+        if (message.type === "error") { stop(message.message); return; }
         if (message.type !== "proposal") { add({ kind: "mira", text: message.text }); return; }
         const { proposal } = message;
         // Only the newest request can be confirmed.
         update(all => all.map(item => item.kind === "proposal" && item.status === "pending" ? { ...item, status: "replaced", note: texts.replaced } : item));
         add({ kind: "proposal", proposal, status: "pending", deadline: deadlineOf(proposal.expiresAt, response.headers.get("Date"), receivedAt) });
       });
-      if (!ended) fail(texts.cut, true);
-      else if (href && !failed) navigate.current(href);
-    } catch { fail(texts.offline, true); }
+      if (!ended) stop(texts.cut);
+      if (href) navigate.current(href);
+    } catch { if (!ended) stop(texts.offline); }
     finally {
       window.clearTimeout(timer);
       changeConversation({ thinking: false });

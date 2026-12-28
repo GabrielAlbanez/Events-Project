@@ -48,11 +48,15 @@ load("lib/gemini/client.ts", deps).setAiUsageSink(async tag => { state.usage.pus
 
 // ---------- Gemini falso ----------
 let replies = []; const sent = [];
+/** Nunca responde: só termina quando o tempo do passo acaba. */
+const HANG = Symbol("lento");
 global.fetch = async (url, init) => {
   assert.ok(String(url).startsWith("https://generativelanguage.googleapis.com/"), `rede proibida: ${url}`);
   const body = JSON.parse(init.body); sent.push(body);
   const reply = replies.shift();
   if (!reply) return { ok: false, status: 400, json: async () => ({}) };
+  if (typeof reply === "number") return { ok: false, status: reply, json: async () => ({}) };
+  if (reply === HANG) return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("abort"))));
   const parts = typeof reply === "string" ? [{ text: reply }] : reply;
   return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { role: "model", parts } }] }) };
 };
@@ -216,6 +220,43 @@ const tests = {
     assert.deepEqual((await post({ tool: "queue_summary" })).lines.map(line => line.type), ["error"]);
     reset({ logFails: true }); result = await say("quantos?", [use("queue_summary")], "2.");
     assert.deepEqual(result.lines.map(line => line.type), ["error"], "sem registro, a resposta não sai"); assert.ok(!result.text.includes("chave-falsa"));
+  },
+  async "Google sobrecarregado depois da consulta: tenta de novo e responde, sem erro"() {
+    reset();
+    const { lines } = await say("O que tem na fila para este fim de semana?", [use("search_events", { city: "Campinas" })], 503, 503, "São dois eventos.");
+    assert.deepEqual(lines.map(line => line.type), ["tool", "answer"]); assert.equal(lines[1].text, "São dois eventos.");
+    assert.equal(state.reads, 1, "a consulta não roda de novo"); assert.equal(quotas.length, 1, "nem gasta outro uso do admin");
+    assert.deepEqual(rows(), [["search_events", "EXECUTED"]]);
+    replies = ["E mais nada."];
+    const second = await post({ message: "e depois?", history: [{ role: "admin", text: "O que tem na fila?" }, { role: "mira", text: lines[1].text }] });
+    assert.deepEqual(second.lines, [{ type: "answer", text: "E mais nada." }]);
+  },
+  async "o caso do print: modelo rápido trava, reserva dá 503; a nova tentativa responde"() {
+    reset();
+    const { lines } = await say("O que tem na fila para este fim de semana?", [use("search_events", { city: "Campinas" })], HANG, 503, "São dois eventos.");
+    assert.deepEqual(lines.map(line => line.type), ["tool", "answer"]); assert.equal(lines[1].text, "São dois eventos."); assert.equal(sent.length, 4);
+  },
+  async "a IA não volta: o que já apareceu vira a resposta, o log guarda a falha e nada parece aprovado"() {
+    reset();
+    let { lines } = await say("O que tem na fila?", [use("search_events", { city: "Campinas" })], 503, 503, 503, 503, "tarde demais");
+    assert.deepEqual(lines.map(line => line.type), ["tool", "answer"]); assert.equal(lines[1].text, "Achei 2 eventos. Se faltou alguma coisa, pergunte de novo.");
+    assert.equal(sent.length, 5, "com resultado na tela, só uma nova tentativa");
+    assert.deepEqual(rows(), [["search_events", "EXECUTED"], ["chat", "FAILED"]]);
+    reset();
+    ({ lines } = await say("aprova o Evento a", [use("search_events", { name: "Evento a" })], 429, 429));
+    assert.match(lines.at(-1).text, /nada foi alterado/); assert.equal(lines.at(-1).type, "answer"); assert.equal(sent.length, 3, "cota esgotada não é repetida");
+    reset();
+    ({ lines } = await say("E as denúncias?", [use("count_pending_reports")], 400));
+    assert.match(lines.at(-1).text, /^2 denúncias de eventos esperam análise\./);
+    reset();
+    ({ lines } = await say("resumo", [use("queue_summary")], "<b></b>"));
+    assert.match(lines.at(-1).text, /^2 eventos esperam revisão\./);
+  },
+  async "sem nada na tela: até três tentativas e, se não der, o erro continua claro"() {
+    reset(); let { lines } = await say("quantos?", 503, 503, 503, 503, [use("queue_summary")], "Dois.");
+    assert.deepEqual(lines.map(line => line.type), ["tool", "answer"]);
+    reset(); ({ lines } = await say("quantos?", ...Array(8).fill(503)));
+    assert.deepEqual(lines.map(line => line.type), ["error"]); assert.equal(sent.length, 6); assert.deepEqual(rows(), [["chat", "FAILED"]]);
   },
   "as ferramentas do modelo são as 7 de leitura, as 2 propostas e a recusa, com os mesmos campos da validação"() {
     assert.deepEqual(assistantTools.map(tool => tool.name), [...Object.keys(readToolSchemas), ...Object.keys(WRITE_TOOLS), "refuse_request"]);
