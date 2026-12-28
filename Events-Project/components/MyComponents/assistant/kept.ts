@@ -19,6 +19,14 @@ export function watchConversation(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+/** A reload in the middle of a plan leaves it open on the server. True once per page load, when Mira first opens. */
+let asksForPlan = true;
+export function shouldAskForPlan(): boolean {
+  const first = asksForPlan;
+  asksForPlan = false;
+  return first;
+}
+
 /** Sent to the page after a confirmed action, so that the review queue updates like after its own buttons. */
 export const DECIDED_EVENT = "assistant-decided";
 export type DecidedEvent = CustomEvent<{ validatedEventIds?: string[] }>;
