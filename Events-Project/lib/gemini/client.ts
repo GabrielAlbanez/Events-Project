@@ -44,10 +44,10 @@ export function setAiUsageSink(sink: AiUsageSink | null): void { usageSink = sin
 export const DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest";
 export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-flash-latest";
 /** Share of the budget the first model gets, so a hung call still leaves time for the fallback. */
-const FIRST_SHARE = 0.55;
+export const FIRST_SHARE = 0.55;
 /** With the Groq backup the budget is split in three. */
 const SHARES_WITH_GROQ = [0.4, 0.3];
-const MIN_FALLBACK_MS = 2500;
+export const MIN_FALLBACK_MS = 2500;
 const SINK_TIMEOUT_MS = 800;
 
 type Env = Record<string, string | undefined>;
@@ -66,9 +66,9 @@ export function textAiEnabled(env: Env = process.env): boolean {
   return geminiEnabled(env) || groqEnabled(env);
 }
 
-const modelName = (value: string | undefined, fallback: string) => (value?.trim() || fallback).replace(/[^\w.-]/g, "");
+export const modelName = (value: string | undefined, fallback: string) => (value?.trim() || fallback).replace(/[^\w.-]/g, "");
 
-async function report(tag: string, attempts: AiAttempt[]): Promise<void> {
+export async function report(tag: string, attempts: AiAttempt[]): Promise<void> {
   if (!usageSink || !attempts.length) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
