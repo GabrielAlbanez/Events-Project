@@ -36,6 +36,7 @@ const FEATURES: Array<{ id: string; tag: string; label: string; quota?: AiFeatur
   { id: "advice", tag: "ai-advice", label: "Dicas de resultados", quota: "advice" },
   { id: "triage", tag: "event-triage-ai", label: "Triagem de eventos" },
   { id: "review", tag: "event-review-ai", label: "Validar com IA (admin)", quota: "review" },
+  { id: "assistant", tag: "assistant", label: "Mira (assistente do admin)", quota: "assistant" },
   { id: "import-search", tag: "ai-events-search", label: "Importar eventos: pesquisa" },
   { id: "import-text", tag: "ai-events-enrich", label: "Importar eventos: descrição" },
 ];
