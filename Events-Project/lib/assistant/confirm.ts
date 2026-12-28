@@ -44,6 +44,7 @@ export async function runConfirmation(db: PrismaClient, admin: AuthenticatedUser
   const action = await confirmAction(db, target);
   const guard: VersionGuard = { eventId: action.params.eventId, updatedAt: new Date(action.snapshot.updatedAt), outcome: "none" };
 
+  // When the result is not sure, the row stays CONFIRMED and later closes as UNKNOWN. It never runs again.
   let done = false, failure = "";
   try { done = await withExpectedVersion(db, guard, () => runService(admin, action)); }
   catch (error) {
@@ -52,8 +53,13 @@ export async function runConfirmation(db: PrismaClient, admin: AuthenticatedUser
   }
   if (!done && guard.outcome === "written") {
     try { done = await wasSaved(db, action); }
-    // The row stays CONFIRMED and later closes as UNKNOWN. It never runs again.
     catch { throw new CommunityError(503, NOT_SURE); }
+  }
+
+  if (done && guard.outcome !== "written") {
+    // The service says that it worked, but not through the checked UPDATE: the admin may not have seen what was changed.
+    console.error("Assistant: event written without the version check.");
+    throw new CommunityError(503, NOT_SURE);
   }
 
   if (done) {
