@@ -74,6 +74,18 @@ tree = render(MessageBubble, { ...bubbleProps, readThrough: 3 }); assert.ok(node
 tree = render(MessageBubble, { ...bubbleProps, message: { ...message, id: -1 }, failed: true }); assert.ok(nodes(tree).some(node => node.props['aria-label'] === 'Reenviar mensagem'));
 assert.equal(tree.props['data-message-id'], undefined, 'local failure cannot be acknowledged as delivered');
 reduced = true; tree = render(MessageBubble, bubbleProps); assert.deepEqual(tree.props.initial, { opacity: 1, y: 0 }); assert.equal(tree.props.transition.duration, 0); reduced = false;
+// Sender photo: every sender in the event chat, once per group, with a spacer on the other bubbles.
+const photo = tree => nodes(tree).find(node => node.type === 'avatar'), holder = tree => nodes(tree).find(node => ['authorAvatar', 'avatarSpacer'].includes(node.props.className));
+const mine = { ...message, author: { id: 'me', name: 'Eu', image: 'https://lh3.googleusercontent.com/me' } }, theirs = { ...message, own: false, author: { id: 'other', name: 'Ana', image: null, role: 'organizer' } };
+const eventBubble = extra => { reset(); return render(MessageBubble, { ...bubbleProps, privateMode: false, last: true, ...extra }); };
+tree = eventBubble({ message: mine }); assert.equal(photo(tree).props.image, mine.author.image); assert.equal(photo(tree).props.name, 'Eu'); assert.equal(photo(tree).props.preview, false, 'own photo is a labelled image: no name is written beside it');
+tree = eventBubble({ message: { ...mine, id: -1 } }); assert.equal(photo(tree).props.image, mine.author.image, 'a message still being sent already has the photo');
+tree = eventBubble({ message: mine, last: false }); assert.equal(photo(tree), undefined); assert.equal(holder(tree).props.className, 'avatarSpacer', 'the other bubbles of the group keep the same space');
+tree = eventBubble({ message: theirs }); assert.equal(photo(tree).props.name, 'Ana');
+const bubbleNode = nodes(tree).find(node => node.type === 'article'); assert.ok(nodes(tree).some(node => node.props.className === 'author')); assert.ok(!nodes(bubbleNode).some(node => node.props.className === 'author'), 'the name sits above the bubble, not inside it');
+tree = eventBubble({ message: theirs, first: false }); assert.ok(!nodes(tree).some(node => node.props.className === 'author'), 'the name appears once per group');
+tree = eventBubble({ message: mine, privateMode: true }); assert.equal(holder(tree), undefined, 'private conversations keep own messages without a photo');
+tree = eventBubble({ message: theirs, privateMode: true }); assert.ok(photo(tree)); assert.ok(!nodes(tree).some(node => node.props.className === 'author'));
 const { MessageList } = load(path.resolve('components/MyComponents/chat/MessageList.tsx'));
 reset();
 tree = render(MessageList, { messages: [message, { ...message, id: 4, clientId: 'next', createdAt: new Date().toISOString() }, { ...message, id: 5, clientId: 'other', author: { id: 'other', name: 'Outra pessoa', image: null }, own: false }], viewport: { current: null }, privateMode: true, deliveredThrough: 0, readThrough: 0, failed: false, retry() {}, onImageLoad() {} });
@@ -81,4 +93,4 @@ assert.deepEqual(nodes(tree).filter(node => node.type === MessageBubble).map(nod
 reset();
 tree = render(MessageList, { messages: Array.from({ length: 1000 }, (_, i) => ({ ...message, id: i + 1, clientId: 'message-' + i })), viewport: { current: null }, privateMode: true, deliveredThrough: 0, readThrough: 0, failed: false, retry() {}, onImageLoad() {} });
 assert.ok(nodes(tree).filter(node => node.type === MessageBubble).length < 40, 'actual MessageList renders a bounded number of bubbles');
-console.log('PASS chat components: Enter/Shift/IME, bounded composer, focus, emoji, whitespace, dates, receipts, error retry, author grouping and measured virtual window');
+console.log('PASS chat components: Enter/Shift/IME, bounded composer, focus, emoji, whitespace, dates, receipts, error retry, sender photos, author grouping and measured virtual window');

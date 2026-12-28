@@ -138,6 +138,13 @@ function load(file, overrides = {}) {
     const actions = fs.readFileSync("components/MyComponents/EventPublicActions.tsx", "utf8");
     assert.match(actions, /hidden sm:inline-flex/, "WhatsApp button only on desktop");
     assert.match(actions, /wa\.me\/\?text=/);
+    // Full-color logo on every WhatsApp button, with the white contour where the button itself is colored.
+    assert.match(actions, /<WhatsAppLogo className="h-4 w-4" \/>WhatsApp/);
+    assert.match(fs.readFileSync("components/MyComponents/promo/EventPromoKit.tsx", "utf8"), /<WhatsAppLogo outlined className="size-4" \/>Enviar no WhatsApp/);
+    const logo = fs.readFileSync("components/MyComponents/WhatsAppLogo.tsx", "utf8");
+    assert.match(logo, /GREEN = "#25D366"/);
+    assert.match(logo, /<svg viewBox="0 0 24 24" aria-hidden="true"/, "decorative: the text is beside it");
+    assert.match(logo, /d=\{PHONE\} fill="#fff"/);
     assert.match(actions, /Mensagem e link copiados/);
     assert.match(actions, /history\.replaceState/);
     // StrictMode (dev) runs the effect twice: the share origin is read once into a ref before the URL is cleaned, and
