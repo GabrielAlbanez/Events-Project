@@ -118,8 +118,16 @@ async function verifyActions(db) {
   const strict = `admin-${randomUUID()}`;
   for (const [tool, params] of invalid) await assert.rejects(actions.proposeAction(db, { adminId: strict, tool, phrase: "x", params }), refused(400, "invalid"));
   await assert.rejects(actions.proposeAction(db, { adminId: strict, tool: "propose_approve", phrase: "x", params: { eventId: randomUUID() } }), refused(404, "not_found"));
+  // Only an event under review can be approved or sent back, and that is refused at the proposal.
+  for (const status of ["DRAFT", "PUBLISHED", "CHANGES_REQUESTED", "CANCELLED"]) {
+    const id = await newEvent();
+    await db.events.update({ where: { id }, data: { status } });
+    for (const params of [{ eventId: id }, { eventId: id, reason: "falta o endereço" }]) {
+      await assert.rejects(actions.proposeAction(db, { adminId: strict, tool: params.reason ? "propose_request_changes" : "propose_approve", phrase: "x", params }), refused(409, "not_pending"));
+    }
+  }
   const failed = await rowsOf(strict);
-  assert.equal(failed.length, invalid.length + 1);
+  assert.equal(failed.length, invalid.length + 1 + 8);
   assert.ok(failed.every((item) => item.status === "FAILED" && item.expiresAt === null && item.result));
   console.log("PASS: proposal stores a pending action with checked params and never changes the event");
 

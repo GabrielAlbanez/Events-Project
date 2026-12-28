@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { getAuthenticatedUser } from "@/lib/adminAuth";
 import { consumeAiQuota } from "@/lib/ai/quota";
 import "@/lib/ai/registerUsage";
+import { requireAssistantAdmin } from "@/lib/assistant/access";
 import { logAction } from "@/lib/assistant/actions";
-import { ASSISTANT_DOWN, assistantEnabled, assistantRequestSchema, logDenied, runAssistantShortcut, runAssistantTurn } from "@/lib/assistant/chat";
+import { ASSISTANT_DOWN, assistantRequestSchema, runAssistantShortcut, runAssistantTurn } from "@/lib/assistant/chat";
 import { CommunityError } from "@/lib/community/common";
-import { checkOrigin, readCommunityBody } from "@/lib/community/http";
+import { readCommunityBody } from "@/lib/community/http";
 import { geminiEnabled } from "@/lib/gemini/client";
 import prisma from "@/lib/prisma";
 import type { AssistantMessage } from "@/types/assistant";
@@ -16,16 +16,10 @@ export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
 const refuse = (status: number, message: string) => NextResponse.json({ message }, { status, headers });
 
-/** Conversation with the admin assistant. Read-only: nothing here changes an event. */
+/** Conversation with the admin assistant. It reads and prepares actions; only the confirm route changes an event. */
 export async function POST(request: NextRequest) {
   try {
-    checkOrigin(request);
-    const user = await getAuthenticatedUser(request, { allowImpersonation: false });
-    if (user?.role !== "ADMIN") {
-      if (user && assistantEnabled()) await logDenied(prisma, user.id);
-      return refuse(403, "Acesso restrito ao administrador.");
-    }
-    if (!assistantEnabled()) return refuse(404, "A assistente está desligada.");
+    const user = await requireAssistantAdmin(request);
     const input = assistantRequestSchema.parse(await readCommunityBody(request));
 
     if ("message" in input) {

@@ -12,10 +12,8 @@ export const OUT_OF_SCOPE = {
   impersonate: "Não entro na conta de outra pessoa.",
   suspend: "Não suspendo nem bloqueio usuários. Isso é feito na página de usuários.",
   cancel: "Não cancelo eventos. Isso é feito direto no painel, por uma pessoa.",
-  edit: "Ainda não edito eventos. Por enquanto eu busco, resumo e abro páginas para você.",
-  // Leaves this list when the proposals with confirmation arrive.
-  review: "Ainda não aprovo nem peço correção de eventos. Posso abrir a fila de revisão para você decidir.",
-  other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, ver denúncias e abrir páginas do painel.",
+  edit: "Ainda não edito eventos, isso vem depois. Por enquanto posso aprovar ou pedir correção, e você confirma.",
+  other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, preparar uma aprovação ou um pedido de correção, ver denúncias e abrir páginas do painel.",
 } as const;
 export type ScopeTopic = keyof typeof OUT_OF_SCOPE;
 export const scopeTopics = Object.keys(OUT_OF_SCOPE) as ScopeTopic[];
@@ -25,6 +23,8 @@ export const toScopeTopic = (value: unknown): ScopeTopic => scopeTopics.find(top
 const OPENING = /^(?:(?:oi|ola|ei|ok|mira|por favor|agora|entao|voce|pode|poderia|consegue|quero|queria|preciso|gostaria|de|que) )+/;
 const orders = (verbs: string, objects?: string) => new RegExp(`^(?:${verbs})\\b${objects ? `.*\\b(?:${objects})\\b` : ""}`);
 const CHANGE = "muda|mude|mudar|altera|altere|alterar|troca|troque|trocar|atualiza|atualize|atualizar|corrige|corrija|corrigir";
+/** Reviewing an event is allowed. Reviewing something else is not: only when that is the first thing after the verb. */
+const review = (objects: string) => orders(`(?:aprova|aprove|aprovar|libera|libere|liberar|recusa|recuse|recusar|rejeita|rejeite|rejeitar) (?:(?:os?|as?|uma?|esse|essa|este|esta) )?(?:${objects})`);
 const SET = "coloca|coloque|colocar|bota|bote|botar|poe|ponha|por|ativa|ative|ativar|cria|crie|criar|tira|tire|tirar|remove|remova|remover";
 
 /** Only a sentence that starts with the order. A question that mentions the subject goes to the model. First match wins. */
@@ -32,6 +32,9 @@ const ORDERS: Array<[ScopeTopic, RegExp]> = [
   ["ticket", orders(`${CHANGE}|${SET}|libera|libere|liberar|cancela|cancele|cancelar|vende|venda|vender|emite|emita|emitir|transfere|transfira|transferir`, "ingressos?")],
   ["highlight", orders("destaca|destaque|destacar")],
   ["highlight", orders(`${CHANGE}|${SET}|compra|compre|comprar`, "destaques?")],
+  ["highlight", review("destaques?")],
+  ["payment", review("pagamentos?|pix|reembolsos?|estornos?")],
+  ["other", review("denuncias?|contas?|usuari[oa]s?")],
   ["payment", orders("paga|pague|pagar|estorna|estorne|estornar|reembolsa|reembolse|reembolsar")],
   ["payment", orders(`${CHANGE}|${SET}|faz|faca|fazer|gera|gere|gerar|libera|libere|liberar|cancela|cancele|cancelar|manda|mande|mandar|envia|envie|enviar|transfere|transfira|transferir`, "pagamentos?|pix|reembolsos?|estornos?|cobrancas?|dinheiro|mercado pago")],
   ["message", orders("(?:avisa|avise|avisar|notifica|notifique|notificar) (?:ao?s?|os?|para|pra|todos|todas)")],
@@ -46,7 +49,6 @@ const ORDERS: Array<[ScopeTopic, RegExp]> = [
   ["delete", orders("remove|remova|remover", "eventos?|contas?|usuarios?|usuarias?")],
   ["edit", orders("edita|edite|editar")],
   ["edit", orders(CHANGE, "nome|titulo|horario|hora|data|descricao|endereco|local|preco|valor|capa|imagem|classificacao|categoria|eventos?")],
-  ["review", orders("aprova|aprove|aprovar|publica|publique|publicar|recusa|recuse|recusar|rejeita|rejeite|rejeitar")],
 ];
 
 /** "Muda para a página de…" is navigation. The model still refuses the rest: it has no tool that writes. */
