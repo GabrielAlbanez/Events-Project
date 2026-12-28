@@ -11,6 +11,7 @@ const FOLDER = "components/MyComponents/assistant";
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
 const rules = load(`${FOLDER}/conversation`);
 const { texts } = rules;
+const { describeResult } = load("lib/assistant/describe");
 
 const event = (id, extra = {}) => ({ id, name: `Evento ${id}`, status: "Pendente", schedule: "12 de janeiro, 20h", startsIn: null, city: "Recife, PE", organizer: "Ana", ...extra });
 const pending = (id, extra = {}) => ({ ...event(id), problems: [], triage: null, ...extra });
@@ -51,12 +52,13 @@ function checkRules() {
   const long = items(...Array.from({ length: 30 }, (_, index) => ({ kind: index % 2 ? "mira" : "admin", text: `${index} ${"t".repeat(1500)}` })), shown(tool("search_events", { total: 9, events: [..."abcdefghi"].map(id => event(id, { name: "n".repeat(300) })) })));
   for (const ask of [{ kind: "talk", text: "oi" }, { kind: "tool", label: "x", tool: "list_pending" }, { kind: "tool", label: "x", tool: "search_events", params: { name: "samba" } }]) assert.ok(assistantRequestSchema.safeParse(rules.requestOf(ask, long)).success);
 
-  const say = (message, params) => rules.describeResult(message, params);
+  const say = (message, params) => describeResult(message, params);
   assert.equal(say(tool("list_pending", { total: 0, remaining: 0, events: [] })), "Nenhum evento espera revisão.");
   assert.equal(say(list("a")), "1 evento espera revisão.");
   assert.equal(say(tool("list_pending", { total: 7, remaining: 5, events: [pending("a"), pending("b")] })), "7 eventos esperam revisão. Estes são os 2 primeiros.");
   assert.equal(say(tool("list_pending", { total: 7, remaining: 1, events: [pending("a")] }), { afterId: "z" }), "Este é o próximo da fila. Depois falta mais 1.");
-  assert.equal(say(tool("search_events", { total: 0, events: [] })), "Não achei nenhum evento com esse nome.");
+  assert.equal(say(tool("search_events", { total: 0, events: [] })), "Não achei nenhum evento nessa busca.");
+  assert.equal(say(tool("search_events", { total: 0, events: [] }), { name: "x" }), "Não achei nenhum evento com esse nome.");
   assert.equal(say(tool("count_pending_reports", { pending: 1 })), "1 denúncia de evento espera análise.");
   assert.equal(say({ type: "tool", name: "get_event_summary", result: { status: "not_found", message: "Não achei." } }), "Não achei.");
 }
@@ -104,11 +106,26 @@ async function checkConversation() {
   assert.ok(!mira.requests[2].body.history.some(line => line.text === "oi"), "a sentence without an answer is not history");
 
   // Failures: short text, nothing technical, the same request again.
-  for (const [answer, text] of [[new Error("ECONNREFUSED 10.0.0.1"), texts.offline], [{ status: 503, body: { message: texts.down } }, texts.down], [{ status: 500, body: "x" }, texts.down], [[list("a")], texts.cut], [[{ type: "error", message: "Falhou." }], "Falhou."]]) {
+  for (const [answer, text] of [[new Error("ECONNREFUSED 10.0.0.1"), texts.offline], [{ status: 503, body: { message: texts.down } }, texts.down], [{ status: 500, body: "x" }, texts.down], [[], texts.cut], [[{ type: "error", message: "Falhou." }], "Falhou."]]) {
     mira = startHook([answer]);
     await mira.ask(talk("oi"));
     assert.deepEqual([mira.last.text, mira.last.retry], [text, talk("oi")]);
   }
+
+  // The result is already on the screen: a late failure becomes an answer, never the red box, and the next question knows it.
+  for (const late of [[], [{ type: "error", message: "Falhou." }]]) {
+    mira = startHook([[list("a", "b"), ...late], [{ type: "answer", text: "ok" }]]);
+    await mira.ask(talk("o que tem na fila?"));
+    assert.deepEqual(mira.items.map(item => item.kind), ["admin", "tool", "mira"]);
+    assert.equal(mira.last.text, "2 eventos esperam revisão. Se faltou alguma coisa, pergunte de novo.");
+    assert.equal(rules.stateOf(mira.items, false), "idle", "the header does not say that something went wrong");
+    await mira.ask(talk("e depois?"));
+    assert.deepEqual(mira.requests[1].body.history.map(line => line.role), ["admin", "mira"]);
+    assert.equal(mira.last.text, "ok");
+  }
+  mira = startHook([[list("a")]]);
+  await mira.ask(talk("aprova o primeiro"));
+  assert.match(mira.last.text, /nada foi alterado/, "an order that stopped halfway never sounds done");
 }
 
 /** The admin pages and the review queue have different layouts, so going from one to the other mounts Mira again. */

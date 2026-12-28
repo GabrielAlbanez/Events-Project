@@ -1,10 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { PT_BR, UNTRUSTED, noContacts, str, todayInSaoPaulo } from "@/lib/ai/features";
-import type { GeminiFetch } from "@/lib/gemini/client";
+import type { AiAttempt, GeminiFetch } from "@/lib/gemini/client";
 import { geminiTools, type ToolReply, type ToolStep } from "@/lib/gemini/tools";
 import type { AssistantMessage } from "@/types/assistant";
 import { isWriteTool, logAction } from "./actions";
+import { partialAnswer, type ShownResult } from "./describe";
 import { OUT_OF_SCOPE, detectOutOfScope, toScopeTopic, type ScopeTopic } from "./scope";
 import { REFUSE_TOOL, assistantTools } from "./tools/declarations";
 import { createReadTools, forModel, isReadTool, type ReadToolResult } from "./tools/read";
@@ -22,6 +23,10 @@ export const ANSWER_MAX = 1200;
 const TURN_MS = 45_000;
 const STEP_MS = 14_000;
 const MIN_STEP_MS = 2_000;
+/** The free AI is often overloaded for a few seconds, on both models. With a result already on the screen, waiting is worth less. */
+const RETRIES = 2;
+const RETRIES_WITH_RESULT = 1;
+const RETRY_PAUSE_MS = 600;
 const USAGE_TAG = "assistant";
 const DENIED_EVERY_MS = 60_000;
 /** Admin lines before this one where an order still counts: enough for "qual deles?" and "qual o motivo?". */
@@ -86,8 +91,9 @@ function answerText(value: string): string {
   return safe.length <= ANSWER_MAX ? safe : `${safe.slice(0, ANSWER_MAX - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
 }
 
+const isParams = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 /** Models often send "" or null for a filter they do not want. */
-const withoutEmpty = (args: unknown): unknown => args && typeof args === "object" && !Array.isArray(args)
+const withoutEmpty = (args: unknown): unknown => isParams(args)
   ? Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null && value !== "")) : args;
 
 const readTools = (deps: AssistantDeps) => deps.tools ?? createReadTools(undefined, deps.now?.());
@@ -105,6 +111,9 @@ function toolRunner(adminId: string, phrase: string, emit: Emit, deps: Assistant
   };
 }
 
+/** Slow, down or overloaded: the same request can work in a moment. Only out of quota (429) or rejected (4xx): it cannot. */
+const isPassing = (attempts: AiAttempt[]) => attempts.some(({ outcome }) => outcome === "timeout" || outcome === "failed" || /^5\d\d$/.test(outcome));
+
 /** Name or code only: a message could carry event data or a query. */
 const note = (what: string, error: unknown) => {
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : error instanceof Error ? error.name : "unknown";
@@ -119,6 +128,13 @@ async function fail(adminId: string, tool: string, phrase: string, emit: Emit, d
 
 export async function runAssistantTurn(adminId: string, input: AssistantTalk, emit: Emit, deps: AssistantDeps): Promise<void> {
   const phrase = input.message;
+  const shown: ShownResult[] = [];
+  /** What the admin already sees stays the answer; the log still says that the AI failed. */
+  const giveUp = async () => {
+    if (!shown.length) return await fail(adminId, "chat", phrase, emit, deps);
+    emit({ type: "answer", text: partialAnswer(phrase, shown) });
+    try { await logAction(deps.db, { adminId, tool: "chat", phrase, status: "FAILED", result: "A IA não respondeu. Mostrei só o resultado da consulta." }); } catch (error) { note("failure not logged", error); }
+  };
   const refuse = async (topic: ScopeTopic) => {
     await logAction(deps.db, { adminId, tool: REFUSE_TOOL, phrase, params: { topic }, status: "REFUSED_SCOPE", result: OUT_OF_SCOPE[topic] });
     emit({ type: "refused", text: OUT_OF_SCOPE[topic] });
@@ -129,7 +145,9 @@ export async function runAssistantTurn(adminId: string, input: AssistantTalk, em
 
     const now = deps.now?.() ?? new Date();
     const tools = readTools(deps);
-    const runTool = toolRunner(adminId, phrase, emit, deps, tools);
+    let params: Record<string, unknown> | undefined;
+    const show: Emit = message => { if (message.type === "tool") shown.push({ message, params }); emit(message); };
+    const runTool = toolRunner(adminId, phrase, show, deps, tools);
     // An older order only counts while the admin answers a question about it.
     const last = input.history.at(-1);
     const answering = last?.role === "mira" && last.text.includes("?");
@@ -139,18 +157,27 @@ export async function runAssistantTurn(adminId: string, input: AssistantTalk, em
     const steps: ToolStep[] = [];
     const deadline = Date.now() + TURN_MS;
     let used = 0;
+    const think = async () => {
+      for (let retry = 0; ; retry++) {
+        const timeoutMs = Math.min(STEP_MS, deadline - Date.now());
+        if (timeoutMs < MIN_STEP_MS) return null;
+        let attempts: AiAttempt[] = [];
+        const answer = await geminiTools({ ...request, steps, allowTools: used < MAX_TOOL_CALLS },
+          { env: deps.env, fetch: deps.fetch, timeoutMs, onAttempts: list => { attempts = list; } }, USAGE_TAG);
+        if (answer || retry >= (shown.length ? RETRIES_WITH_RESULT : RETRIES) || !isPassing(attempts)) return answer;
+        await new Promise(resolve => setTimeout(resolve, RETRY_PAUSE_MS));
+      }
+    };
     for (;;) {
-      const timeoutMs = Math.min(STEP_MS, deadline - Date.now());
-      const answer = timeoutMs < MIN_STEP_MS ? null
-        : await geminiTools({ ...request, steps, allowTools: used < MAX_TOOL_CALLS }, { env: deps.env, fetch: deps.fetch, timeoutMs }, USAGE_TAG);
-      if (!answer) return await fail(adminId, "chat", phrase, emit, deps);
+      const answer = await think();
+      if (!answer) return await giveUp();
 
       const refusal = answer.calls.find(call => call.name === REFUSE_TOOL);
       if (refusal) return await refuse(toScopeTopic((refusal.args as { topic?: unknown } | null)?.topic));
 
       if (!answer.calls.length) {
         const text = answerText(answer.text);
-        if (!text) return await fail(adminId, "chat", phrase, emit, deps);
+        if (!text) return await giveUp();
         if (!used) await logAction(deps.db, { adminId, tool: "chat", phrase, status: "EXECUTED", result: "Respondeu sem consultar dados." });
         return emit({ type: "answer", text });
       }
@@ -160,14 +187,15 @@ export async function runAssistantTurn(adminId: string, input: AssistantTalk, em
       for (const { id, name, args } of answer.calls) {
         let text = "Limite de consultas deste pedido atingido. Responda com o que já tem.";
         if (used++ < MAX_TOOL_CALLS) {
-          const params = withoutEmpty(args);
+          const cleaned = withoutEmpty(args);
+          params = isParams(cleaned) ? cleaned : undefined;
           if (isWriteTool(name)) {
-            const result = await writes.propose(name, params);
+            const result = await writes.propose(name, cleaned);
             if (result.status === "proposal") return emit({ type: "proposal", proposal: result.proposal });
-            if (result.status === "ambiguous") emit({ type: "tool", name, result });
+            if (result.status === "ambiguous") show({ type: "tool", name, result });
             text = forModel(result);
           } else {
-            const result = await runTool(name, params);
+            const result = await runTool(name, cleaned);
             writes.notice(name, result);
             text = forModel(result);
           }
@@ -178,7 +206,7 @@ export async function runAssistantTurn(adminId: string, input: AssistantTalk, em
     }
   } catch (error) {
     note("turn failed", error);
-    await fail(adminId, "chat", phrase, emit, deps);
+    await giveUp();
   }
 }
 
