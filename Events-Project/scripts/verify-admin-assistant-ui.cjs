@@ -186,18 +186,17 @@ async function checkHistory() {
   page.travel(1);
   assert.equal(page.reloads, 0, "back and forward do not reload the page, so the conversation stays");
 
-  // Mira opens the queue: beside the page the panel goes along; over the page (phone) it closes, and the conversation stays.
-  for (const [covers, opens] of [[false, true], [true, false]]) {
+  // Mira opens the queue: the window covers the page, so it closes there and gives its place in the history. The conversation stays.
+  for (const tapped of [false, true]) {
     const cache = new Map();
     load(`${FOLDER}/kept`, {}, cache).changeConversation({ items: items({ kind: "mira", text: "oi" }) });
     const admin = mount("/admin", cache);
-    admin.panel.props.onNavigate("/EventsCreated", covers);
-    assert.deepEqual(admin.routes, [["push", "/EventsCreated"]]);
+    if (tapped) { admin.tap(); await settle(); }
+    admin.panel.props.onNavigate("/EventsCreated");
+    assert.deepEqual([admin.isOpen, admin.routes], [false, [[tapped ? "replace" : "push", "/EventsCreated"]]]);
     cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
     const queue = mount("/EventsCreated", cache);
-    assert.deepEqual([queue.isOpen, Boolean(queue.panel)], [opens, true]);
-    cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
-    assert.equal(mount("/EventsCreated", cache).isOpen, false, "only that once");
+    assert.deepEqual([queue.isOpen, Boolean(queue.panel)], [false, true]);
   }
 }
 
@@ -239,8 +238,9 @@ async function checkConfirm() {
 
 const html = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 function checkCards() {
-  const { ProposalCard } = load(`${FOLDER}/ProposalCard`);
-  const { ToolCard } = load(`${FOLDER}/EventCards`);
+  const styles = { "./Assistant.module.css": {} };
+  const { ProposalCard } = load(`${FOLDER}/ProposalCard`, styles, new Map());
+  const { ToolCard } = load(`${FOLDER}/EventCards`, styles, new Map());
   const bad = "<img src=x onerror=alert(1)>";
   const nothing = () => {};
   const show = (status, extra = {}, note) => html(ProposalCard, { onConfirm: nothing, onDismiss: nothing, item: { id: 1, kind: "proposal", status, note, deadline: Date.now() + 119_500, proposal: { ...proposal().proposal, ...extra } } });
@@ -305,6 +305,13 @@ function checkWiring() {
   assert.match(read(`${FOLDER}/Assistant.module.css`), /\.launcher \{[^}]*bottom:calc\(var\(--mobile-nav-space, env\(safe-area-inset-bottom, 0px\)\) \+ 16px\)/, "above the phone bar and the safe area");
   assert.match(read("components/MyComponents/admin/AdminReviewWorkspace.tsx"), /<aside data-review-detail /, "the review detail is marked for the launcher");
   assert.match(read(`${FOLDER}/Assistant.module.css`), /:has\(\[data-review-detail\]\)\) \.launcher \{ right:/, "beside the review detail, not over its decision buttons");
+  const panel = read(`${FOLDER}/AssistantPanel.tsx`), css = read(`${FOLDER}/Assistant.module.css`);
+  assert.doesNotMatch(panel, /modal=\{|onInteractOutside|onEscapeKeyDown/, "a real dialog: Esc and a tap outside close it");
+  assert.match(css, /\.panel \{ inset:0; margin:auto;/, "in the middle of larger screens");
+  const barSpace = "--mobile-nav-space:calc(64px + env(safe-area-inset-bottom,0px))";
+  assert.ok(css.includes(barSpace) && read("components/MyComponents/SiteHeader.module.css").includes(barSpace), "the window and the site shell reserve the same height for the phone bar");
+  assert.match(css, /\.panel \{ --panel[^}]*var\(--keyboard, var\(--mobile-nav-space,/, "on phones the window stays above the bar, or above the keyboard");
+  assert.ok(!/animation:|transition:/.test(css.slice(0, css.indexOf("@media(prefers-reduced-motion:no-preference)"))), "nothing moves for who asked for less motion");
 }
 
 (async () => {
