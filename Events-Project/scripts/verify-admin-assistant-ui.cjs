@@ -1,0 +1,304 @@
+// Offline checks of Mira's text interface: conversation rules, the hook that talks to the two routes, the cards, and who gets the button.
+// No browser, database or network: fetch and React state are replaced here, and the cards are rendered to static HTML.
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const { load, root } = require("./lib/load-ts.cjs");
+
+const FOLDER = "components/MyComponents/assistant";
+const read = file => fs.readFileSync(path.join(root, file), "utf8");
+const rules = load(`${FOLDER}/conversation`);
+const { texts } = rules;
+
+const event = (id, extra = {}) => ({ id, name: `Evento ${id}`, status: "Pendente", schedule: "12 de janeiro, 20h", startsIn: null, city: "Recife, PE", organizer: "Ana", ...extra });
+const pending = (id, extra = {}) => ({ ...event(id), problems: [], triage: null, ...extra });
+const tool = (name, data) => ({ type: "tool", name, result: { status: "ok", data } });
+const list = (...ids) => tool("list_pending", { total: ids.length, remaining: 0, events: ids.map(id => pending(id)) });
+const proposal = (id = "a", extra = {}) => ({ type: "proposal", proposal: { actionId: `act-${id}`, tool: "propose_approve", event: event(id), effect: "", text: `Vou aprovar Evento ${id}. Confirma?`, expiresAt: new Date(Date.now() + 120_000).toISOString(), ...extra } });
+const items = (...all) => all.map((item, index) => ({ id: index + 1, ...item }));
+
+async function checkStream() {
+  const lines = [{ type: "answer", text: "Olá, 2 eventos é ótimo 🎉" }, { type: "refused", text: "Não faço isso." }];
+  const bytes = new TextEncoder().encode(`${lines.map(line => JSON.stringify(line)).join("\n")}\nquebrada{\n{"type":"novo"}\n{"type":"answer"}\n{"type":"answer","text":"fim"}`);
+  for (const size of [1, 7, bytes.length]) {
+    const seen = [];
+    await rules.readMessages(new ReadableStream({ start(controller) { for (let at = 0; at < bytes.length; at += size) controller.enqueue(bytes.slice(at, at + size)); controller.close(); } }), line => seen.push(line));
+    assert.deepEqual(seen, [...lines, { type: "answer", text: "fim" }], `chunks of ${size}: accents survive, broken and unknown lines are dropped`);
+  }
+}
+
+function checkRules() {
+  const now = Date.parse("2026-01-10T12:00:00Z"), expires = "2026-01-10T12:07:00.000Z";
+  assert.equal(rules.deadlineOf(expires, "Sat, 10 Jan 2026 12:05:00 GMT", now) - now, 119_000, "a wrong device clock still gives two minutes, less the second that the header cannot tell");
+  assert.equal(rules.deadlineOf(expires, null, now), Date.parse(expires));
+
+  const shown = message => ({ kind: "tool", message });
+  const ids = (...all) => rules.knownEvents(items(...all)).map(({ id }) => id);
+  assert.deepEqual(ids(shown(list("a", "b")), shown(tool("get_event_summary", pending("b")))), ["a", "b"], "opening one event keeps the list");
+  assert.deepEqual(ids(shown(list("a", "b")), shown(tool("get_event_summary", pending("z")))), ["z"]);
+  assert.deepEqual(ids(shown(list("a")), shown({ type: "tool", name: "propose_approve", result: { status: "ambiguous", total: 2, candidates: [event("x"), event("y")] } })), ["x", "y"]);
+  assert.equal(rules.knownEvents(items(shown(list(..."abcdefghij")))).length, 8);
+
+  const history = rules.historyOf(items({ kind: "admin", text: "perdida", failed: true }, { kind: "error", text: "x" }, { kind: "admin", text: "aprova" },
+    { kind: "proposal", proposal: proposal().proposal, deadline: 0, status: "cancelled", note: texts.cancelled }, { kind: "mira", text: "m".repeat(2000) }));
+  assert.deepEqual(history.map(({ role, text }) => [role, text.slice(0, 12)]), [["admin", "aprova"], ["mira", "Vou aprovar "], ["mira", "Cancelado. N"], ["mira", "mmmmmmmmmmmm"]]);
+  assert.equal(history.at(-1).text.length, 1200);
+
+  // What the page sends always fits what the route accepts.
+  const { assistantRequestSchema } = load("lib/assistant/chat", { "@/lib/prisma": {} });
+  const long = items(...Array.from({ length: 30 }, (_, index) => ({ kind: index % 2 ? "mira" : "admin", text: `${index} ${"t".repeat(1500)}` })), shown(tool("search_events", { total: 9, events: [..."abcdefghi"].map(id => event(id, { name: "n".repeat(300) })) })));
+  for (const ask of [{ kind: "talk", text: "oi" }, { kind: "tool", label: "x", tool: "list_pending" }, { kind: "tool", label: "x", tool: "search_events", params: { name: "samba" } }]) assert.ok(assistantRequestSchema.safeParse(rules.requestOf(ask, long)).success);
+
+  const say = (message, params) => rules.describeResult(message, params);
+  assert.equal(say(tool("list_pending", { total: 0, remaining: 0, events: [] })), "Nenhum evento espera revisão.");
+  assert.equal(say(list("a")), "1 evento espera revisão.");
+  assert.equal(say(tool("list_pending", { total: 7, remaining: 5, events: [pending("a"), pending("b")] })), "7 eventos esperam revisão. Estes são os 2 primeiros.");
+  assert.equal(say(tool("list_pending", { total: 7, remaining: 1, events: [pending("a")] }), { afterId: "z" }), "Este é o próximo da fila. Depois falta mais 1.");
+  assert.equal(say(tool("search_events", { total: 0, events: [] })), "Não achei nenhum evento com esse nome.");
+  assert.equal(say(tool("count_pending_reports", { pending: 1 })), "1 denúncia de evento espera análise.");
+  assert.equal(say({ type: "tool", name: "get_event_summary", result: { status: "not_found", message: "Não achei." } }), "Não achei.");
+}
+
+/** Runs the hook without a browser: `answers` replaces the server. The same `cache` is the same tab: the conversation goes on. */
+function startHook(answers, onNavigate = () => {}, cache = new Map()) {
+  const view = { requests: [], cleanups: [], decided: [] };
+  const fakeReact = {
+    useSyncExternalStore: (_watch, get) => get(), useRef: value => ({ current: value }), useCallback: fn => fn,
+    useEffect: fn => { const cleanup = fn(); if (cleanup) view.cleanups.push(cleanup); },
+  };
+  const { useAssistant: start } = load(`${FOLDER}/useAssistant`, { react: fakeReact }, cache);
+  const kept = load(`${FOLDER}/kept`, {}, cache);
+  global.window = globalThis;
+  global.dispatchEvent = event => { view.decided.push([event.type, event.detail]); };
+  global.fetch = async (url, options) => {
+    view.requests.push({ url, body: JSON.parse(options.body) });
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return Array.isArray(answer) ? new Response(answer.map(line => JSON.stringify(line)).join("\n")) : Response.json(answer.body, { status: answer.status });
+  };
+  const { ask, confirm, dismiss } = start(onNavigate);
+  return { ask, confirm, dismiss, requests: view.requests, decided: view.decided, leave: () => view.cleanups.forEach(cleanup => cleanup()), get items() { return kept.readConversation().items; }, get last() { return kept.readConversation().items.at(-1); } };
+}
+const talk = text => ({ kind: "talk", text });
+
+async function checkConversation() {
+  const visited = [];
+  let mira = startHook([[tool("navigate_admin", { page: "denuncias-eventos", href: "/admin/reports", label: "Denúncias" }), { type: "answer", text: "Abri." }]], href => visited.push(href));
+  await Promise.all([mira.ask(talk("abre as denúncias")), mira.ask(talk("de novo"))]);
+  assert.equal(mira.requests.length, 1, "one request at a time");
+  assert.deepEqual([mira.requests[0].url, mira.requests[0].body], ["/api/admin/assistant", { message: "abre as denúncias", history: [], events: [] }]);
+  assert.deepEqual(mira.items.map(item => item.kind), ["admin", "tool", "mira"]);
+  assert.deepEqual(visited, ["/admin/reports"]);
+
+  // Buttons work when the AI does not: a tool call, a sentence written here, no message to the model.
+  mira = startHook([{ status: 429, body: { message: "Você chegou ao limite." } }, [list("a", "b")], [{ type: "answer", text: "ok" }]]);
+  await mira.ask(talk("oi"));
+  assert.deepEqual([mira.last.kind, mira.last.text, mira.last.retry], ["error", "Você chegou ao limite.", undefined], "no retry button at the limit");
+  await mira.ask({ kind: "tool", label: "Ver eventos pendentes", tool: "list_pending" });
+  assert.deepEqual(mira.requests[1].body, { tool: "list_pending", params: {} });
+  assert.deepEqual(mira.items.slice(-2).map(item => item.kind), ["mira", "tool"]);
+  await mira.ask(talk("resume o segundo"));
+  assert.deepEqual(mira.requests[2].body.events.map(({ id }) => id), ["a", "b"]);
+  assert.ok(!mira.requests[2].body.history.some(line => line.text === "oi"), "a sentence without an answer is not history");
+
+  // Failures: short text, nothing technical, the same request again.
+  for (const [answer, text] of [[new Error("ECONNREFUSED 10.0.0.1"), texts.offline], [{ status: 503, body: { message: texts.down } }, texts.down], [{ status: 500, body: "x" }, texts.down], [[list("a")], texts.cut], [[{ type: "error", message: "Falhou." }], "Falhou."]]) {
+    mira = startHook([answer]);
+    await mira.ask(talk("oi"));
+    assert.deepEqual([mira.last.text, mira.last.retry], [text, talk("oi")]);
+  }
+}
+
+/** The admin pages and the review queue have different layouts, so going from one to the other mounts Mira again. */
+async function checkKept() {
+  const tab = new Map(), visited = [];
+  const first = startHook([[proposal("a")], [tool("navigate_admin", { page: "fila", href: "/EventsCreated", label: "Fila" }), { type: "answer", text: "Abri." }]], href => visited.push(href), tab);
+  await first.ask(talk("aprova"));
+  const late = first.ask(talk("abre a fila"));
+  first.leave();
+  await late;
+  assert.deepEqual(visited, [], "an answer that arrives after leaving opens no page");
+  const done = { status: 200, body: { status: "executed", tool: "propose_approve", eventId: "b", message: "Pronto." } };
+  const second = startHook([[proposal("b")], done, [proposal("c")], { status: 409, body: { message: "Mudou." } }], undefined, tab);
+  assert.deepEqual(second.items.map(item => item.kind), ["admin", "proposal", "admin", "tool", "mira"], "the conversation goes on, with the answer that arrived meanwhile");
+  await second.ask(talk("aprova b"));
+  assert.equal(new Set(second.items.map(item => item.id)).size, second.items.length, "no repeated id");
+  await second.confirm(second.last.id);
+  await second.ask(talk("aprova c"));
+  await second.confirm(second.last.id);
+  assert.deepEqual(second.decided, [["assistant-decided", { validatedEventIds: ["b"] }]], "the queue hears about what changed, and only that");
+  assert.equal(startHook([]).items.length, 0, "a reload starts again");
+}
+
+/** The button with a small copy of the browser history and of the rule of Next: an entry without its state reloads the page. */
+async function checkHistory() {
+  const mount = (pathname, cache) => {
+    const stack = [{ __NA: true, tree: "next" }], listeners = [], opened = [], effects = [], routes = [];
+    let at = 0, reloads = 0;
+    const travel = to => { at = to; const event = { state: stack[at] }; if (event.state && !event.state.__NA) reloads++; listeners.forEach(listener => listener(event)); };
+    global.window = {
+      history: { get state() { return stack[at]; }, pushState: state => { stack.splice(++at, Infinity, state); }, back: () => travel(at - 1) },
+      addEventListener: (_type, listener) => listeners.push(listener), removeEventListener: () => {},
+    };
+    let hooks = 0;
+    const fakeReact = {
+      useState: first => { const index = hooks++; let value = typeof first === "function" ? first() : first; if (index === 0) opened.push(value); return [value, next => { value = typeof next === "function" ? next(value) : next; if (index === 0) opened.push(value); }]; },
+      useRef: value => ({ current: value }), useCallback: fn => fn, useEffect: fn => { effects.push(fn); },
+    };
+    const { AssistantLauncher } = load(`${FOLDER}/AssistantLauncher`, {
+      react: fakeReact, "next/dynamic": () => "Panel", "./AssistantPanel": {}, "./Assistant.module.css": {},
+      "next/navigation": { usePathname: () => pathname, useRouter: () => ({ push: href => routes.push(["push", href]), replace: href => routes.push(["replace", href]) }) },
+      "react-toastify": { toast: { error: () => {} } },
+    }, cache);
+    // One render: the panel is drawn from the state that the first render already had.
+    const [button, panel] = AssistantLauncher().props.children;
+    effects.forEach(effect => effect());
+    return { tap: button.props.onClick, panel, routes, stack, travel, get at() { return at; }, get isOpen() { return opened.at(-1); }, get reloads() { return reloads; } };
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  const page = mount("/admin", new Map());
+  assert.equal(page.isOpen, false);
+  page.tap();
+  await settle();
+  assert.deepEqual([page.isOpen, page.at, page.stack[1]], [true, 1, { __NA: true, tree: "next", assistantPanel: true }], "the entry of the panel keeps the state of Next");
+  page.travel(0);
+  assert.equal(page.isOpen, false, "back closes the panel");
+  page.travel(1);
+  assert.equal(page.reloads, 0, "back and forward do not reload the page, so the conversation stays");
+
+  // Mira opens the queue: beside the page the panel goes along; over the page (phone) it closes, and the conversation stays.
+  for (const [covers, opens] of [[false, true], [true, false]]) {
+    const cache = new Map();
+    load(`${FOLDER}/kept`, {}, cache).changeConversation({ items: items({ kind: "mira", text: "oi" }) });
+    const admin = mount("/admin", cache);
+    admin.panel.props.onNavigate("/EventsCreated", covers);
+    assert.deepEqual(admin.routes, [["push", "/EventsCreated"]]);
+    cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
+    const queue = mount("/EventsCreated", cache);
+    assert.deepEqual([queue.isOpen, Boolean(queue.panel)], [opens, true]);
+    cache.delete(path.join(root, FOLDER, "AssistantLauncher.tsx"));
+    assert.equal(mount("/EventsCreated", cache).isOpen, false, "only that once");
+  }
+}
+
+async function checkConfirm() {
+  const card = view => view.items.findLast(item => item.kind === "proposal");
+  const done = { status: 200, body: { status: "executed", tool: "propose_approve", eventId: "a", message: "Pronto, publicado." } };
+  let mira = startHook([[proposal()], done]);
+  await mira.ask(talk("aprova"));
+  assert.equal(mira.requests.length, 1, "a proposal alone confirms nothing");
+  const { id } = card(mira);
+  await Promise.all([mira.confirm(id), mira.confirm(id)]);
+  mira.dismiss(id, "cancelled");
+  assert.deepEqual(mira.requests.slice(1), [{ url: "/api/admin/assistant/confirm", body: { actionId: "act-a", via: "button" } }], "two taps, one confirmation");
+  assert.deepEqual([card(mira).status, card(mira).note], ["done", "Pronto, publicado."]);
+
+  mira = startHook([[proposal()]]);
+  await mira.ask(talk("aprova"));
+  mira.dismiss(card(mira).id, "cancelled");
+  await mira.confirm(card(mira).id);
+  assert.deepEqual([mira.requests.length, card(mira).status, card(mira).note], [1, "cancelled", texts.cancelled], "nothing is sent after Cancelar");
+
+  mira = startHook([[proposal("a", { expiresAt: new Date(Date.now() - 1).toISOString() })]]);
+  await mira.ask(talk("aprova"));
+  await mira.confirm(card(mira).id);
+  assert.deepEqual([mira.requests.length, card(mira).note], [1, texts.expired], "an expired card is not sent");
+
+  for (const [answer, status, note] of [[{ status: 410, body: { message: "Expirou." } }, "expired", texts.expired], [{ status: 409, body: { message: "O evento mudou." } }, "failed", "O evento mudou."], [new Error("offline"), "failed", texts.notSure], [{ status: 200, body: {} }, "failed", texts.notSure]]) {
+    mira = startHook([[proposal()], answer]);
+    await mira.ask(talk("aprova"));
+    await mira.confirm(card(mira).id);
+    assert.deepEqual([card(mira).status, card(mira).note], [status, note]);
+  }
+
+  mira = startHook([[proposal("a")], [proposal("b")]]);
+  await mira.ask(talk("aprova a"));
+  await mira.ask(talk("aprova b"));
+  assert.deepEqual(mira.items.filter(item => item.kind === "proposal").map(item => item.status), ["replaced", "pending"], "only the newest card can be confirmed");
+}
+
+const html = (component, props) => renderToStaticMarkup(React.createElement(component, props));
+function checkCards() {
+  const { ProposalCard } = load(`${FOLDER}/ProposalCard`);
+  const { ToolCard } = load(`${FOLDER}/EventCards`);
+  const bad = "<img src=x onerror=alert(1)>";
+  const nothing = () => {};
+  const show = (status, extra = {}, note) => html(ProposalCard, { onConfirm: nothing, onDismiss: nothing, item: { id: 1, kind: "proposal", status, note, deadline: Date.now() + 119_500, proposal: { ...proposal().proposal, ...extra } } });
+
+  const open = show("pending", { tool: "propose_request_changes", reason: `Troque ${bad}`, event: event("a", { name: bad }) });
+  for (const text of ["Pedir correção", "O organizador vai ler:", "Cancelar", "Confirmar pedido", "2:00", "Vou aprovar Evento a. Confirma?"]) assert.ok(open.includes(text), text);
+  assert.ok(!open.includes("<img") && open.includes("&lt;img"), "event text is text");
+  const ended = show("expired", {}, texts.expired);
+  assert.ok(ended.includes("Passaram os 2 minutos") && !ended.includes("<button"), "an ended card has no buttons");
+  assert.ok(show("done", {}, "Pronto.").includes('href="/eventos/a"'));
+
+  const toolCard = message => html(ToolCard, { message, onAsk: nothing, onNavigate: nothing, busy: false });
+  const queue = toolCard(tool("list_pending", { total: 9, remaining: 7, events: [pending("a", { name: bad, problems: ["Sem capa"] }), pending("b")] }));
+  assert.ok(queue.includes("Ver os próximos") && queue.includes("Sem capa") && !queue.includes("<img"));
+  assert.ok(!toolCard(list("a")).includes("Ver os próximos"));
+  const details = toolCard(tool("get_event_summary", { ...pending("a"), address: "Rua 1", price: "Grátis", category: "Música", ageRating: "Livre", description: bad, imported: false, reviewNote: "" }));
+  assert.ok(details.includes("Rua 1") && !details.includes("Último recado") && !details.includes("<img"));
+  assert.equal(toolCard(tool("count_pending_reports", { pending: 0 })), "");
+  assert.ok(toolCard(tool("count_pending_reports", { pending: 2 })).includes('href="/admin/reports"'));
+  assert.equal(toolCard(tool("queue_summary", { pending: 2, imported: 0, withProblems: 0 })), "");
+  assert.equal(toolCard({ type: "tool", name: "get_event_summary", result: { status: "not_found", message: "x" } }), "");
+}
+
+async function checkAccess() {
+  const Launcher = () => null;
+  const calls = [];
+  // The admin pages, and the page that is the agenda for everyone and the review queue for the admin.
+  for (const file of ["app/(adminRoutes)/layout.tsx", "app/(publicRoutes)/EventsCreated/layout.tsx"]) {
+    const gate = async (enabled, getUser) => {
+      calls.length = 0;
+      const layout = load(file, {
+        "next/headers": { headers: async () => { calls.push("headers"); } },
+        "./AssistantLauncher": { AssistantLauncher: Launcher },
+        "@/lib/adminAuth": { getAuthenticatedUser: async (...args) => { calls.push(args); return getUser(); } },
+        "@/lib/assistant/chat": { assistantEnabled: () => enabled },
+      }, new Map()).default({ children: "página" });
+      const [page, slot] = layout.props.children;
+      assert.equal(page, "página", "the page is untouched");
+      const log = console.error;
+      console.error = () => {};
+      try { return (await slot.type().props.children.type())?.type ?? null; } finally { console.error = log; }
+    };
+    assert.equal(await gate(true, () => ({ id: "1", role: "ADMIN" })), Launcher);
+    assert.deepEqual(calls, ["headers", [undefined, { allowImpersonation: false }]]);
+    assert.equal(await gate(false, () => ({ id: "1", role: "ADMIN" })), null);
+    assert.deepEqual(calls, [], "switch off: no session or database read");
+    for (const user of [null, { id: "1", role: "BASIC" }]) assert.equal(await gate(true, () => user), null);
+    assert.equal(await gate(true, () => { throw new Error("database"); }), null, "a database failure hides the button, not the page");
+  }
+}
+
+function checkWiring() {
+  const files = fs.readdirSync(path.join(root, FOLDER)).filter(file => /\.tsx?$/.test(file));
+  const all = files.map(file => read(`${FOLDER}/${file}`)).join("\n");
+  assert.doesNotMatch(all, /dangerouslySetInnerHTML|innerHTML|localStorage|sessionStorage/);
+  const launcher = read(`${FOLDER}/AssistantLauncher.tsx`);
+  assert.match(launcher, /import\("\.\/AssistantPanel"\)/);
+  assert.match(launcher, /dynamic\(loadPanel, \{ ssr: false \}\)/);
+  assert.doesNotMatch(launcher, /from "\.\/(AssistantPanel|useAssistant|EventCards|ProposalCard)"/, "the panel is not in the first download");
+  assert.match(read("app/(publicRoutes)/EventsCreated/AgendaClient.tsx"), /if \(!isAdmin\) return;\s+const onDecided = [^\n]*handleAdminChanged/, "the queue refreshes after a decision in the assistant");
+  assert.match(read("components/MyComponents/SiteHeader.module.css"), /\.shell\[data-mobile-nav\] \{ --mobile-nav-space:/, "the site shell sets the height of the phone bar");
+  assert.match(read(`${FOLDER}/Assistant.module.css`), /\.launcher \{[^}]*bottom:calc\(var\(--mobile-nav-space, env\(safe-area-inset-bottom, 0px\)\) \+ 16px\)/, "above the phone bar and the safe area");
+  assert.match(read("components/MyComponents/admin/AdminReviewWorkspace.tsx"), /<aside data-review-detail /, "the review detail is marked for the launcher");
+  assert.match(read(`${FOLDER}/Assistant.module.css`), /:has\(\[data-review-detail\]\)\) \.launcher \{ right:/, "beside the review detail, not over its decision buttons");
+}
+
+(async () => {
+  await checkStream();
+  checkRules();
+  await checkConversation();
+  await checkKept();
+  await checkHistory();
+  await checkConfirm();
+  checkCards();
+  await checkAccess();
+  checkWiring();
+  console.log("Admin assistant UI: OK");
+})().catch(error => { console.error(error); process.exitCode = 1; });

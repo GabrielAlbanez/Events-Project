@@ -521,7 +521,7 @@ export function AdminReviewWorkspace({ adminId, events, onEventsChange, isLoadin
               : <div className="flex min-h-72 flex-col items-center justify-center gap-2 p-6 text-center">{tab === "pending" && !hasFilters ? <QueueClearedMark /> : <Inbox className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}<h2 className={tab === "pending" && !hasFilters ? "text-xl font-semibold tracking-tight" : "font-semibold"}>{hasFilters ? "Nada com estes filtros" : emptyCopy[tab].title}</h2><p className="max-w-sm text-sm text-muted-foreground">{hasFilters ? "Ajuste a busca ou remova os filtros." : tab === "pending" && decidedCount > 0 ? `Você decidiu ${decidedCount} ${decidedCount === 1 ? "evento" : "eventos"} nesta sessão.` : emptyCopy[tab].text}</p>{hasFilters ? <Button type="button" variant="outline" onClick={() => { setQuery(""); setAiFilter(null); clearImported(); }}>Limpar filtros</Button> : tab === "pending" ? <Button type="button" variant="outline" onClick={() => changeTab("published")}>Ver publicados</Button> : null}</div>}
           </div>
 
-          {isDesktop && detail && <aside aria-label="Revisão do evento" className="sticky top-[calc(var(--site-header-height,76px)+1rem)] h-[calc(100dvh-var(--site-header-height,76px)-2rem)] overflow-hidden rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{detail}</aside>}
+          {isDesktop && detail && <aside data-review-detail aria-label="Revisão do evento" className="sticky top-[calc(var(--site-header-height,76px)+1rem)] h-[calc(100dvh-var(--site-header-height,76px)-2rem)] overflow-hidden rounded-[22px] border border-border bg-card shadow-[var(--em-shadow-card)]">{detail}</aside>}
         </div>
       </>}
 
