@@ -1,17 +1,24 @@
 import { AlertCircle, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-const bar = "rounded-full bg-muted motion-safe:animate-pulse";
+const shape = "rounded-full bg-muted";
+const bar = `${shape} motion-safe:animate-pulse`;
 
-/** First load of the accounts: same shapes and heights as the real rows (computer) and cards (phone). */
-export function UsersSkeleton() {
+/**
+ * First load of the accounts: one shape per account of a page, with the heights of the real cards (phone), rows (computer)
+ * and page buttons in `UserTable` and `/admin`, so the page keeps its height when the accounts arrive.
+ * Each card or row pulses as one piece: a page of them would be hundreds of separate animations.
+ */
+export function UsersSkeleton({ rows }: { rows: number }) {
+  const items = Array.from({ length: rows }, (_, index) => index);
   return <div aria-hidden="true">
-    <div className="grid gap-4 lg:hidden">{Array.from({ length: 4 }, (_, index) => <div key={index} className="rounded-xl border border-border bg-card p-4">
-      <div className="flex items-center gap-3"><span className={`h-11 w-11 shrink-0 ${bar}`} /><span className="grid flex-1 gap-2"><span className={`h-3.5 w-1/2 ${bar}`} /><span className={`h-3 w-3/4 ${bar}`} /></span></div>
-      <div className="mt-4 flex gap-6 border-t border-border pt-4"><span className={`mt-6 h-11 w-28 ${bar}`} /><span className={`mt-6 h-7 w-20 ${bar}`} /></div>
-      <div className="mt-4 grid gap-2 border-t border-border pt-10 sm:grid-cols-2">{Array.from({ length: 4 }, (_, action) => <span key={action} className={`h-11 ${bar}`} />)}</div>
-    </div>)}</div>
-    <div className="hidden lg:block"><div className="h-10 border-b border-border" />{Array.from({ length: 6 }, (_, index) => <div key={index} className="flex h-14 items-center gap-3 border-b border-border px-3"><span className={`h-10 w-10 shrink-0 ${bar}`} /><span className="grid flex-1 gap-2"><span className={`h-3.5 w-40 ${bar}`} /><span className={`h-3 w-56 ${bar}`} /></span><span className={`h-8 w-24 ${bar}`} /><span className={`h-8 w-64 ${bar}`} /></div>)}</div>
+    <div className="grid gap-4 lg:hidden">{items.map(index => <div key={index} className="rounded-xl border border-border bg-card p-4"><div className="motion-safe:animate-pulse">
+      <div className="flex min-h-[58px] items-center gap-3 sm:min-h-11"><span className={`h-11 w-11 shrink-0 ${shape}`} /><span className="grid flex-1 gap-2"><span className={`h-3.5 w-1/2 ${shape}`} /><span className={`h-3 w-3/4 ${shape}`} /></span></div>
+      <div className="mt-4 flex gap-6 border-t border-border pt-4"><span className={`mt-6 h-11 w-28 ${shape}`} /><span className={`mt-6 h-7 w-20 ${shape}`} /></div>
+      <div className="mt-4 grid gap-2 border-t border-border pt-10 sm:grid-cols-2">{[0, 1, 2, 3].map(action => <span key={action} className={`h-11 ${shape}`} />)}</div>
+    </div></div>)}</div>
+    <div className="hidden lg:block"><div className="h-10 border-b border-border" />{items.map(index => <div key={index} className="h-14 border-b border-border px-3"><div className="flex h-full items-center gap-3 motion-safe:animate-pulse"><span className={`h-10 w-10 shrink-0 ${shape}`} /><span className="grid flex-1 gap-2"><span className={`h-3.5 w-40 ${shape}`} /><span className={`h-3 w-56 ${shape}`} /></span><span className={`h-8 w-24 ${shape}`} /><span className={`h-8 w-64 ${shape}`} /></div></div>)}</div>
+    <div className="mt-5 flex h-[76px] flex-col justify-between sm:h-11 sm:flex-row sm:items-center"><span className={`h-4 w-40 ${bar}`} /><span className={`h-11 w-60 ${bar}`} /></div>
   </div>;
 }
 

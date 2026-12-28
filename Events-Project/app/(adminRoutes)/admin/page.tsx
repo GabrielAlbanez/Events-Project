@@ -154,13 +154,13 @@ export default function AdminPage() {
               <div className="min-w-0">
                 <h2 className="text-xl font-semibold">Usuários</h2>
                 <p className="mt-0.5 text-sm text-muted-foreground">Encontre contas, consulte eventos e gerencie permissões.</p>
-                <p role="status" className="mt-1 min-h-5 text-sm font-medium tabular-nums text-foreground">{loaded ? `${pagination.total} usuários encontrados · Página ${pagination.page} de ${pagination.totalPages}` : loading && <span className="sr-only">Carregando usuários...</span>}</p>
+                <p role="status" className="mt-1 min-h-10 text-sm font-medium tabular-nums text-foreground sm:min-h-5">{loaded ? `${pagination.total} usuários encontrados · Página ${pagination.page} de ${pagination.totalPages}` : loading && <span className="sr-only">Carregando usuários...</span>}</p>
               </div>
             </div>
             <Button type="button" variant="outline" className="shrink-0 self-start" disabled={loading} onClick={() => void fetchUsers()}><RefreshCw className={cn("h-4 w-4", loading && "motion-safe:animate-spin")} aria-hidden="true" />Atualizar lista</Button>
           </div>
           <FilterBar filterValue={filterValue} onFilterChange={setFilterValue} statusValue={roleFilter} onStatusChange={value => { setRoleFilter(value); setPage(1); }} />
-          {error ? <UsersError message={error} onRetry={() => void fetchUsers()} /> : !loaded ? <UsersSkeleton /> : <>
+          {error ? <UsersError message={error} onRetry={() => void fetchUsers()} /> : !loaded ? <UsersSkeleton rows={pagination.pageSize} /> : <>
             <div aria-busy={loading} className={cn("transition-opacity duration-150 motion-reduce:transition-none", loading && "opacity-60")}>
               {users.length ? <UserTable key={session.user.id} users={users} setUsers={setUsers} /> : <UsersEmpty filtered={Boolean(query) || roleFilter !== "all"} onClear={clearFilters} />}
             </div>

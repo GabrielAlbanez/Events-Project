@@ -308,7 +308,12 @@ function checkAdminPage() {
   assert.match(page, /<h1[^>]*>Painel do admin<\/h1>/);
   assert.match(page, /<h2[^>]*>Usuários<\/h2>/);
   assert.doesNotMatch(page, /ParallaxCard/);
-  assert.match(page, /error \? <UsersError [^\n]*: !loaded \? <UsersSkeleton \/>/, "the skeleton is only for the first load");
+  assert.match(page, /error \? <UsersError [^\n]*: !loaded \? <UsersSkeleton rows=\{pagination\.pageSize\} \/>/, "the skeleton is only for the first load, with one shape per account of a page");
+  const waiting = html(states.UsersSkeleton, { rows: 25 });
+  assert.equal(waiting.split("rounded-xl border").length - 1, 25, "one card per account on phones");
+  assert.equal(waiting.split("h-14 border-b").length - 1, 25, "one row per account on computers");
+  assert.ok(!waiting.includes("overflow"), "no scroll box of its own");
+  for (const source of [waiting, table]) assert.ok(source.includes("min-h-[58px]"), "the waiting card and the real card start with the same height");
   assert.equal(page.match(/fetch\(/g).length, 1, "no new request");
   assert.match(table, /<TableColumn [^>]*scope="col"/);
   assert.doesNotMatch(table, /last-child\]:hidden/, "the column names stay visible");

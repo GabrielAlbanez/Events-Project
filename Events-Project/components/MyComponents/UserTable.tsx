@@ -314,6 +314,8 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
                 {mobile && "Excluir usuário"}
               </Button>
             </Tooltip>
+            {/* Takes the place of the two buttons an administrator does not have: every card has the same height, as in UsersSkeleton. */}
+            {mobile && user.role === "ADMIN" && <p className="flex min-h-24 items-center rounded-xl bg-muted px-4 text-xs text-muted-foreground sm:col-span-2 sm:min-h-11">Administradores não podem ser suspensos, excluídos nem acessados por aqui.</p>}
           </div>
         );
 
@@ -327,7 +329,8 @@ export const UserTable: React.FC<UserTableProps> = ({ users, setUsers }) => {
       <div className="grid min-w-0 gap-4 lg:hidden" role="list" aria-label="Lista de usuários">
         {users.map(user => (
           <article key={user.id} role="listitem" className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-none">
-            <div className="flex min-w-0 items-center gap-3">
+            {/* Room for a name of two lines, so that a long name does not change the height of the card. */}
+            <div className="flex min-h-[58px] min-w-0 items-center gap-3 sm:min-h-11">
               <ProfileAvatar preview src={user.image} name={user.name} size={44} initialsLength={1} fallbackClassName={initialColors} className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <h3 className="break-words text-sm font-semibold text-foreground">{user.name || "Conta sem nome"}</h3>
