@@ -358,6 +358,9 @@ function checkWiring() {
   const panel = read(`${FOLDER}/AssistantPanel.tsx`), css = read(`${FOLDER}/Assistant.module.css`);
   assert.doesNotMatch(panel, /modal=\{|onInteractOutside|onEscapeKeyDown/, "a real dialog: Esc and a tap outside close it");
   assert.match(css, /\.panel \{ inset:0; margin:auto;/, "in the middle of larger screens");
+  const barSpace = "--mobile-nav-space:calc(64px + env(safe-area-inset-bottom,0px))";
+  assert.ok(css.includes(barSpace) && read("components/MyComponents/SiteHeader.module.css").includes(barSpace), "the window and the site shell reserve the same height for the phone bar");
+  assert.match(css, /\.panel \{ --panel[^}]*var\(--keyboard, var\(--mobile-nav-space,/, "on phones the window stays above the bar, or above the keyboard");
   assert.ok(!/animation:|transition:/.test(css.slice(0, css.indexOf("@media(prefers-reduced-motion:no-preference)"))), "nothing moves for who asked for less motion");
 }
 
