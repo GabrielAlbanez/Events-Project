@@ -19,11 +19,6 @@ export function watchConversation(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-/** Page that Mira is opening beside her panel: there the panel starts open. */
-let openAt: string | null = null;
-export const opensAt = (pathname: string) => openAt === pathname;
-export const keepOpenAt = (pathname: string | null) => { openAt = pathname; };
-
 /** Sent to the page after a confirmed action, so that the review queue updates like after its own buttons. */
 export const DECIDED_EVENT = "assistant-decided";
 export type DecidedEvent = CustomEvent<{ validatedEventIds?: string[] }>;

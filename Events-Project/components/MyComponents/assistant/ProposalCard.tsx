@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, CircleAlert, Clock, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { EventFacts, EventPageLink } from "./EventCards";
 import type { Item } from "./conversation";
 
@@ -33,11 +34,11 @@ export function ProposalCard({ item, onConfirm, onDismiss }: { item: Proposal; o
 
   useEffect(() => { if (status === "pending" && left === 0) onDismiss(id, "expired"); }, [id, left, onDismiss, status]);
 
-  return <section aria-label={`${titles[proposal.tool]}: ${proposal.event.name}`} data-proposal={status} className="em-surface overflow-hidden">
-    <div className="space-y-3 p-4">
+  return <section aria-label={`${titles[proposal.tool]}: ${proposal.event.name}`} data-proposal={status} className={cn("em-surface overflow-hidden", waiting && "border-primary/40")}>
+    <div className="space-y-3.5 p-4 sm:p-5">
       <div className="flex min-h-6 items-center justify-between gap-3">
-        <h3 className="text-sm font-bold tracking-[-0.01em]">{titles[proposal.tool]}</h3>
-        {status === "pending" && <p className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+        <h3 className="flex items-center gap-2 text-[13px] font-semibold text-brand"><span aria-hidden="true" className="h-[3px] w-[18px] rounded-full bg-cta" />{titles[proposal.tool]}</h3>
+        {status === "pending" && <p className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold tabular-nums text-muted-foreground">
           <Clock aria-hidden="true" className="h-3.5 w-3.5" />
           <span aria-hidden="true">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
           <span className="sr-only">Você tem 2 minutos para confirmar.</span>
@@ -57,7 +58,7 @@ export function ProposalCard({ item, onConfirm, onDismiss }: { item: Proposal; o
       </p>}
       {(status === "done" || status === "failed") && <EventPageLink event={proposal.event} />}
     </div>
-    {waiting && <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 border-t border-border bg-muted/40 p-3">
+    {waiting && <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 border-t border-border bg-muted/40 p-3 sm:px-5">
       <Button type="button" variant="outline" disabled={status === "confirming"} onClick={() => onDismiss(id, "cancelled")}>Cancelar</Button>
       <Button type="button" variant="cta" className="px-3" aria-disabled={status === "confirming"} aria-busy={status === "confirming"} onClick={() => onConfirm(id)}>
         {status === "confirming" && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{status === "confirming" ? "Confirmando…" : actions[proposal.tool]}

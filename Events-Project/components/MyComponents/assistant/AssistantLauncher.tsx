@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { AssistantMark } from "./AssistantMark";
-import { keepOpenAt, opensAt, readConversation } from "./kept";
+import { readConversation } from "./kept";
 import styles from "./Assistant.module.css";
 
 const loadPanel = () => import("./AssistantPanel");
@@ -20,13 +20,12 @@ const marked = (state: unknown) => typeof state === "object" && state !== null &
 export function AssistantLauncher() {
   const router = useRouter();
   const pathname = usePathname();
-  const [open, setOpen] = useState(() => opensAt(pathname));
+  const [open, setOpen] = useState(false);
   /** Stays true after the first tap: the conversation survives closing the panel and changing between admin pages. */
-  const [loaded, setLoaded] = useState(() => open || readConversation().items.length > 0);
+  const [loaded, setLoaded] = useState(() => readConversation().items.length > 0);
   const [loading, setLoading] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { keepOpenAt(null); }, [pathname]);
   useEffect(() => {
     const onPop = (event: PopStateEvent) => setOpen(isOpen => isOpen && marked(event.state));
     window.addEventListener("popstate", onPop);
@@ -50,10 +49,10 @@ export function AssistantLauncher() {
     if (marked(window.history.state)) window.history.back();
   }, []);
 
-  /** Takes the place of the panel in the history. On a phone the panel covers the page, so it closes. */
-  const go = useCallback((href: string, covers: boolean) => {
-    if (href === pathname) { if (covers) close(); return; }
-    if (covers) setOpen(false); else keepOpenAt(href);
+  /** Mira opens a page: the window, which covers it, closes and gives its place in the history. The conversation stays. */
+  const go = useCallback((href: string) => {
+    if (href === pathname) { close(); return; }
+    setOpen(false);
     if (marked(window.history.state)) router.replace(href); else router.push(href);
   }, [close, pathname, router]);
 
