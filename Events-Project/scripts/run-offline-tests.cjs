@@ -57,6 +57,7 @@ const OFFLINE_EXTRA = [
   "verify-question-notification.cjs",
   "verify-ficha-evento.cjs",
   "verify-evento-detalhe.cjs",
+  "verify-admin-assistant-plan.cjs",
 ];
 
 // Scripts test:* que exigem banco, servidor HTTP em execução ou serviços externos.
