@@ -48,7 +48,7 @@ const OUTCOMES: Record<TriageApplied, { title: string; summary: string }> = {
   admin: { title: "Triagem automática: enviado para a equipe", summary: "Uma pessoa da equipe decide se publica." },
 };
 
-const REVIEW_SUMMARY: Record<string, string> = {
+export const REVIEW_SUMMARY: Record<string, string> = {
   approved: "Aprovado em todas as etapas.", check: "Há pontos a conferir.", risk: "Há sinais de risco.", expired: "A data do evento já passou.",
 };
 const STATUSES: TriageStepStatus[] = ["pass", "fix", "review", "skipped"];
