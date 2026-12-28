@@ -119,7 +119,7 @@ function checkPlan() {
   has(plan, /const edit = \(\) => \{ focusInput\.current = true; setError\(""\); setFormOpen\(true\); \}/, "edit reopens without calling the AI");
   assert.equal(plan.match(/fetch\(/g).length, 1, "a single fetch, in run()");
   has(plan, /whatsappShareUrl\(outingShareText\(days, window\.location\.origin\)\)/, "WhatsApp link from the promo kit helper");
-  has(plan, /target="_blank" rel="noopener noreferrer"><MessageCircle aria-hidden="true" \/>Enviar no WhatsApp/, "share button");
+  has(plan, /target="_blank" rel="noopener noreferrer"><WhatsAppLogo outlined \/>Enviar no WhatsApp/, "share button");
 
   checkPlanHelpers();
 
