@@ -210,7 +210,7 @@ function checkAdmin() {
   has(review, /method: "PATCH", credentials: "same-origin", headers: \{ "Content-Type": "application\/json" \}/);
   for (const status of ["APPROVED", "REJECTED", "PENDING"]) has(review, new RegExp(`review\\(item, "${status}"\\)`));
   has(read("components/ui/app-sidebar.tsx"), /\{ label: "Crescimento", href: "\/admin\/crescimento", icon: TrendingUp, roles: \["ADMIN"\] \}/, "admin navigation entry");
-  has(read("app/(adminRoutes)/admin/page.tsx"), /href="\/admin\/crescimento"/, "linked next to Destaques pagos");
+  has(read("components/MyComponents/admin/AdminShortcutGrid.tsx"), /href: "\/admin\/crescimento"/, "linked next to Destaques pagos");
 }
 
 checkHelpers();

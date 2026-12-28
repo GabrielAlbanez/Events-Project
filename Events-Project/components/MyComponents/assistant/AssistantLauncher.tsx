@@ -58,8 +58,7 @@ export function AssistantLauncher() {
 
   return <>
     <button ref={button} type="button" onClick={() => void show()} aria-label="Abrir a Mira, assistente da administração" aria-haspopup="dialog" aria-expanded={open} aria-busy={loading} data-assistant-launcher className={styles.launcher}>
-      <AssistantMark className={styles.launcherMark} />
-      <span className={styles.launcherName}>Mira</span>
+      <AssistantMark />
     </button>
     {loaded && <AssistantPanel open={open} onClose={close} onNavigate={go} returnFocus={() => button.current?.focus()} />}
   </>;

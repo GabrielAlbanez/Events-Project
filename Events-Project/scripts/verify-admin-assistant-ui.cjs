@@ -264,6 +264,56 @@ function checkCards() {
   assert.equal(toolCard({ type: "tool", name: "get_event_summary", result: { status: "not_found", message: "x" } }), "");
 }
 
+/** The logo is drawn with theme colors only, and its three versions keep the same frame. */
+function checkLogo() {
+  const { AssistantMark, AssistantOrb } = load(`${FOLDER}/AssistantMark`, { "./Assistant.module.css": {} }, new Map());
+  const [button, avatar, mono] = ["button", "avatar", "mono"].map(variant => html(AssistantMark, { variant }));
+  assert.equal(html(AssistantMark, {}), button, "the plain version is the one of the button");
+  for (const mark of [button, avatar, mono]) {
+    assert.match(mark, /^<svg [^>]*aria-hidden="true"/);
+    assert.match(mark, /viewBox="0 0 32 32"/);
+    assert.doesNotMatch(mark, /#[0-9a-f]{3}|<img|<text|href=|Gradient/i);
+  }
+  for (const mark of [button, avatar]) for (const part of ["fill-primary", "fill-cta", "hsl(var(--primary-foreground))"]) assert.ok(mark.includes(part), part);
+  assert.ok(!button.includes("stroke-dasharray") && !button.includes("data-radar"), "a whole ring at a small size");
+  assert.ok(avatar.includes("stroke-dasharray") && avatar.includes("data-radar"), "the gaps show the turn");
+  assert.ok(mono.includes('fill="currentColor"') && mono.includes('fill-rule="evenodd"') && !/fill-|hsl/.test(mono.replace("fill-rule", "")), "one color, cut out");
+  assert.ok(html(AssistantOrb, { state: "thinking" }).includes('data-state="thinking"'));
+  const css = read(`${FOLDER}/Assistant.module.css`), launcher = read(`${FOLDER}/AssistantLauncher.tsx`);
+  assert.match(css, /\.launcher \{[^}]*width:56px; height:56px;[^}]*border-radius:999px/, "always a circle");
+  assert.match(launcher, /aria-label="Abrir a Mira[^"]*"/);
+  assert.doesNotMatch(launcher, />\s*Mira\s*</, "no name beside the logo");
+  assert.match(css, /\[data-state="error"\] \[data-dot\] \{ fill:hsl\(var\(--muted-foreground\)\)/, "an error is not red");
+}
+
+/** /admin: what needs the admin comes first, and the page never shows a number that it did not load. */
+function checkAdminPage() {
+  const link = { "next/link": ({ children, ...props }) => React.createElement("a", props, children) };
+  const from = name => load(`components/MyComponents/admin/${name}`, link, new Map());
+  const card = html(from("AdminAttentionCard").AdminAttentionCard, {});
+  assert.match(card, /<a href="\/EventsCreated"/);
+  assert.doesNotMatch(card.replace(/<[^>]*>/g, ""), /\d/, "no invented number of events");
+  const grid = html(from("AdminShortcutGrid").AdminShortcutGrid, {});
+  assert.deepEqual([...grid.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["/admin/eventos-ia", "/admin/destaques", "/admin/crescimento", "/admin/reports"]);
+  assert.ok(!grid.includes("<button"), "the whole card is the link");
+
+  const states = from("AdminUsersStates");
+  const empty = filtered => html(states.UsersEmpty, { filtered, onClear() {} });
+  assert.ok(empty(true).includes("Nenhum usuário encontrado") && empty(true).includes("Limpar busca"));
+  assert.ok(empty(false).includes("Nenhum usuário cadastrado ainda.") && !empty(false).includes("<button"));
+  const failed = html(states.UsersError, { message: "Falhou.", onRetry() {} });
+  assert.ok(failed.includes('role="alert"') && failed.includes("Tentar de novo") && !failed.includes("bg-destructive"));
+
+  const page = read("app/(adminRoutes)/admin/page.tsx"), table = read("components/MyComponents/UserTable.tsx");
+  assert.match(page, /<h1[^>]*>Painel do admin<\/h1>/);
+  assert.match(page, /<h2[^>]*>Usuários<\/h2>/);
+  assert.doesNotMatch(page, /ParallaxCard/);
+  assert.match(page, /error \? <UsersError [^\n]*: !loaded \? <UsersSkeleton \/>/, "the skeleton is only for the first load");
+  assert.equal(page.match(/fetch\(/g).length, 1, "no new request");
+  assert.match(table, /<TableColumn [^>]*scope="col"/);
+  assert.doesNotMatch(table, /last-child\]:hidden/, "the column names stay visible");
+}
+
 async function checkAccess() {
   const Launcher = () => null;
   const calls = [];
@@ -319,6 +369,8 @@ function checkWiring() {
   await checkHistory();
   await checkConfirm();
   checkCards();
+  checkLogo();
+  checkAdminPage();
   await checkAccess();
   checkWiring();
   console.log("Admin assistant UI: OK");
