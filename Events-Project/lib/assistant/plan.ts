@@ -115,7 +115,7 @@ function linesOf(plan: PlanState, review?: "doing" | "waiting"): PlanProgress["l
 export const runningProgress = (plan: PlanState): PlanProgress => ({ running: true, lines: linesOf(plan, "doing") });
 
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
-const CONTINUE = "Quer que eu continue?";
+export const CONTINUE = "Quer que eu continue?";
 
 function searchSummary(city: string, search: Exclude<PlanSearch, { error: string }>): string {
   const { created, existing, leftOut } = search;
@@ -167,9 +167,11 @@ export function endedProgress(plan: PlanState, city = ""): PlanProgress {
   };
 }
 
+export const reviewedOf = (plan: PlanState): string => `${inState(plan, "done").length} de ${plan.events.length}`;
+
 /** The page closed in the middle and the admin came back. */
 export function pausedProgress(plan: PlanState, maybeRunning: boolean): PlanProgress {
-  const at = `${inState(plan, "done").length} de ${plan.events.length}`;
+  const at = reviewedOf(plan);
   return {
     running: false, lines: linesOf(plan, "waiting"),
     summary: { missing: maybeRunning ? `A análise estava em ${at}. Se ela não está rodando em outra aba, quer continuar?` : `A análise parou em ${at}. Quer continuar?` },

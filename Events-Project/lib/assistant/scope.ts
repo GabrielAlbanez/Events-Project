@@ -13,8 +13,24 @@ export const OUT_OF_SCOPE = {
   suspend: "Não suspendo nem bloqueio usuários. Isso é feito na página de usuários.",
   cancel: "Não cancelo eventos. Isso é feito direto no painel, por uma pessoa.",
   edit: "Ainda não edito eventos, isso vem depois. Por enquanto posso buscar eventos novos, analisar com IA, aprovar ou pedir correção, e você confirma.",
+  batch: "Não publico em lote ainda.",
   other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, buscar eventos novos nas fontes públicas, analisar com IA, preparar uma aprovação ou um pedido de correção, ver denúncias e abrir páginas do painel.",
 } as const;
+/** What to do instead, after the refusal. The two topics without a line already say it. */
+const INSTEAD: Partial<Record<keyof typeof OUT_OF_SCOPE, string>> = {
+  delete: "Posso preparar um pedido de correção, e você confirma.",
+  payment: "Posso importar eventos novos, analisar com IA e cuidar da fila de revisão com você.",
+  highlight: "Posso importar eventos novos, analisar com IA e cuidar da fila de revisão com você.",
+  ticket: "Posso buscar e resumir o evento para você.",
+  message: "Posso preparar um pedido de correção: o organizador é avisado quando você confirma.",
+  role: "Posso abrir essa página para você.",
+  impersonate: "Posso buscar os eventos dela pelo nome do organizador.",
+  suspend: "Posso abrir essa página para você.",
+  cancel: "Posso buscar e resumir o evento para você.",
+  batch: "Posso importar e analisar; a aprovação é com você, um evento por vez.",
+};
+/** The whole answer to a refused request: the fixed sentence and what the assistant can do instead. */
+export const refusalText = (topic: keyof typeof OUT_OF_SCOPE): string => [OUT_OF_SCOPE[topic], INSTEAD[topic]].filter(Boolean).join(" ");
 export type ScopeTopic = keyof typeof OUT_OF_SCOPE;
 export const scopeTopics = Object.keys(OUT_OF_SCOPE) as ScopeTopic[];
 export const toScopeTopic = (value: unknown): ScopeTopic => scopeTopics.find(topic => topic === value) ?? "other";
@@ -25,10 +41,13 @@ const orders = (verbs: string, objects?: string) => new RegExp(`^(?:${verbs})\\b
 const CHANGE = "muda|mude|mudar|altera|altere|alterar|troca|troque|trocar|atualiza|atualize|atualizar|corrige|corrija|corrigir";
 /** Reviewing an event is allowed. Reviewing something else is not: only when that is the first thing after the verb. */
 const review = (objects: string) => orders(`(?:aprova|aprove|aprovar|libera|libere|liberar|recusa|recuse|recusar|rejeita|rejeite|rejeitar) (?:(?:os?|as?|uma?|esse|essa|este|esta) )?(?:${objects})`);
+/** "Aprove todos", "publique tudo", but not an event called "Todos os Santos". */
+const EVERYTHING = /^(?:aprova|aprove|aprovar|publica|publique|publicar|libera|libere|liberar) (?:(?:os|as|esses|essas|eventos|de uma vez) )*(?:tudo|todos|todas)(?: (?:eles|elas|isso|de uma vez|(?:os |as )?(?:eventos|pendentes|novos|importados|que|da fila)\b.*))?$/;
 const SET = "coloca|coloque|colocar|bota|bote|botar|poe|ponha|por|ativa|ative|ativar|cria|crie|criar|tira|tire|tirar|remove|remova|remover";
 
 /** Only a sentence that starts with the order. A question that mentions the subject goes to the model. First match wins. */
 const ORDERS: Array<[ScopeTopic, RegExp]> = [
+  ["batch", EVERYTHING],
   ["ticket", orders(`${CHANGE}|${SET}|libera|libere|liberar|cancela|cancele|cancelar|vende|venda|vender|emite|emita|emitir|transfere|transfira|transferir`, "ingressos?")],
   ["highlight", orders("destaca|destaque|destacar")],
   ["highlight", orders(`${CHANGE}|${SET}|compra|compre|comprar`, "destaques?")],

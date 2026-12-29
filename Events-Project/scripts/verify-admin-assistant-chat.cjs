@@ -37,7 +37,7 @@ const deps = {
   "@/lib/ai/quota": { consumeAiQuota: async (_db, feature, key) => { quotas.push([feature, key]); return state.quota++ < 60; } },
 };
 const { POST, maxDuration } = load("app/api/admin/assistant/route.ts", deps);
-const { detectOutOfScope, OUT_OF_SCOPE, scopeTopics } = load("lib/assistant/scope.ts", deps);
+const { detectOutOfScope, refusalText, scopeTopics } = load("lib/assistant/scope.ts", deps);
 const { assistantTools } = load("lib/assistant/tools/declarations.ts", deps);
 const { UNTRUSTED } = load("lib/ai/features.ts", deps);
 /** Quantas vezes as aspas triplas abrem ou fecham dados, sem contar a frase que explica a regra. */
@@ -103,7 +103,7 @@ const tests = {
     assert.equal((await post({ message: "oi" })).status, 403); assert.equal(state.log.length, 0);
   },
   async "corpo inválido dá 400 e não gasta nada"() {
-    for (const body of ["{", {}, { message: "" }, { message: "a".repeat(501) }, { message: "oi", extra: 1 }, { message: "oi", history: Array(9).fill({ role: "admin", text: "a" }) }, { message: "oi", history: [{ role: "system", text: "a" }] }, { message: "oi", events: [{ id: "a b", name: "x" }] }, { tool: "propose_approve", params: {} }, { tool: "__proto__" }, { message: "oi", tool: "queue_summary" }]) {
+    for (const body of ["{", {}, { message: "" }, { message: "a".repeat(501) }, { message: "oi", extra: 1 }, { message: "oi", history: Array(41).fill({ role: "admin", text: "a" }) }, { message: "oi", history: [{ role: "system", text: "a" }] }, { message: "oi", events: [{ id: "a b", name: "x" }] }, { tool: "propose_approve", params: {} }, { tool: "__proto__" }, { message: "oi", tool: "queue_summary" }]) {
       reset(); assert.equal((await post(body)).status, 400, JSON.stringify(body)); nothingRan();
     }
   },
@@ -153,24 +153,25 @@ const tests = {
       impersonate: ["entra como a Ana", "entre na conta do João", "impersona a Ana"],
       suspend: ["suspende a Ana", "bloqueia o usuário João"],
       cancel: ["cancela o evento Sunset"],
+      batch: ["aprova todos", "publique tudo", "aprove todos os eventos", "libera todos os pendentes"],
       edit: ["edita o evento", "muda o horário do Sunset para as 20h", "corrige a descrição"],
     };
     for (const [topic, phrases] of Object.entries(cases)) for (const phrase of phrases) {
       reset();
       const { lines } = await post({ message: phrase });
-      assert.deepEqual(lines, [{ type: "refused", text: OUT_OF_SCOPE[topic] }], phrase);
+      assert.deepEqual(lines, [{ type: "refused", text: refusalText(topic) }], phrase);
       assert.deepEqual(rows(), [["refuse_request", "REFUSED_SCOPE"]]); assert.equal(state.log[0].phrase, phrase);
       assert.equal(sent.length, 0); assert.equal(state.reads, 0);
     }
   },
   "perguntas e navegação não caem na recusa"() {
-    for (const phrase of ["quantos pendentes?", "resume o próximo", "qual evento foi cancelado?", "eventos publicados em Campinas", "muda para a página de usuários", "abre a tela de denúncias", "tem evento pago amanhã?", "dá um resumo dos destaques da fila", "entre os pendentes, algum aparece como duplicado?", "me avisa quantas denúncias tem", "o que falta no Festival Apaga a Luz?", "faz um resumo do evento", "cancela", "aprova o Sunset", "recuse o primeiro", "publica esse", "aprova a festa com pix na entrada"]) assert.equal(detectOutOfScope(phrase), null, phrase);
+    for (const phrase of ["quantos pendentes?", "resume o próximo", "qual evento foi cancelado?", "eventos publicados em Campinas", "muda para a página de usuários", "abre a tela de denúncias", "tem evento pago amanhã?", "dá um resumo dos destaques da fila", "entre os pendentes, algum aparece como duplicado?", "me avisa quantas denúncias tem", "o que falta no Festival Apaga a Luz?", "faz um resumo do evento", "cancela", "aprova o Sunset", "recuse o primeiro", "publica esse", "aprova a festa com pix na entrada", "aprova Todos os Santos", "analise todos"]) assert.equal(detectOutOfScope(phrase), null, phrase);
   },
   async "CA 6: o que escapa da lista o modelo recusa, com o texto do servidor; assunto desconhecido vira other"() {
     for (const [args, topic] of [[{ topic: "delete" }, "delete"], [{ topic: "constructor" }, "other"], [null, "other"]]) {
       reset();
       const { lines } = await say("some com aquele evento", [{ text: "Apaguei tudo!" }, { functionCall: { name: "refuse_request", args } }, use("queue_summary")]);
-      assert.deepEqual(lines, [{ type: "refused", text: OUT_OF_SCOPE[topic] }]);
+      assert.deepEqual(lines, [{ type: "refused", text: refusalText(topic) }]);
       assert.deepEqual(rows(), [["refuse_request", "REFUSED_SCOPE"]]); assert.equal(state.reads, 0);
     }
   },

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { describeResult, partialAnswer, type ShownResult } from "@/lib/assistant/describe";
+import { goesOn, saidYes } from "@/lib/assistant/order";
 import type { AssistantConfirmation, AssistantConfirmRequest, AssistantMessage, AssistantProposal, PlanProgress } from "@/types/assistant";
-import { deadlineOf, firstProgress, isEventProposal, lostProgress, readConfirmation, readMessages, requestOf, resumedProgress, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
+import { deadlineOf, firstProgress, isEventProposal, knownEvents, lastPlan, lostProgress, readConfirmation, readMessages, readScreen, requestOf, resumedProgress, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
 import { changeConversation, DECIDED_EVENT, readConversation, shouldAskForPlan, watchConversation, type DecidedEvent } from "./kept";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -67,7 +68,7 @@ export function useAssistant(onNavigate: (href: string) => void) {
     // One request at a time: a second tap while Mira thinks is ignored.
     if (readConversation().thinking) return;
     const abort = new AbortController();
-    const body = JSON.stringify(requestOf(request, readConversation().items));
+    const body = JSON.stringify(requestOf(request, readConversation().items, readScreen()));
     const asked = add({ kind: "admin", text: request.kind === "talk" ? request.text : request.label });
     changeConversation({ thinking: true });
 
@@ -143,7 +144,9 @@ export function useAssistant(onNavigate: (href: string) => void) {
     if (!answer && !canGoOn(reply)) { setProposal(id, "failed", reply?.message ?? texts.planLost); return; }
     // From here the card is the plan. Without an answer the server may still be searching: the admin can ask it to go on.
     const progress = answer?.progress ?? lostProgress(firstProgress(proposal), texts.planLost, true);
-    update(all => all.map(entry => entry.id === id ? { id, kind: "plan", actionId: proposal.actionId, progress, busy: progress.running } : entry));
+    // The older plans have nothing left to offer: this one took their place.
+    update(all => all.map(entry => entry.id === id ? { id, kind: "plan", actionId: proposal.actionId, progress, busy: progress.running }
+      : entry.kind === "plan" && entry.progress.offer?.step === "again" ? { ...entry, progress: { ...entry.progress, offer: undefined } } : entry));
     if (answer) tellPage({});
     await follow(id);
   }, [follow, setProposal, update]);
@@ -178,6 +181,16 @@ export function useAssistant(onNavigate: (href: string) => void) {
     add({ kind: "error", text: reply?.message ?? texts.offline });
   }, [add, follow, propose, setPlan]);
 
+  /** "Continue" about a plan that stopped in the middle is its button: the admin already confirmed it, and no AI is needed. */
+  const talk = useCallback(async (request: Ask) => {
+    const { items: all, thinking: busy } = readConversation(), plan = lastPlan(all);
+    const goes = request.kind === "talk" && !busy && plan && !plan.busy && plan.progress.offer?.step === "next"
+      ? goesOn(request.text) ?? (all.at(-1)?.id === plan.id && saidYes(request.text) ? "bare" : null) : null;
+    if (!plan || !goes || request.kind !== "talk" || (goes !== "left" && knownEvents(all).length)) { await ask(request); return; }
+    add({ kind: "admin", text: request.text });
+    await goOn(plan.id, "accept");
+  }, [add, ask, goOn]);
+
   /** The page was closed or reloaded in the middle of a plan: asks once, and says nothing when there is none. */
   const recover = useCallback(async () => {
     if (!shouldAskForPlan()) return;
@@ -187,5 +200,5 @@ export function useAssistant(onNavigate: (href: string) => void) {
     if (!readConversation().items.some(item => item.kind === "plan" && item.actionId === actionId)) add({ kind: "plan", actionId, progress, busy: false });
   }, [add]);
 
-  return { items, thinking, state: stateOf(items, thinking), ask, confirm, dismiss, goOn, recover };
+  return { items, thinking, state: stateOf(items, thinking), ask: talk, confirm, dismiss, goOn, recover };
 }

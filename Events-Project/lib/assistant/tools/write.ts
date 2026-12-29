@@ -3,7 +3,7 @@ import { parseEventDate } from "@/lib/discoveryPeriod";
 import type { AssistantProposal } from "@/types/assistant";
 import { PUBLIC_EVENT_CITIES } from "@/lib/aiEvents/catalog";
 import { AssistantActionError, cancelAction, isPlanTool, logAction, proposeAction, type EventTool, type WriteTool } from "../actions";
-import { literalReason, refusesReview, saidCount, saysWhat, wantsPublishing, wantsReview, wasChosen, wasOrdered } from "../order";
+import { literalReason, pointsAt, refusesReview, saidCount, saysWhat, wantsPublishing, wantsReview, wasChosen, wasOrdered } from "../order";
 import { IMPORT_MAX, REVIEW_MAX } from "../plan";
 import { preparePlan } from "../runPlan";
 import { OUT_OF_SCOPE, forbiddenParts } from "../scope";
@@ -63,17 +63,21 @@ export interface WriteToolsInput {
   said: string[];
   /** Events of the previous answer. The admin already saw them, so "o primeiro" is a choice. */
   shown: string[];
+  /** Events of the last plan and the one open on the screen: the model can name them, but they are not a list. */
+  near?: string[];
+  /** The event open on the screen, for "avalie este". */
+  open?: string;
   find: Pick<ReturnType<typeof createReadTools>, "run">;
   now: Date;
 }
 
 /** One set per conversation turn: it remembers when the turn found several events and nobody chose one. */
-export function createWriteTools({ db, adminId, phrase, said, shown, find, now }: WriteToolsInput) {
+export function createWriteTools({ db, adminId, phrase, said, shown, near = [], open, find, now }: WriteToolsInput) {
   const clock = saoPauloClock(now);
   const unclear = new Set<string>();
   const lists = [shown];
   /** Every event that the server showed in this talk. A review only takes ids from here. */
-  const seen = new Set(shown);
+  const seen = new Set([...shown, ...near, ...(open ? [open] : [])]);
   let blocked = false;
 
   /** Called with every read of the turn, so the model cannot pick one of several events by itself. */
@@ -129,7 +133,7 @@ export function createWriteTools({ db, adminId, phrase, said, shown, find, now }
     const notes = [
       ...(chosen ? [] : [`Você não disse a cidade, então usei a que está salva na página de importação: ${city}.`]),
       ...(wanted !== null && wanted > IMPORT_MAX ? [`O máximo é ${IMPORT_MAX} eventos por busca, então começo com ${IMPORT_MAX}.`] : []),
-      ...(publishing ? [NO_BATCH] : []), ...forbiddenParts(phrase).map(topic => OUT_OF_SCOPE[topic]),
+      ...(publishing ? [NO_BATCH] : []), ...forbiddenParts(phrase).filter(topic => topic !== "batch").map(topic => OUT_OF_SCOPE[topic]),
     ].slice(0, MAX_NOTES);
     return { status: "proposal", proposal: await preparePlan(db, { adminId, tool, phrase, params: { city, maxPerRun, thenReview }, notes }) };
   }
@@ -138,14 +142,15 @@ export function createWriteTools({ db, adminId, phrase, said, shown, find, now }
     const tool = "propose_review_events";
     const params = (args && typeof args === "object" ? args : {}) as { eventIds?: unknown };
     if (!wasOrdered(tool, said)) { await failed(tool, params, "Sem pedido do admin."); return { status: "invalid", message: NOT_ORDERED }; }
-    if (!shown.length && !said.some(saysWhat)) {
+    const pointed = open && !shown.length && pointsAt(phrase) ? open : null;
+    if (!shown.length && !pointed && !said.some(saysWhat)) {
       await failed(tool, params, "Perguntei quais eventos analisar.");
       const pending = await find.run("list_pending", {});
       const names = pending.status === "ok" ? pending.data.events.slice(0, 3).map(event => event.name) : [];
       if (!names.length) return { status: "answer", text: "Nenhum evento espera revisão, então não há o que analisar." };
       return { status: "answer", pending, text: `Quais eventos você quer que eu analise? ${names.length === 1 ? `O próximo da fila é ${names[0]}` : `Os mais próximos da fila são ${names.slice(0, -1).join(", ")} e ${names.at(-1)}`}.` };
     }
-    const asked = Array.from(new Set(Array.isArray(params.eventIds) ? params.eventIds.filter((id): id is string => typeof id === "string") : [])).filter(id => seen.has(id));
+    const asked = pointed ? [pointed] : Array.from(new Set(Array.isArray(params.eventIds) ? params.eventIds.filter((id): id is string => typeof id === "string") : [])).filter(id => seen.has(id));
     if (!asked.length) {
       await failed(tool, params, "Sem eventos vindos de um resultado.");
       return { status: "invalid", message: "Use só ids que vieram de um resultado. Consulte a fila ou a busca, ou pergunte ao admin quais eventos são." };

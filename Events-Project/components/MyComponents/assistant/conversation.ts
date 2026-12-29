@@ -1,4 +1,4 @@
-import type { ToolMessage } from "@/lib/assistant/describe";
+import { closing, type ToolMessage } from "@/lib/assistant/describe";
 import type { AssistantConfirmation, AssistantEventProposal, AssistantMessage, AssistantPlanProposal, AssistantProposal, AssistantRequest, PlanProgress } from "@/types/assistant";
 import type { EventBrief, ReadToolName } from "@/lib/assistant/tools/read";
 
@@ -10,7 +10,9 @@ export type AssistantState = "idle" | "listening" | "thinking" | "working" | "sp
 export const MESSAGE_MAX = 500;
 export const SEARCH_MAX = 120;
 /** Limits of the server for the lines and events sent back with a sentence. */
-const HISTORY_LINES = 8;
+const HISTORY_LINES = 12;
+/** The route refuses 16,000 bytes: long answers leave less room for the old lines. */
+const REQUEST_BYTES = 15_000;
 const HISTORY_TEXT = 1200;
 const KNOWN_EVENTS = 8;
 const EVENT_NAME = 160;
@@ -114,6 +116,8 @@ export function eventsOf({ result }: ToolMessage): EventBrief[] | null {
 export function knownEvents(items: readonly Item[]): Array<{ id: string; name: string }> {
   let known: EventBrief[] = [];
   for (const item of items) {
+    // A plan with events is the newest thing in sight: the server has its list.
+    if (item.kind === "plan" && (item.progress.running || item.progress.offer?.step === "next" || item.progress.summary?.href)) known = [];
     const events = item.kind === "tool" ? eventsOf(item.message) : item.kind === "proposal" && isEventProposal(item.proposal) ? [item.proposal.event] : null;
     if (!events?.length || (events.length === 1 && known.some(event => event.id === events[0].id))) continue;
     known = events;
@@ -144,10 +148,7 @@ export function lostProgress(progress: PlanProgress, message: string, canGoOn: b
 }
 
 /** How a plan ended, in the words of the server, as one line of the conversation. */
-export function summaryText({ summary }: PlanProgress): string {
-  if (!summary) return "";
-  return [summary.done && `Fiz: ${summary.done}`, summary.missing && `Falta: ${summary.missing}`, summary.needed && `Precisa de você: ${summary.needed}`].filter(Boolean).join(" ");
-}
+export const summaryText = ({ summary }: PlanProgress): string => closing(summary);
 
 type Line = { role: "admin" | "mira"; text: string };
 /** The last lines of the conversation, as the admin read them. */
@@ -162,9 +163,25 @@ export function historyOf(items: readonly Item[]): Line[] {
   return lines.map(line => ({ ...line, text: line.text.trim().slice(0, HISTORY_TEXT) })).filter(line => line.text).slice(-HISTORY_LINES);
 }
 
-export function requestOf(ask: Ask, items: readonly Item[]): AssistantRequest {
-  return ask.kind === "tool" ? { tool: ask.tool, params: ask.params ?? {} }
-    : { message: ask.text, history: historyOf(items), events: knownEvents(items) };
+type PlanItem = Extract<Item, { kind: "plan" }>;
+export const lastPlan = (items: readonly Item[]): PlanItem | undefined => items.filter((item): item is PlanItem => item.kind === "plan").at(-1);
+
+/** What the page shows while the admin talks. The queue already marks the open event in its own HTML. */
+export type Screen = { page?: string; selectedEventId?: string };
+const QUEUE = "/EventsCreated";
+export function readScreen(): Screen {
+  if (typeof document === "undefined") return {};
+  const page = window.location.pathname, selected = page === QUEUE ? document.querySelector("[data-review-hero]")?.getAttribute("data-review-hero") : null;
+  return { page, ...(selected ? { selectedEventId: selected } : {}) };
+}
+
+export function requestOf(ask: Ask, items: readonly Item[], screen: Screen = {}): AssistantRequest {
+  if (ask.kind === "tool") return { tool: ask.tool, params: ask.params ?? {} };
+  const plan = lastPlan(items)?.actionId, history = historyOf(items);
+  const request = { message: ask.text, history, events: knownEvents(items), ...screen, ...(plan ? { plan } : {}) };
+  const size = () => new TextEncoder().encode(JSON.stringify(request)).length;
+  while (history.length && size() > REQUEST_BYTES) history.shift();
+  return request;
 }
 
 export function stateOf(items: readonly Item[], thinking: boolean): AssistantState {

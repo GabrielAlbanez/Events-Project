@@ -300,6 +300,55 @@ async function checkPlan() {
 }
 
 const html = (component, props) => renderToStaticMarkup(React.createElement(component, props));
+/** "Continue" about the plan on the screen, the kept plan in each sentence, and the size of what goes to the server. */
+async function checkContext() {
+  const plan = (id, progress, busy = false) => ({ kind: "plan", actionId: id, progress, busy });
+  const shown = message => ({ kind: "tool", message });
+  const body = (all, screen) => rules.requestOf(talk("continue"), items(...all), screen);
+  assert.equal(body([{ kind: "mira", text: "oi" }]).plan, undefined);
+  assert.equal(body([plan("p1", finished()), plan("p2", finished())]).plan, "p2", "the last plan");
+  assert.deepEqual(body([shown(list("a")), plan("p1", finished())]).events, [], "a plan with events is newer than the list before it");
+  assert.deepEqual(body([plan("p1", finished()), shown(list("a"))]).events.map(({ id }) => id), ["a"]);
+  assert.deepEqual([body([], { page: "/admin", selectedEventId: "x" }).page, body([], { page: "/admin", selectedEventId: "x" }).selectedEventId], ["/admin", "x"]);
+  assert.equal(rules.requestOf({ kind: "tool", label: "x", tool: "list_pending" }, items(plan("p1", finished())), { page: "/admin" }).page, undefined, "buttons do not need it");
+
+  // 12 lines, the oldest one leaves; long answers leave earlier, so the route never refuses the size.
+  const lines = total => Array.from({ length: total }, (_, index) => ({ kind: index % 2 ? "mira" : "admin", text: `fala ${index + 1}` }));
+  assert.deepEqual([body(lines(12)).history.length, body(lines(12)).history[0].text], [12, "fala 1"]);
+  assert.deepEqual([body(lines(13)).history.length, body(lines(13)).history[0].text], [12, "fala 2"]);
+  const big = body(Array.from({ length: 12 }, (_, index) => ({ kind: "mira", text: `${index}${"ç".repeat(1190)}` })));
+  assert.ok(Buffer.byteLength(JSON.stringify(big)) <= 15_000); assert.ok(big.history.length > 3); assert.equal(big.history.at(-1).text.slice(0, 2), "11", "the newest stays");
+
+  // The page reads only its own address and the event that the queue already marks as open.
+  const keep = { document: global.document, window: global.window };
+  try {
+    global.document = { querySelector: () => ({ getAttribute: () => "ev1" }) };
+    global.window = { location: { pathname: "/EventsCreated", search: "?token=1" } }; assert.deepEqual(rules.readScreen(), { page: "/EventsCreated", selectedEventId: "ev1" });
+    global.window = { location: { pathname: "/admin" } }; assert.deepEqual(rules.readScreen(), { page: "/admin" });
+  } finally { for (const [key, value] of Object.entries(keep)) { if (value === undefined) delete global[key]; else global[key] = value; } }
+
+  const stopped = async (...answers) => {
+    const mira = startHook([[planCard()], planStep(running(1)), { status: 503, body: { message: "Caiu." } }, ...answers]);
+    await mira.ask(talk("importe e avalie")); await mira.confirm(mira.last.id);
+    assert.equal(mira.last.progress.offer.step, "next"); return mira;
+  };
+  for (const phrase of ["continue", "sim", "analise os que faltam"]) {
+    const mira = await stopped(planStep(finished())); await mira.ask(talk(phrase));
+    assert.deepEqual(mira.requests.at(-1).body, { actionId: "p", step: "next" }, `"${phrase}" is the button of the plan that stopped`);
+    assert.equal(mira.items.filter(item => item.kind === "plan").length, 1); assert.equal(mira.items.find(item => item.kind === "plan").progress.running, false);
+  }
+  for (const phrase of ["não", "o que falta no Festival X?", "continue e aprove"]) {
+    const mira = await stopped([{ type: "answer", text: "ok" }]); await mira.ask(talk(phrase));
+    assert.deepEqual([mira.requests.at(-1).url, mira.requests.at(-1).body.plan], ["/api/admin/assistant", "p"], phrase);
+  }
+
+  // A newer plan takes the place of the offer of the older one.
+  const mira = startHook([[planCard()], planStep(finished({ offer: { label: "Continuar", step: "again" } })), [planCard("q")], planStep(finished(), "q")]);
+  await mira.ask(talk("importe e avalie")); await mira.confirm(mira.last.id);
+  await mira.ask(talk("continue")); assert.equal(mira.requests.at(-1).body.plan, "p"); await mira.confirm(mira.last.id);
+  assert.deepEqual(mira.items.filter(item => item.kind === "plan").map(item => item.progress.offer), [undefined, undefined]);
+}
+
 function checkCards() {
   const styles = { "./Assistant.module.css": {} };
   const { ProposalCard } = load(`${FOLDER}/ProposalCard`, styles, new Map());
@@ -440,6 +489,7 @@ function checkWiring() {
   await checkHistory();
   await checkConfirm();
   await checkPlan();
+  await checkContext();
   checkCards();
   checkLogo();
   checkAdminPage();

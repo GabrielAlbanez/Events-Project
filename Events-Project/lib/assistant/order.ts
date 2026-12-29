@@ -42,9 +42,31 @@ const PUBLISH = "aprov(?:a|ar|e|em)|public(?:a|ar)|publique|liber(?:a|ar|e)";
 export const wantsPublishing = (line: string): boolean => new RegExp(`\\b(?:${PUBLISH})\\b`).test(spoken(line).replace(new RegExp(`\\bnao (?:\\w+ ){0,2}?(?:${PUBLISH})\\b`, "g"), " "));
 /** "Importe 30 eventos": the number that the admin said, also when it is over the limit. */
 export const saidCount = (line: string): number | null => { const found = /\b(\d{1,4}) (?:\w+ ){0,2}?eventos?\b/.exec(spoken(line)); return found ? Number(found[1]) : null; };
+/** "Os que faltam", "o resto", "os outros": what is left of a request, never which events. */
+const LEFT = /\b(?:(?:os?|as|no|do) )?(?:que (?:ainda )?(?:falta|faltam|faltou|faltaram|sobrou|sobraram)|que (?:ficou|ficaram) (?:sem (?:analise|avaliacao|analisar|avaliar)|de fora|faltando)|faltantes?|restantes?|resto|outros|outras|demais)\b/g;
 const EMPTY_TARGET = /^(?:mira|ja|agora|entao|tambem|por|favor|pra|para|mim|com|ia|na|a|o|os|as|e|eles|elas|esses?|essas?|estes?|estas?|isso|tudo|todos|todas|eventos?|voce|pode|poderia|quero|que|sim|ok|los?|las?|uma)$/;
 /** "Avalie" and "já avalie": an order to review that does not say what. */
-export const saysWhat = (line: string): boolean => spoken(line).replace(new RegExp(`\\b(?:${VERBS.propose_review_events})\\b`, "g"), " ").split(" ").some(word => word && !EMPTY_TARGET.test(word));
+export const saysWhat = (line: string): boolean => spoken(line).replace(LEFT, " ").replace(new RegExp(`\\b(?:${VERBS.propose_review_events})\\b`, "g"), " ").split(" ").some(word => word && !EMPTY_TARGET.test(word));
+
+/** "Avalie este": the only one in sight. */
+export const pointsAt = (line: string): boolean => /\b(?:esse|este|essa|esta|isso|isto|desse|deste)\b/.test(spoken(line)) && !saysWhat(line);
+
+const GO_ON = /\b(?:continu(?:a|ar|e)|prossig(?:a|ue)|prosseguir|prossegue|siga|segue|seguir|retom(?:a|ar|e)|termin(?:a|ar|e)|complet(?:a|ar|e)|tent(?:a|ar|e) (?:de novo|novamente|outra vez))\b/g;
+const GO_ON_FILLER = /^(?:com|pedido|plano|dai|mesmo|em|frente|favor)$/;
+/**
+ * A sentence that only makes sense with an earlier request: "continue" (bare), "analise os que faltam" (left) or "e os
+ * outros?" (others). Null when it names anything else, so the model reads it.
+ */
+export type GoesOn = "bare" | "left" | "others";
+export function goesOn(line: string): GoesOn | null {
+  const said = spoken(line), rest = said.replace(LEFT, " "), other = rest.replace(GO_ON, " ");
+  const reviewing = patterns.propose_review_events.order.test(other);
+  if (other.replace(new RegExp(`\\b(?:${VERBS.propose_review_events})\\b`, "g"), " ").split(" ").some(word => word && !EMPTY_TARGET.test(word) && !GO_ON_FILLER.test(word))) return null;
+  if (rest !== said) return reviewing || other !== rest ? "left" : "others";
+  return other !== rest ? "bare" : null;
+}
+/** "Sim", "pode", "quero": only an answer to a question that the server itself asked. */
+export const saidYes = (line: string): boolean => /^(?:(?:sim|quero|pode|ok|claro|isso|por favor|continua|continue|continuar|pode ser|com certeza) ?)+$/.test(spoken(line));
 
 /** What tells an event from another with the same name: city, day, weekday and time in `details`. */
 export interface Twin { id: string; details: string; organizer: string }
