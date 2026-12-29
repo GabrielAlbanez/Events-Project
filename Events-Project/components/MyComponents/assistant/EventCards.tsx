@@ -90,10 +90,15 @@ function TriageCard({ event, triage }: { event: EventBrief; triage: StoredTriage
   </article>;
 }
 
+/** Another page of the admin, in this tab: Mira's window closes and the conversation stays. */
+export function AdminLink({ href, label, onNavigate }: { href: string; label: string; onNavigate: (href: string) => void }) {
+  return <Link href={href} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(href); }} className={linkClass}>{label}<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>;
+}
+
 /** What a tool found. Counts and "not found" stay out: the sentence next to them already says it. */
 export function ToolCard({ message, onAsk, onNavigate, busy }: { message: ToolMessage; onAsk: (ask: Ask) => void; onNavigate: (href: string) => void; busy: boolean }) {
   const { result } = message;
-  const pageLink = (href: string, label: string) => <Link href={href} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(href); }} className={linkClass}>{label}<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>;
+  const pageLink = (href: string, label: string) => <AdminLink href={href} label={label} onNavigate={onNavigate} />;
 
   if (result.status === "ok") {
     const { data } = result;

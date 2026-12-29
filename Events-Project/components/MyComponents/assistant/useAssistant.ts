@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { describeResult, partialAnswer, type ShownResult } from "@/lib/assistant/describe";
-import type { AssistantConfirmRequest, AssistantMessage } from "@/types/assistant";
-import { deadlineOf, readMessages, requestOf, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
-import { changeConversation, DECIDED_EVENT, readConversation, watchConversation, type DecidedEvent } from "./kept";
+import type { AssistantConfirmation, AssistantConfirmRequest, AssistantMessage, AssistantProposal, PlanProgress } from "@/types/assistant";
+import { deadlineOf, firstProgress, isEventProposal, lostProgress, readConfirmation, readMessages, requestOf, resumedProgress, stateOf, texts, type Ask, type Item, type NewItem, type ProposalStatus } from "./conversation";
+import { changeConversation, DECIDED_EVENT, readConversation, shouldAskForPlan, watchConversation, type DecidedEvent } from "./kept";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 /** A little more than the 60 s of the routes: a stuck network never leaves Mira thinking. */
@@ -12,10 +12,27 @@ const CLIENT_TIMEOUT_MS = 65_000;
 /** Refused by a rule: the same request again gets the same answer. */
 const NO_RETRY = new Set([400, 401, 403, 404, 429]);
 
-async function messageOf(response: Response): Promise<string | null> {
-  const data: unknown = await response.json().catch(() => null);
-  return data && typeof data === "object" && "message" in data && typeof data.message === "string" ? data.message : null;
+const textIn = (data: unknown, key: string): string | null => {
+  const value: unknown = data && typeof data === "object" ? (data as Record<string, unknown>)[key] : null;
+  return typeof value === "string" ? value : null;
+};
+const messageOf = async (response: Response) => textIn(await response.json().catch(() => null), "message");
+
+type Reply = { status: number; answer: AssistantConfirmation | null; message: string | null; code: string | null; serverDate: string | null; at: number };
+/** One request to the only route that changes something. It never throws: null means that nobody knows what happened. */
+async function send(body: AssistantConfirmRequest): Promise<Reply | null> {
+  const abort = new AbortController();
+  const timer = window.setTimeout(() => abort.abort(), CLIENT_TIMEOUT_MS);
+  try {
+    const response = await fetch("/api/admin/assistant/confirm", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal: abort.signal });
+    const at = Date.now(), data: unknown = await response.json().catch(() => null);
+    return { status: response.status, answer: response.ok ? readConfirmation(data) : null, message: textIn(data, "message"), code: textIn(data, "code"), serverDate: response.headers.get("Date"), at };
+  } catch { return null; }
+  finally { window.clearTimeout(timer); }
 }
+/** Nobody knows, the server failed, or the step before this one is still running: the same plan can go on. */
+const canGoOn = (reply: Reply | null) => !reply || reply.status === 429 || reply.status >= 500 || reply.status === 200 || reply.code === "running";
+const tellPage = (detail: DecidedEvent["detail"]) => window.dispatchEvent(new CustomEvent(DECIDED_EVENT, { detail }) satisfies DecidedEvent);
 
 /**
  * The conversation lives in the memory of this tab (kept.ts): nothing is stored, and the server keeps no conversation.
@@ -35,6 +52,15 @@ export function useAssistant(onNavigate: (href: string) => void) {
   }, [update]);
   const setProposal = useCallback((id: number, status: ProposalStatus, note?: string) => {
     update(all => all.map(item => item.id === id && item.kind === "proposal" ? { ...item, status, note } : item));
+  }, [update]);
+
+  /** Only the newest request can be confirmed. */
+  const propose = useCallback((proposal: AssistantProposal, serverDate: string | null, receivedAt: number) => {
+    update(all => all.map(item => item.kind === "proposal" && item.status === "pending" ? { ...item, status: "replaced", note: texts.replaced } : item));
+    add({ kind: "proposal", proposal, status: "pending", deadline: deadlineOf(proposal.expiresAt, serverDate, receivedAt) });
+  }, [add, update]);
+  const setPlan = useCallback((id: number, progress: PlanProgress, busy = progress.running) => {
+    update(all => all.map(item => item.id === id && item.kind === "plan" ? { ...item, progress, busy } : item));
   }, [update]);
 
   const ask = useCallback(async (request: Ask) => {
@@ -75,10 +101,7 @@ export function useAssistant(onNavigate: (href: string) => void) {
         ended = true;
         if (message.type === "error") { stop(message.message); return; }
         if (message.type !== "proposal") { add({ kind: "mira", text: message.text }); return; }
-        const { proposal } = message;
-        // Only the newest request can be confirmed.
-        update(all => all.map(item => item.kind === "proposal" && item.status === "pending" ? { ...item, status: "replaced", note: texts.replaced } : item));
-        add({ kind: "proposal", proposal, status: "pending", deadline: deadlineOf(proposal.expiresAt, response.headers.get("Date"), receivedAt) });
+        propose(message.proposal, response.headers.get("Date"), receivedAt);
       });
       if (!ended) stop(texts.cut);
       if (href) navigate.current(href);
@@ -87,31 +110,82 @@ export function useAssistant(onNavigate: (href: string) => void) {
       window.clearTimeout(timer);
       changeConversation({ thinking: false });
     }
-  }, [add, update]);
+  }, [add, propose, update]);
+
+  /** One request per step, until the server says that the plan ended. It goes on while the window of Mira is closed. */
+  const follow = useCallback(async (id: number) => {
+    for (;;) {
+      const item = readConversation().items.find(entry => entry.id === id);
+      if (item?.kind !== "plan" || !item.progress.running) return;
+      const reply = await send({ actionId: item.actionId, step: "next" });
+      if (reply?.answer?.status === "plan") setPlan(id, reply.answer.progress);
+      else setPlan(id, lostProgress(item.progress, reply?.message ?? texts.planLost, canGoOn(reply)));
+      if (reply?.answer?.status === "plan" && !reply.answer.progress.running) tellPage({});
+    }
+  }, [setPlan]);
 
   /** `via` tells the log how the admin confirmed. Sends once: whatever comes back closes the card. */
-  const confirm = useCallback(async (id: number, via: AssistantConfirmRequest["via"] = "button") => {
+  const confirm = useCallback(async (id: number, via: "voice" | "button" = "button") => {
     const item = readConversation().items.find(entry => entry.id === id);
     if (item?.kind !== "proposal" || item.status !== "pending") return;
     if (Date.now() >= item.deadline) { setProposal(id, "expired", texts.expired); return; }
     setProposal(id, "confirming");
-    const abort = new AbortController();
-    const timer = window.setTimeout(() => abort.abort(), CLIENT_TIMEOUT_MS);
-    try {
-      const body: AssistantConfirmRequest = { actionId: item.proposal.actionId, via };
-      const response = await fetch("/api/admin/assistant/confirm", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal: abort.signal });
-      const message = await messageOf(response);
-      if (response.status === 410) setProposal(id, "expired", texts.expired);
-      else setProposal(id, response.ok && message ? "done" : "failed", message ?? texts.notSure);
-      if (response.ok) window.dispatchEvent(new CustomEvent(DECIDED_EVENT, { detail: item.proposal.tool === "propose_approve" ? { validatedEventIds: [item.proposal.event.id] } : {} }) satisfies DecidedEvent);
-    } catch { setProposal(id, "failed", texts.notSure); }
-    finally { window.clearTimeout(timer); }
-  }, [setProposal]);
+    const { proposal } = item;
+    const reply = await send({ actionId: proposal.actionId, via });
+    if (reply?.status === 410) { setProposal(id, "expired", texts.expired); return; }
+    if (isEventProposal(proposal)) {
+      const done = reply?.answer?.status === "executed";
+      setProposal(id, done ? "done" : "failed", (done && reply.answer?.status === "executed" ? reply.answer.message : reply?.message) ?? texts.notSure);
+      if (reply?.status === 200) tellPage(proposal.tool === "propose_approve" ? { validatedEventIds: [proposal.event.id] } : {});
+      return;
+    }
+    const answer = reply?.answer?.status === "plan" ? reply.answer : null;
+    if (!answer && !canGoOn(reply)) { setProposal(id, "failed", reply?.message ?? texts.planLost); return; }
+    // From here the card is the plan. Without an answer the server may still be searching: the admin can ask it to go on.
+    const progress = answer?.progress ?? lostProgress(firstProgress(proposal), texts.planLost, true);
+    update(all => all.map(entry => entry.id === id ? { id, kind: "plan", actionId: proposal.actionId, progress, busy: progress.running } : entry));
+    if (answer) tellPage({});
+    await follow(id);
+  }, [follow, setProposal, update]);
 
   const dismiss = useCallback((id: number, status: "cancelled" | "expired") => {
     const item = readConversation().items.find(entry => entry.id === id);
-    if (item?.kind === "proposal" && item.status === "pending") setProposal(id, status, texts[status]);
+    if (item?.kind !== "proposal" || item.status !== "pending") return;
+    setProposal(id, status, texts[status]);
+    // Closes the line of the log now. Without an answer it expires by itself.
+    if (status === "cancelled" && !isEventProposal(item.proposal)) void send({ actionId: item.proposal.actionId, step: "cancel" });
   }, [setProposal]);
 
-  return { items, thinking, state: stateOf(items, thinking), ask, confirm, dismiss };
+  /** The button under a plan that stopped: go on with it, prepare what is missing as a new card, or leave it. */
+  const goOn = useCallback(async (id: number, choice: "accept" | "leave") => {
+    const item = readConversation().items.find(entry => entry.id === id);
+    if (item?.kind !== "plan" || item.busy || !item.progress.offer) return;
+    const { actionId, progress } = item, { offer, ...ended } = progress;
+    if (choice === "leave") {
+      setPlan(id, { ...ended, summary: { missing: texts.planGivenUp } });
+      await send({ actionId, step: "cancel" });
+      return;
+    }
+    if (offer?.step === "next") { setPlan(id, resumedProgress(progress)); await follow(id); return; }
+    setPlan(id, progress, true);
+    const reply = await send({ actionId, step: "again" });
+    if (reply?.answer?.status === "proposal") {
+      setPlan(id, ended);
+      propose(reply.answer.proposal, reply.serverDate, reply.at);
+      return;
+    }
+    setPlan(id, canGoOn(reply) ? progress : ended);
+    add({ kind: "error", text: reply?.message ?? texts.offline });
+  }, [add, follow, propose, setPlan]);
+
+  /** The page was closed or reloaded in the middle of a plan: asks once, and says nothing when there is none. */
+  const recover = useCallback(async () => {
+    if (!shouldAskForPlan()) return;
+    const reply = await send({ step: "last" });
+    if (reply?.answer?.status !== "plan") return;
+    const { actionId, progress } = reply.answer;
+    if (!readConversation().items.some(item => item.kind === "plan" && item.actionId === actionId)) add({ kind: "plan", actionId, progress, busy: false });
+  }, [add]);
+
+  return { items, thinking, state: stateOf(items, thinking), ask, confirm, dismiss, goOn, recover };
 }

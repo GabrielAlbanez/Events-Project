@@ -6,48 +6,11 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { NextRequest } = require("next/server");
 const { load } = require("./lib/load-ts.cjs");
+const { memoryDatabase } = require("./lib/assistant-memory-db.cjs");
 
 const real = process.argv.includes("--database");
 const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
-/** Só as chamadas que o fluxo faz. Uma transação por vez, desfeita inteira quando falha. */
-function memoryDatabase() {
-  const tables = {}; let queue = Promise.resolve();
-  const same = (a, b) => a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
-  const matches = (row, where = {}) => Object.entries(where).every(([key, want]) => {
-    if (want === undefined) return true;
-    if (want === null || typeof want !== "object" || want instanceof Date) return same(row[key] ?? null, want);
-    if ("in" in want) return want.in.includes(row[key]);
-    if ("not" in want) return row[key] !== want.not;
-    return row[key] != null && ("gt" in want ? row[key] > want.gt : row[key] <= want.lte);
-  });
-  const model = name => {
-    const rows = () => tables[name] ??= [];
-    const change = (row, data) => Object.assign(row, name === "events" ? { updatedAt: new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1)) } : {}, structuredClone(data));
-    const copy = row => row ? structuredClone(row) : null;
-    return {
-      create: async ({ data }) => { const row = { id: randomUUID(), createdAt: new Date(), ...(name === "events" ? { updatedAt: new Date(), user: null, moderations: [], aiImport: null } : {}), ...structuredClone(data) }; rows().push(row); return copy(row); },
-      createMany: async ({ data }) => { for (const item of data) rows().push({ id: randomUUID(), createdAt: new Date(), ...item }); return { count: data.length }; },
-      findUnique: async ({ where }) => copy(rows().find(row => matches(row, where))), findFirst: async ({ where }) => copy(rows().find(row => matches(row, where))),
-      findUniqueOrThrow: async ({ where }) => { const row = rows().find(item => matches(item, where)); if (!row) throw new Error("not found"); return copy(row); },
-      findMany: async ({ where } = {}) => rows().filter(row => matches(row, where)).map(copy), count: async ({ where } = {}) => rows().filter(row => matches(row, where)).length,
-      update: async ({ where, data }) => copy(change(rows().find(row => matches(row, where)), data)),
-      updateMany: async ({ where, data }) => { const found = rows().filter(row => matches(row, where)); for (const row of found) change(row, data); return { count: found.length }; },
-      deleteMany: async () => { tables[name] = []; },
-    };
-  };
-  const models = Object.fromEntries(["adminAssistantAction", "events", "user", "follow", "favorite", "eventRegistration", "notification", "eventHistory", "aiEventCandidate", "impersonationSession"].map(name => [name, model(name)]));
-  // Como no Prisma, cada transação tem os seus próprios modelos.
-  const db = { ...models };
-  db.$transaction = work => {
-    const run = queue.then(async () => {
-      const before = structuredClone(tables);
-      try { return await work({ ...models }); } catch (error) { for (const name of Object.keys(tables)) tables[name] = before[name] ?? []; throw error; }
-    });
-    queue = run.catch(() => {}); return run;
-  };
-  return db;
-}
 function realDatabase() {
   const address = process.env.ASSISTANT_TEST_DATABASE_URL;
   if (!address) throw new Error("Set ASSISTANT_TEST_DATABASE_URL.");

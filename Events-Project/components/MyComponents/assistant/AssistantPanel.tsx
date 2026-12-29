@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowUp, CalendarDays, FileText, Flag, Info, ListChecks, Search, X } from "lucide-react";
+import { ArrowUp, CalendarDays, CalendarPlus, Flag, Info, ListChecks, Search, X } from "lucide-react";
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { AssistantOrb } from "./AssistantMark";
 import { ToolCard } from "./EventCards";
+import { PlanCard } from "./PlanCard";
 import { ProposalCard } from "./ProposalCard";
 import styles from "./Assistant.module.css";
 import { MESSAGE_MAX, SEARCH_MAX, type Ask, type AssistantState, type Item } from "./conversation";
@@ -16,12 +17,12 @@ import { useAssistant } from "./useAssistant";
 
 const examples = [
   { text: "O que tem na fila para este fim de semana?", icon: CalendarDays },
-  { text: "Resume o primeiro evento da fila", icon: FileText },
+  { text: "Importe eventos novos e já avalie", icon: CalendarPlus },
   { text: "Abre as denúncias de eventos", icon: Flag },
 ];
 /** An error stays small, in the conversation: the header does not repeat it. */
 const stateText: Record<AssistantState, string> = {
-  idle: "Assistente da administração", listening: "Ouvindo", thinking: "Pensando", speaking: "Falando", confirming: "Esperando você confirmar", error: "Assistente da administração",
+  idle: "Assistente da administração", listening: "Ouvindo", thinking: "Pensando", working: "Trabalhando no seu pedido", speaking: "Falando", confirming: "Esperando você confirmar", error: "Assistente da administração",
 };
 
 /** iOS keeps fixed elements behind the virtual keyboard: the window stays in the part of the screen that is still visible. */
@@ -108,7 +109,7 @@ function Welcome({ onAsk }: { onAsk: (ask: Ask) => void }) {
   return <div className="mx-auto max-w-[600px]">
     <div {...arrival(60)}>
       <h3 className="text-balance text-center text-2xl font-bold leading-tight tracking-[-0.035em] sm:text-[28px]">O que você quer resolver?</h3>
-      <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-6 text-muted-foreground">Eu consulto a fila, os eventos e as denúncias. Para aprovar ou pedir correção, eu preparo e você confirma.</p>
+      <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-6 text-muted-foreground">Eu consulto a fila, os eventos e as denúncias. Para importar, avaliar com IA, aprovar ou pedir correção, eu preparo e você confirma.</p>
     </div>
     <div role="group" aria-label="Exemplos de pedido" className="mt-6 grid gap-2.5 sm:grid-cols-3">
       {examples.map(({ text, icon: Icon }, index) => <div key={text} {...arrival(120 + index * STAGGER.ms)}>
@@ -121,7 +122,7 @@ function Welcome({ onAsk }: { onAsk: (ask: Ask) => void }) {
 }
 
 /** Mounted each time the window opens, so a conversation that goes on opens where it stopped. */
-function Conversation({ items, thinking, compact, onAsk, onNavigate, onConfirm, onDismiss }: { items: readonly Item[]; thinking: boolean; compact: boolean; onAsk: (ask: Ask) => void; onNavigate: (href: string) => void; onConfirm: (id: number) => void; onDismiss: (id: number, status: "cancelled" | "expired") => void }) {
+function Conversation({ items, thinking, compact, onAsk, onNavigate, onConfirm, onDismiss, onGoOn }: { items: readonly Item[]; thinking: boolean; compact: boolean; onAsk: (ask: Ask) => void; onNavigate: (href: string) => void; onConfirm: (id: number) => void; onDismiss: (id: number, status: "cancelled" | "expired") => void; onGoOn: (id: number, choice: "accept" | "leave") => void }) {
   const end = useRef<HTMLDivElement>(null);
   const question = useRef<HTMLDivElement>(null);
   const shown = useRef(false);
@@ -131,13 +132,16 @@ function Conversation({ items, thinking, compact, onAsk, onNavigate, onConfirm, 
   const total = items.length;
   const endsInList = !thinking && items.at(-1)?.kind === "tool";
   const lastQuestion = items.findLast(item => item.kind === "admin")?.id;
+  const last = items.at(-1);
+  /** A plan grows while it runs, and its end brings the summary and the button: the end stays on the screen. */
+  const grown = last?.kind === "plan" ? `${last.progress.lines.length} ${last.progress.running} ${Boolean(last.progress.offer)}` : "";
   // A list from a button is read from its first line; everything else ends with the answer, so the end is shown.
   useEffect(() => {
     if (!total) return;
     const smooth = shown.current && window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
     shown.current = true;
     (endsInList ? question : end).current?.scrollIntoView({ block: endsInList ? "start" : "end", behavior: smooth ? "smooth" : "auto" });
-  }, [compact, endsInList, thinking, total]);
+  }, [compact, endsInList, grown, thinking, total]);
 
   return <>
     <div role="log" aria-label="Conversa com a Mira" className="space-y-3.5">
@@ -147,6 +151,7 @@ function Conversation({ items, thinking, compact, onAsk, onNavigate, onConfirm, 
           {item.kind === "mira" && <p className={cn(styles.bubble, styles.hers)}><span className="sr-only">Mira: </span>{item.text}</p>}
           {item.kind === "tool" && <ToolCard message={item.message} onAsk={onAsk} onNavigate={onNavigate} busy={thinking} />}
           {item.kind === "proposal" && <ProposalCard item={item} onConfirm={onConfirm} onDismiss={onDismiss} />}
+          {item.kind === "plan" && <PlanCard item={item} onGoOn={onGoOn} onNavigate={onNavigate} />}
           {item.kind === "error" && <ErrorLine item={item} busy={thinking} onAsk={onAsk} />}
         </div>
       </div>)}
@@ -171,9 +176,11 @@ export default function AssistantPanel({ open, onClose, onNavigate, returnFocus 
   const isOpen = useRef(open);
   useEffect(() => { isOpen.current = open; }, [open]);
   // An answer that arrives after the window was closed does not take the admin to another page.
-  const { items, thinking, state, ask, confirm, dismiss } = useAssistant(useCallback((href: string) => { if (isOpen.current) onNavigate(href); }, [onNavigate]));
+  const { items, thinking, state, ask, confirm, dismiss, goOn, recover } = useAssistant(useCallback((href: string) => { if (isOpen.current) onNavigate(href); }, [onNavigate]));
   const keyboard = useKeyboard(open && phone);
   const send = useCallback((request: Ask) => { void ask(request); }, [ask]);
+  useEffect(() => { void recover(); }, [recover]);
+  const decide = useCallback((id: number, choice: "accept" | "leave") => { void goOn(id, choice); }, [goOn]);
   const accept = useCallback((id: number) => { void confirm(id); }, [confirm]);
 
   const empty = items.length === 0;
@@ -203,7 +210,7 @@ export default function AssistantPanel({ open, onClose, onNavigate, returnFocus 
 
         <div className={styles.thread}>
           {empty && <Welcome onAsk={send} />}
-          <Conversation items={items} thinking={thinking} compact={phone} onAsk={send} onNavigate={onNavigate} onConfirm={accept} onDismiss={dismiss} />
+          <Conversation items={items} thinking={thinking} compact={phone} onAsk={send} onNavigate={onNavigate} onConfirm={accept} onDismiss={dismiss} onGoOn={decide} />
         </div>
 
         <Composer field={field} draft={draft} busy={thinking} onAsk={send} />

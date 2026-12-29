@@ -1,11 +1,11 @@
 import type { ToolMessage } from "@/lib/assistant/describe";
-import type { AssistantMessage, AssistantProposal, AssistantRequest } from "@/types/assistant";
+import type { AssistantConfirmation, AssistantEventProposal, AssistantMessage, AssistantPlanProposal, AssistantProposal, AssistantRequest, PlanProgress } from "@/types/assistant";
 import type { EventBrief, ReadToolName } from "@/lib/assistant/tools/read";
 
 /** Rules of the conversation with Mira, without React: what goes to the server, what comes back, and what each line means. */
 
-/** What Mira is doing. Voice adds "listening" and "speaking"; the mark in the header already receives this value. */
-export type AssistantState = "idle" | "listening" | "thinking" | "speaking" | "confirming" | "error";
+/** What Mira is doing; "working" is a confirmed plan that runs. Voice adds "listening" and "speaking"; the mark in the header already receives this value. */
+export type AssistantState = "idle" | "listening" | "thinking" | "working" | "speaking" | "confirming" | "error";
 
 export const MESSAGE_MAX = 500;
 export const SEARCH_MAX = 120;
@@ -20,6 +20,8 @@ export const texts = {
   offline: "O servidor não respondeu. Confira a internet e tente de novo.",
   cut: "A resposta não chegou inteira. Tente de novo.",
   notSure: "Não consegui conferir o resultado. Veja o evento no painel antes de pedir de novo.",
+  planLost: "Perdi o contato com o servidor. Os eventos já criados ou analisados continuam na fila.",
+  planGivenUp: "Parei aqui. O que já foi feito continua na fila.",
   cancelled: "Cancelado. Nada foi alterado.",
   expired: "Passaram os 2 minutos para confirmar e nada foi alterado. Se ainda quiser, peça de novo.",
   replaced: "Você fez outro pedido depois deste. Nada foi alterado aqui.",
@@ -38,9 +40,13 @@ export type Item = { id: number } & (
   | { kind: "tool"; message: ToolMessage }
   /** `deadline` is in the clock of this device. `note` says how it ended. */
   | { kind: "proposal"; proposal: AssistantProposal; deadline: number; status: ProposalStatus; note?: string }
+  /** A plan after its confirmation. `busy`: a request about it is on its way. */
+  | { kind: "plan"; actionId: string; progress: PlanProgress; busy: boolean }
 );
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type NewItem = WithoutId<Item>;
+
+export const isEventProposal = (proposal: AssistantProposal): proposal is AssistantEventProposal => "event" in proposal;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -50,8 +56,17 @@ function isMessage(value: unknown): value is AssistantMessage {
   if (value.type === "answer" || value.type === "refused") return typeof value.text === "string";
   if (value.type === "error") return typeof value.message === "string";
   if (value.type === "tool") return typeof value.name === "string" && isRecord(value.result) && typeof value.result.status === "string";
-  return value.type === "proposal" && isRecord(value.proposal) && isRecord(value.proposal.event)
+  return value.type === "proposal" && isRecord(value.proposal) && (isRecord(value.proposal.event) || isRecord(value.proposal.plan))
     && [value.proposal.actionId, value.proposal.text, value.proposal.expiresAt].every(item => typeof item === "string");
+}
+
+/** The answer of the confirm route comes from our own server too: only what the screen reads is checked. */
+export function readConfirmation(value: unknown): AssistantConfirmation | null {
+  if (!isRecord(value)) return null;
+  const known = value.status === "executed" ? typeof value.message === "string"
+    : value.status === "plan" ? typeof value.actionId === "string" && isRecord(value.progress) && Array.isArray(value.progress.lines)
+      : value.status === "proposal" ? isMessage({ type: "proposal", proposal: value.proposal }) : value.status === "cancelled" || value.status === "none";
+  return known ? value as AssistantConfirmation : null;
 }
 
 function parseLine(line: string): AssistantMessage | null {
@@ -99,11 +114,39 @@ export function eventsOf({ result }: ToolMessage): EventBrief[] | null {
 export function knownEvents(items: readonly Item[]): Array<{ id: string; name: string }> {
   let known: EventBrief[] = [];
   for (const item of items) {
-    const events = item.kind === "tool" ? eventsOf(item.message) : item.kind === "proposal" ? [item.proposal.event] : null;
+    const events = item.kind === "tool" ? eventsOf(item.message) : item.kind === "proposal" && isEventProposal(item.proposal) ? [item.proposal.event] : null;
     if (!events?.length || (events.length === 1 && known.some(event => event.id === events[0].id))) continue;
     known = events;
   }
   return known.slice(0, KNOWN_EVENTS).map(({ id, name }) => ({ id, name: name.slice(0, EVENT_NAME) }));
+}
+
+/** While the first step runs, the server has not answered yet: the steps of the card, with the first one in progress. */
+export function firstProgress({ tool, plan }: AssistantPlanProposal): PlanProgress {
+  if (tool === "propose_review_events") return { running: true, lines: [{ state: "doing", text: `Análise: 0 de ${plan.steps.length}` }] };
+  return { running: true, lines: plan.steps.map((text, index) => ({ state: index ? "waiting" : "doing", text })) };
+}
+
+/** The admin asked to go on: the first step that waits is the one in progress. */
+export function resumedProgress({ lines }: PlanProgress): PlanProgress {
+  const next = lines.findIndex(line => line.state === "waiting");
+  return { running: true, lines: lines.map((line, index) => index === next ? { ...line, state: "doing" } : line) };
+}
+
+/** The contact was lost in the middle: the server knows what was done, and `offer` asks it to go on. */
+export function lostProgress(progress: PlanProgress, message: string, canGoOn: boolean): PlanProgress {
+  return {
+    running: false,
+    lines: progress.lines.map(line => line.state === "doing" ? { ...line, state: "waiting" } : line),
+    summary: { missing: message },
+    ...(canGoOn ? { offer: { label: "Continuar", step: "next" } } : {}),
+  };
+}
+
+/** How a plan ended, in the words of the server, as one line of the conversation. */
+export function summaryText({ summary }: PlanProgress): string {
+  if (!summary) return "";
+  return [summary.done && `Fiz: ${summary.done}`, summary.missing && `Falta: ${summary.missing}`, summary.needed && `Precisa de você: ${summary.needed}`].filter(Boolean).join(" ");
 }
 
 type Line = { role: "admin" | "mira"; text: string };
@@ -113,6 +156,7 @@ export function historyOf(items: readonly Item[]): Line[] {
     if (item.kind === "admin") return item.failed ? [] : [{ role: "admin", text: item.text }];
     if (item.kind === "mira") return [{ role: "mira", text: item.text }];
     if (item.kind === "proposal") return [item.proposal.text, item.note ?? ""].map(text => ({ role: "mira", text }));
+    if (item.kind === "plan") return [{ role: "mira", text: summaryText(item.progress) }];
     return [];
   });
   return lines.map(line => ({ ...line, text: line.text.trim().slice(0, HISTORY_TEXT) })).filter(line => line.text).slice(-HISTORY_LINES);
@@ -126,5 +170,6 @@ export function requestOf(ask: Ask, items: readonly Item[]): AssistantRequest {
 export function stateOf(items: readonly Item[], thinking: boolean): AssistantState {
   if (thinking) return "thinking";
   if (items.some(item => item.kind === "proposal" && (item.status === "pending" || item.status === "confirming"))) return "confirming";
+  if (items.some(item => item.kind === "plan" && item.progress.running)) return "working";
   return items.at(-1)?.kind === "error" ? "error" : "idle";
 }

@@ -18,6 +18,11 @@ const pending = (id, extra = {}) => ({ ...event(id), problems: [], triage: null,
 const tool = (name, data) => ({ type: "tool", name, result: { status: "ok", data } });
 const list = (...ids) => tool("list_pending", { total: ids.length, remaining: 0, events: ids.map(id => pending(id)) });
 const proposal = (id = "a", extra = {}) => ({ type: "proposal", proposal: { actionId: `act-${id}`, tool: "propose_approve", event: event(id), effect: "", text: `Vou aprovar Evento ${id}. Confirma?`, expiresAt: new Date(Date.now() + 120_000).toISOString(), ...extra } });
+/** A plan and its steps, with the texts of the server. */
+const planCard = (id = "p", extra = {}) => ({ type: "proposal", proposal: { actionId: id, tool: "propose_import_events", plan: { title: "Plano em 2 etapas", steps: ["Buscar até 3 eventos em Campinas", "Analisar cada evento criado com IA"], notes: ["Não publico em lote."] }, effect: "Nada será publicado.", text: "Vou buscar. Confirma?", expiresAt: new Date(Date.now() + 120_000).toISOString(), ...extra } });
+const planStep = (progress, id = "p") => ({ status: 200, body: { status: "plan", actionId: id, tool: "propose_import_events", progress } });
+const running = done => ({ running: true, lines: [{ state: "done", text: "Busca: 2 criados" }, { state: "doing", text: `Análise: ${done} de 2` }] });
+const finished = (extra = {}) => ({ running: false, lines: [{ state: "done", text: "Análise: 2 de 2" }], summary: { done: "Busquei e criei 2.", missing: "Nada foi publicado.", needed: "Decidir os 2 na fila.", href: "/EventsCreated" }, ...extra });
 const items = (...all) => all.map((item, index) => ({ id: index + 1, ...item }));
 
 async function checkStream() {
@@ -80,8 +85,8 @@ function startHook(answers, onNavigate = () => {}, cache = new Map()) {
     if (answer instanceof Error) throw answer;
     return Array.isArray(answer) ? new Response(answer.map(line => JSON.stringify(line)).join("\n")) : Response.json(answer.body, { status: answer.status });
   };
-  const { ask, confirm, dismiss } = start(onNavigate);
-  return { ask, confirm, dismiss, requests: view.requests, decided: view.decided, leave: () => view.cleanups.forEach(cleanup => cleanup()), get items() { return kept.readConversation().items; }, get last() { return kept.readConversation().items.at(-1); } };
+  const { ask, confirm, dismiss, goOn, recover } = start(onNavigate);
+  return { ask, confirm, dismiss, goOn, recover, requests: view.requests, decided: view.decided, leave: () => view.cleanups.forEach(cleanup => cleanup()), get items() { return kept.readConversation().items; }, get last() { return kept.readConversation().items.at(-1); } };
 }
 const talk = text => ({ kind: "talk", text });
 
@@ -236,6 +241,64 @@ async function checkConfirm() {
   assert.deepEqual(mira.items.filter(item => item.kind === "proposal").map(item => item.status), ["replaced", "pending"], "only the newest card can be confirmed");
 }
 
+async function checkPlan() {
+  const plan = view => view.items.findLast(item => item.kind === "plan");
+  const sent = view => view.requests.filter(item => item.url.endsWith("/confirm")).map(item => item.body);
+  const start = async (...answers) => { const view = startHook([[planCard()], ...answers]); await view.ask(talk("importe eventos novos e já avalie")); await view.confirm(view.last.id); return view; };
+
+  // One tap runs everything, one request at a time, and the queue on the page updates.
+  let mira = await start(planStep(running(0)), planStep(running(1)), planStep(finished()));
+  assert.deepEqual(sent(mira), [{ actionId: "p", via: "button" }, { actionId: "p", step: "next" }, { actionId: "p", step: "next" }]);
+  assert.deepEqual([plan(mira).progress, plan(mira).busy], [finished(), false]);
+  assert.deepEqual(mira.decided, [["assistant-decided", {}], ["assistant-decided", {}]], "after the search and at the end");
+  assert.deepEqual(rules.historyOf(mira.items).at(-1), { role: "mira", text: "Fiz: Busquei e criei 2. Falta: Nada foi publicado. Precisa de você: Decidir os 2 na fila." });
+  assert.equal(rules.stateOf(mira.items, false), "idle");
+  assert.equal(rules.stateOf(items({ kind: "plan", actionId: "p", progress: running(0), busy: true }), false), "working");
+
+  // The contact is lost in the middle: what was done stays, and one tap goes on with the same plan.
+  for (const [answer, message] of [[new Error("offline"), texts.planLost], [{ status: 503, body: { message: "Fora." } }, "Fora."], [{ status: 409, body: { message: "Em andamento.", code: "running" } }, "Em andamento."], [{ status: 200, body: {} }, texts.planLost]]) {
+    mira = await start(planStep(running(1)), answer, planStep(finished()));
+    assert.deepEqual([plan(mira).progress.running, plan(mira).progress.lines[1].state, plan(mira).progress.summary.missing, plan(mira).progress.offer.step], [false, "waiting", message, "next"]);
+    await Promise.all([mira.goOn(plan(mira).id, "accept"), mira.goOn(plan(mira).id, "accept")]);
+    assert.equal(sent(mira).length, 3, "two taps, one request"); assert.equal(plan(mira).progress.summary.done, "Busquei e criei 2.");
+  }
+  mira = await start(planStep(running(1)), { status: 409, body: { message: "Já foi usada.", code: "already_used" } });
+  assert.equal(plan(mira).progress.offer, undefined, "nothing left to go on with");
+  // The first answer is lost: the search may have ended on the server, so the plan can still go on.
+  mira = await start(new Error("offline")); assert.equal(plan(mira).progress.offer.step, "next");
+  mira = await start({ status: 410, body: { message: "Expirou." } }); assert.deepEqual([mira.last.kind, mira.last.status], ["proposal", "expired"]);
+  mira = await start({ status: 409, body: { message: "Já foi usada.", code: "already_used" } }); assert.deepEqual([mira.last.status, mira.last.note], ["failed", "Já foi usada."]);
+
+  // What is missing comes back as a new card, and leaving it closes the plan.
+  mira = await start(planStep(finished({ offer: { label: "Continuar", step: "again" } })), { status: 200, body: { status: "proposal", proposal: planCard("q").proposal } });
+  await mira.goOn(plan(mira).id, "accept");
+  assert.deepEqual([sent(mira).at(-1), mira.last.kind, mira.last.status, plan(mira).progress.offer], [{ actionId: "p", step: "again" }, "proposal", "pending", undefined]);
+  mira = startHook([[planCard()], { status: 200, body: { status: "cancelled" } }]);
+  await mira.ask(talk("importe")); mira.dismiss(mira.last.id, "cancelled"); await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual([sent(mira), mira.last.status], [[{ actionId: "p", step: "cancel" }], "cancelled"], "Cancelar closes the line of the log");
+
+  // After a reload: one question per page load, silent when there is nothing.
+  const paused = { running: false, lines: [], summary: { missing: "A análise parou em 1 de 2. Quer continuar?" }, offer: { label: "Continuar", step: "next" } };
+  mira = startHook([planStep(paused), { status: 200, body: { status: "cancelled" } }]);
+  await mira.recover(); await mira.recover();
+  assert.deepEqual([sent(mira), plan(mira).progress], [[{ step: "last" }], paused], "asked once, and nothing runs by itself");
+  await mira.goOn(plan(mira).id, "leave"); assert.deepEqual([sent(mira).at(-1), plan(mira).progress.offer, plan(mira).progress.summary.missing], [{ actionId: "p", step: "cancel" }, undefined, texts.planGivenUp]);
+  for (const answer of [{ status: 200, body: { status: "none" } }, { status: 503, body: { message: "x" } }, new Error("offline")]) { mira = startHook([answer]); await mira.recover(); assert.equal(mira.items.length, 0); }
+
+  // The cards.
+  const styles = { "./Assistant.module.css": {} }, nothing = () => {}, bad = "<img src=x>";
+  const { PlanCard } = load(`${FOLDER}/PlanCard`, styles, new Map()), { ProposalCard } = load(`${FOLDER}/ProposalCard`, styles, new Map());
+  const card = (status, extra) => html(ProposalCard, { onConfirm: nothing, onDismiss: nothing, item: { id: 1, kind: "proposal", status, deadline: Date.now() + 119_500, proposal: planCard("p", extra).proposal } });
+  const open = card("pending", { plan: { title: "Plano em 2 etapas", steps: [bad], notes: ["Nota."] } });
+  for (const text of ["Plano em 2 etapas", "Nota.", "Nada será publicado.", "Cancelar", ">Confirmar<", "&lt;img"]) assert.ok(open.includes(text), text);
+  const working = card("confirming"); assert.ok(working.includes('data-step="doing"') && working.includes('role="status"'));
+  const show = progress => html(PlanCard, { onGoOn: nothing, onNavigate: nothing, item: { id: 1, kind: "plan", actionId: "p", progress, busy: progress.running } });
+  assert.ok(!show(running(1)).includes("<button"), "nothing to tap while it runs");
+  const end = show(finished({ offer: { label: "Continuar", step: "again" } }));
+  for (const text of ["Fiz", "Falta", "Precisa de você", 'href="/EventsCreated"', "Abrir fila de revisão", "Continuar"]) assert.ok(end.includes(text), text);
+  assert.ok(!end.includes("destructive") && !end.includes("Agora não"), "never a red box after a result"); assert.ok(show(paused).includes("Agora não"));
+}
+
 const html = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 function checkCards() {
   const styles = { "./Assistant.module.css": {} };
@@ -376,6 +439,7 @@ function checkWiring() {
   await checkKept();
   await checkHistory();
   await checkConfirm();
+  await checkPlan();
   checkCards();
   checkLogo();
   checkAdminPage();

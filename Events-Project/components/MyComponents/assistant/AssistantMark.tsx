@@ -25,5 +25,5 @@ export function AssistantMark({ variant = "button", className }: { variant?: "bu
 
 /** The logo alive, in the header of the window. The size comes from the header and every part reads data-state. */
 export function AssistantOrb({ state }: { state: AssistantState }) {
-  return <span aria-hidden="true" data-state={state} className={styles.orb}><span className={styles.halo} /><AssistantMark variant="avatar" /></span>;
+  return <span aria-hidden="true" data-state={state === "working" ? "thinking" : state} className={styles.orb}><span className={styles.halo} /><AssistantMark variant="avatar" /></span>;
 }

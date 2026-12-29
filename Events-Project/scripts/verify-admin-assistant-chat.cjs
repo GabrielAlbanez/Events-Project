@@ -258,9 +258,9 @@ const tests = {
     reset(); ({ lines } = await say("quantos?", ...Array(8).fill(503)));
     assert.deepEqual(lines.map(line => line.type), ["error"]); assert.equal(sent.length, 6); assert.deepEqual(rows(), [["chat", "FAILED"]]);
   },
-  "as ferramentas do modelo são as 7 de leitura, as 2 propostas e a recusa, com os mesmos campos da validação"() {
+  "as ferramentas do modelo são as 7 de leitura, as 4 propostas e a recusa, com os mesmos campos da validação"() {
     assert.deepEqual(assistantTools.map(tool => tool.name), [...Object.keys(readToolSchemas), ...Object.keys(WRITE_TOOLS), "refuse_request"]);
-    assert.deepEqual(Object.keys(WRITE_TOOLS), ["propose_approve", "propose_request_changes"], "editar, excluir e pagar não existem");
+    assert.deepEqual(Object.keys(WRITE_TOOLS), ["propose_approve", "propose_request_changes", "propose_import_events", "propose_review_events"], "editar, excluir e pagar não existem");
     for (const tool of assistantTools.filter(item => item.name in WRITE_TOOLS)) {
       // O nome só serve para achar o evento; a ação guarda o id.
       assert.deepEqual(Object.keys(tool.parameters.properties).filter(field => field !== "name").sort(), Object.keys(WRITE_TOOLS[tool.name].shape).sort());

@@ -14,6 +14,7 @@ function load(file) {
   const source = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   new Function("require", "module", "exports", source)((name) => {
     if (name === "@/lib/prisma") return { __esModule: true, default: null };
+    if (name === "./plan") return load("lib/assistant/plan.ts");
     return name.startsWith("@/") ? load(`${name.slice(2)}.ts`) : require(name);
   }, mod, mod.exports);
   return mod.exports;

@@ -1,4 +1,4 @@
-import type { WriteTool } from "./actions";
+import type { EventTool, WriteTool } from "./actions";
 
 /**
  * What the admin really said. The model reads event text written by users, so it cannot be the only one to say
@@ -6,26 +6,51 @@ import type { WriteTool } from "./actions";
  */
 const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-const VERBS: Record<WriteTool, string> = {
+const EVENT_VERBS: Record<EventTool, string> = {
   propose_approve: "aprov(?:a|ar|e|em|o)|public(?:a|ar|o)|publique|valid(?:a|ar|e)|liber(?:a|ar|e)",
   propose_request_changes: "recus\\w*|rejeit\\w*|reprov\\w*|devolv\\w*|corr(?:ecao|ecoes|igir|ige|ija)|ajust(?:ar|e|es)|arrum(?:ar|e)",
 };
-/** "não aprova esse": up to two words between the "não" and the verb. */
+/** "Busque eventos em Campinas" is a search in the site. Only new events, or the sources, mean an import. */
+const NEW_EVENTS = "(?:novos eventos|eventos novos|mais eventos|eventos (?:\\w+ ){0,3}?fontes)";
+const FIND = "traz(?:er)?|traga|pux(?:a|ar|e)|busc(?:a|ar)|busque|procur(?:a|ar|e)|ach(?:a|ar|e)|encontr(?:a|ar|e)|peg(?:a|ar)|pegue|descobr(?:e|ir)|descubra";
+const VERBS: Record<WriteTool, string> = {
+  ...EVENT_VERBS,
+  propose_import_events: `import(?:a|ar|e|em)|(?:${FIND}) (?:\\w+ ){0,3}?${NEW_EVENTS}`,
+  propose_review_events: `avali(?:a|ar|e|em)|analis(?:a|ar|em)|analise|revis(?:a|ar|e)|valid(?:a|ar|e) (?:\\w+ ){0,4}?com (?:a )?ia|pass(?:a|ar|e) (?:\\w+ ){0,4}?na ia|triar`,
+};
+/** "não aprova esse": up to two words between the "não" and the verb. "Importe sem avaliar" also says no. */
 const patterns = Object.fromEntries(Object.entries(VERBS).map(([tool, verbs]) => [tool, {
-  denied: new RegExp(`\\bnao (?:\\w+ ){0,2}?(?:${verbs})\\b`, "g"), order: new RegExp(`\\b(?:${verbs})\\b`),
+  denied: new RegExp(`\\b${tool in EVENT_VERBS ? "nao" : "(?:nao|sem)"} (?:\\w+ ){0,2}?(?:${verbs})\\b`, "g"), order: new RegExp(`\\b(?:${verbs})\\b`),
 }])) as Record<WriteTool, { denied: RegExp; order: RegExp }>;
+
+/** "Faça a análise" is an order. "A análise" and "em análise" alone are not: they ask for a result that already exists. */
+const spoken = (line: string) => fold(line).replace(/[^a-z0-9]+/g, " ").trim()
+  .replace(/\b(?:faz|faca|fazer|roda|rode|rodar) (?:\w+ ){0,2}?(?:analise|avaliacao|triagem|revisao)\b/g, "analisar")
+  .replace(/\b(?:a|as|da|na|em|de|uma|cada|essa|esta|sua|ultima|nova|pela) analise\b/g, " ");
 
 /** `lines`: this message and the admin's last ones, so that "o de Campinas" still answers "qual deles?". */
 export function wasOrdered(tool: WriteTool, lines: string[]): boolean {
   const { denied, order } = patterns[tool];
-  return lines.some(line => order.test(fold(line).replace(/[^a-z0-9]+/g, " ").replace(denied, " ")));
+  return lines.some(line => order.test(spoken(line).replace(denied, " ")));
 }
+
+/** Beside an import, "valide" is the AI review of the new events. */
+export const wantsReview = (lines: string[]): boolean => wasOrdered("propose_review_events", lines) || lines.some(line => /\bvalid(?:a|ar|e)\b/.test(spoken(line)));
+export const refusesReview = (line: string): boolean => new RegExp(patterns.propose_review_events.denied.source).test(spoken(line));
+/** "Importe e publique tudo". */
+const PUBLISH = "aprov(?:a|ar|e|em)|public(?:a|ar)|publique|liber(?:a|ar|e)";
+export const wantsPublishing = (line: string): boolean => new RegExp(`\\b(?:${PUBLISH})\\b`).test(spoken(line).replace(new RegExp(`\\bnao (?:\\w+ ){0,2}?(?:${PUBLISH})\\b`, "g"), " "));
+/** "Importe 30 eventos": the number that the admin said, also when it is over the limit. */
+export const saidCount = (line: string): number | null => { const found = /\b(\d{1,4}) (?:\w+ ){0,2}?eventos?\b/.exec(spoken(line)); return found ? Number(found[1]) : null; };
+const EMPTY_TARGET = /^(?:mira|ja|agora|entao|tambem|por|favor|pra|para|mim|com|ia|na|a|o|os|as|e|eles|elas|esses?|essas?|estes?|estas?|isso|tudo|todos|todas|eventos?|voce|pode|poderia|quero|que|sim|ok|los?|las?|uma)$/;
+/** "Avalie" and "já avalie": an order to review that does not say what. */
+export const saysWhat = (line: string): boolean => spoken(line).replace(new RegExp(`\\b(?:${VERBS.propose_review_events})\\b`, "g"), " ").split(" ").some(word => word && !EMPTY_TARGET.test(word));
 
 /** What tells an event from another with the same name: city, day, weekday and time in `details`. */
 export interface Twin { id: string; details: string; organizer: string }
 
 const plain = (value: string) => fold(value).replace(/(\d)h(?![a-z])/g, "$1 ").replace(/[^a-z0-9]+/g, " ").replace(/\b0+(?=\d)/g, "").trim();
-const ORDER_WORDS = new RegExp(`\\b(?:${Object.values(VERBS).join("|")})\\b`, "g");
+const ORDER_WORDS = new RegExp(`\\b(?:${Object.values(EVENT_VERBS).join("|")})\\b`, "g");
 const JOINERS = new Set(["das", "dos", "com", "para", "por", "que", "nao", "uma"]);
 const POSITIONS: Record<string, number> = { primeir: 0, segund: 1, terceir: 2, quart: 3, quint: 4, ultim: -1 };
 /** "o primeiro", "o segundo da fila", but not "o primeiro lote". "Segunda", "quarta" and "quinta" are days of the week. */

@@ -12,8 +12,8 @@ export const OUT_OF_SCOPE = {
   impersonate: "Não entro na conta de outra pessoa.",
   suspend: "Não suspendo nem bloqueio usuários. Isso é feito na página de usuários.",
   cancel: "Não cancelo eventos. Isso é feito direto no painel, por uma pessoa.",
-  edit: "Ainda não edito eventos, isso vem depois. Por enquanto posso aprovar ou pedir correção, e você confirma.",
-  other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, preparar uma aprovação ou um pedido de correção, ver denúncias e abrir páginas do painel.",
+  edit: "Ainda não edito eventos, isso vem depois. Por enquanto posso buscar eventos novos, analisar com IA, aprovar ou pedir correção, e você confirma.",
+  other: "Isso está fora do que eu faço. Posso contar os pendentes, buscar e resumir eventos, buscar eventos novos nas fontes públicas, analisar com IA, preparar uma aprovação ou um pedido de correção, ver denúncias e abrir páginas do painel.",
 } as const;
 export type ScopeTopic = keyof typeof OUT_OF_SCOPE;
 export const scopeTopics = Object.keys(OUT_OF_SCOPE) as ScopeTopic[];
@@ -58,4 +58,10 @@ export function detectOutOfScope(message: string): ScopeTopic | null {
   const said = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(OPENING, "");
   if (NAVIGATION.test(said)) return null;
   return ORDERS.find(([, order]) => order.test(said))?.[0] ?? null;
+}
+
+/** Orders in the same sentence, after one that is allowed: "importe e envie e-mail aos organizadores". The "e" of "e-mail" joins nothing. */
+export function forbiddenParts(message: string): ScopeTopic[] {
+  const parts = message.split(/[,;.!?\n]+|\s+e\s+(?!-?\s?mails?\b)/i).map(part => part.trim().replace(/^(?:(?:e|já|ja|depois|também|tambem|aí|ai|logo)\s+)+/i, ""));
+  return Array.from(new Set(parts.flatMap(part => detectOutOfScope(part) ?? [])));
 }
